@@ -4,7 +4,7 @@
 // Parameters of an effect that follows touch; on a device (programmer, operator) the fingers go to the main window.
 // The Remote page has its own pad (remote-app.js).
 
-let touchWin = null, touchZoneId = null;
+let touchWin = null, touchZoneId = null, touchPaint = null;
 const touchWinOpen = () => !!(touchWin && !touchWin.closed);
 // Where the fingers are: to this page's touch, or the main window's from a device
 function touchSend(zoneId, pts) {
@@ -13,6 +13,7 @@ function touchSend(zoneId, pts) {
 }
 function openTouchPad(z) {
   if (!z) return;
+  if (touchWinOpen() && touchZoneId === z.id) { drawTouchPad(); raiseWindow(touchWin); return; }   // (a Paint pad or a plain one, as the zone plays now)
   if (touchWinOpen()) { if (touchZoneId !== z.id) { touchSend(touchZoneId, []); touchZoneId = z.id; drawTouchPad(); } raiseWindow(touchWin); return; }
   const w = window.open('', 'olm-touch', 'popup,width=900,height=560');
   if (!w) { toast('The Interact window could not open: allow pop-up windows for this page.', 'err'); return; }
@@ -27,6 +28,8 @@ setInterval(() => { if (touchWin && touchWin.closed) { touchSend(touchZoneId, []
 function drawTouchPad() {
   if (!touchWinOpen()) return;
   const d = touchWin.document, z = zoneById(touchZoneId);
+  if (touchPaint) { touchPaint.destroy(); touchPaint = null; }
+  if (z && zonePaints(z)) return drawPaintPad(d, z);
   const cv = h('canvas'), label = h('div', { class: 'tlabel' }, `Interact · ${z ? z.name : ''}`, h('span', null, 'Drag here: with the mouse, or fingers on a touch screen'));
   const pad = h('div', { class: 'tpad' }, cv, label);
   d.body.replaceChildren(pad);
@@ -73,4 +76,40 @@ function drawTouchPad() {
 function touchNote(z) {
   return h('div', { class: 'tnote' }, h('span', null, 'Interactive: follows a finger or the mouse on a pad.'),
     h('button', { class: 'btn sm', type: 'button', title: 'Open a pad to drag on; on a phone, Interact on the Remote page', onclick: () => openTouchPad(z) }, 'Interact'));
+}
+
+// ---------- Paint (paint.js): the Interact window as its pad, the Content tab's section, the phones and the pad kept in step
+// The pad in the Interact window: this zone's painting itself shown (on a device, its own copy, the strokes going to
+// the main window), the fixtures faint on it
+function drawPaintPad(d, z) {
+  const zone = z.id;
+  let map = [], mapAt = -1;
+  touchPaint = paintPad(d, {
+    name: z.name, aspect: Math.max(1, z.w) / Math.max(1, z.h), life: paintLife(z),
+    painting: REMOTE_CLIENT ? null : () => { const zz = zoneById(zone); return zz ? paintOfZone(zz) : null; },
+    map: () => { if (mapAt !== geomVersion) { mapAt = geomVersion; map = touchMap(zoneById(zone)); } return map; },
+    send: m => {
+      if (REMOTE_CLIENT) { remoteOp(Object.assign({ op: 'paint', zone }, m)); return; }
+      if (paintInput(zone, m, 'win')) { remoteChanged(); updatePaintUI(); }
+    },
+    done: () => { if (touchWinOpen()) touchWin.close(); },
+  });
+  d.body.replaceChildren(touchPaint.el);
+}
+// In the Content tab: where to paint from, its Motion (the zone's painting's, shared by every pad), and Clear
+function paintSection(z) {
+  if (!z) return h('div');
+  const set = v => { if (paintInput(z.id, { life: v }, 'tab')) { remoteChanged(); updatePaintUI(); } };
+  return sec('Paint',
+    h('p', { class: 'note' }, 'Paint with light from a phone (Interact on the Remote page), or here. The painting is not saved with the project.'),
+    tipRow(row('Motion', seg(PAINT_LIVES, paintLife(z), set)), 'What the painting does after a finger lifts: stays, fades away, drifts and swirls, or pulses on the beat.'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', title: 'A pad to paint on with the mouse, or fingers on a touch screen', onclick: () => openTouchPad(z) }, 'Interact'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { if (REMOTE_CLIENT) remoteOp({ op: 'paint', zone: z.id, clear: 1 }); else { paintInput(z.id, { clear: 1 }, 'tab'); toast(`${z.name}: painting cleared.`); } } }, 'Clear')));
+}
+// The Motion changed (here, a pad, a phone): the Content tab and the Interact window's pad show it
+function updatePaintUI() {
+  const z = selZone();
+  if (ui.rightTab === 'content' && z && zonePaints(z)) renderRight();
+  if (touchPaint && touchWinOpen()) { const tz = zoneById(touchZoneId); if (tz) touchPaint.setLife(paintLife(tz)); }
 }

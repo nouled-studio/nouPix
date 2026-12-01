@@ -546,6 +546,8 @@ function renderContentTab(body) {
   }
   if (src.kind === 'chase') body.append(chaseSection(L, src));
   if (src.kind === 'ambilight') body.append(ambilightSection(L, src));   // ui-videoin.js
+  if (src.kind === 'paint') body.append(paintSection(selZone()));   // ui-touch.js
+  if (src.kind === 'fxcolor') body.append(fxColorSection(L, src));   // ui-tempo.js
   if (isDeviceSource(src)) body.append(...deviceSections(src));
   if (src.kind === 'image' || src.kind === 'video') {
     const el = mediaEls.get(src.id);
@@ -800,7 +802,9 @@ function focusName(id) { if (ui.rightHidden) showRight(true); ui.rightTab = 'ins
 function onSelection() {
   unfoldForSelection();
   renderFxList();
-  if (ui.sel.size && ui.rightTab !== 'inspector') ui.rightTab = 'inspector';
+  // (the Content tab on Fixture Colors stays: selecting fixtures there is to colour them)
+  const L = selLayer(), coloring = ui.rightTab === 'content' && L && (srcById(L.src) || {}).kind === 'fxcolor';
+  if (ui.sel.size && ui.rightTab !== 'inspector' && !coloring) ui.rightTab = 'inspector';
   renderRight();
   if (ui.dockTab === 'patch') { renderDock(); revealInPatch(); }
 }

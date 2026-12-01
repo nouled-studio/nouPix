@@ -241,6 +241,8 @@ function renderSource(src, L, w, h, z) {
   alphaDraw = null;
   if (src.kind === 'chase') return drawChase(src, L, w, h, z, null) ? mediaCanvas : null;
   if (src.kind === 'ambilight') { const ok = drawAmbilight(src, L, w, h, z, null); alphaDraw = null; return ok ? mediaCanvas : null; }   // videoin.js
+  if (src.kind === 'paint') return drawPaint(src, L, w, h, z, null) ? mediaCanvas : null;   // paint.js
+  if (src.kind === 'fxcolor') return drawFxColors(src, L, w, h, z, null) ? mediaCanvas : null;   // tempo.js
   if (src.kind === 'isf') {
     const rt = runtimeOf(src);
     if (!rt.R) return null;
@@ -410,6 +412,8 @@ function drawThumb(src, still) {
     }
   } else if (src.kind === 'chase') { drawChase(src, { params: {} }, THUMB, THUMB, null, still ? 1.08 : clockT * 2); img = mediaCanvas; }
   else if (src.kind === 'ambilight') { drawAmbilight(src, { params: {} }, THUMB, THUMB, null, still ? 1 : clockT); img = mediaCanvas; }
+  else if (src.kind === 'paint') { drawPaint(src, { params: {} }, THUMB, THUMB, null, 0); img = mediaCanvas; }
+  else if (src.kind === 'fxcolor') { drawFxColors(src, { params: {} }, THUMB, THUMB, null, 0); img = mediaCanvas; }
   else if (drawMedia(src, THUMB, THUMB)) img = mediaCanvas;
   c._stale = !img && src.kind !== 'isf' && mediaEls.has(src.id); // media still loading: try again next frame
   if (!img) return;

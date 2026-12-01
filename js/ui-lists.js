@@ -248,6 +248,8 @@ function srcTags(s) {
   if (s.kind === 'newinput') return s.tags;
   if (s.kind === 'chase') return ['lively', 'show', 'geometric', 'beat', 'chase', 'audio', 'mask', 'sequencer'];
   if (s.kind === 'ambilight') return ['calm', 'ambient', 'gradient', 'flow', 'ambilight', 'tv', 'video', 'glow', 'edges'];
+  if (s.kind === 'fxcolor') return ['calm', 'architectural', 'fill', 'still', 'colors', 'fixtures', 'palette', 'console', 'static', 'utility'];
+  if (s.kind === 'paint') return ['calm', 'show', 'organic', 'still', 'interactive', 'touch', 'paint', 'draw', 'phone', 'glow'];
   if (isDeviceSource(s)) return s.kind === 'camera' ? ['camera', 'webcam', 'live', 'video'] : ['capture', 'hdmi', 'sdi', 'live', 'video', 'input'];
   if (s.kind !== 'isf') return s.kind === 'stream' ? ['capture', 'ndi', 'live'] : [s.kind === 'screen' ? 'capture' : s.kind];
   const hdr = headerOf(s), c = hdr && hdr.CATEGORIES;
@@ -320,7 +322,7 @@ function renderSrcList() {
     const tags = [SRC_FACETS.filter(f => f.key !== 'type' && fs[f.key]).map(f => srcLabel(f.key, fs[f.key])).join(' · '), kw.join(', ')].filter(Boolean).join('\n');
     const tile = h('div', { class: 'tile' + (live ? ' live' : used ? ' used' : '') + (missing && LIVE_KINDS.includes(s.kind) ? ' ph' : ''), role: 'button', tabindex: 0,
       title: (live ? `${s.name}: playing in ${where}` : `${s.name}${used ? ': playing in ' + used : ''}. Click to play it in ${where}`) + (tags ? `\n${tags}` : '') },
-      h('div', { class: 'tb' }, h('span', { class: 'ic' }, icon(s.kind === 'isf' || s.kind === 'chase' || s.kind === 'ambilight' ? 'isf' : s.kind)), thumbOf(s),
+      h('div', { class: 'tb' }, h('span', { class: 'ic' }, icon(s.kind === 'isf' || s.kind === 'chase' || s.kind === 'ambilight' || s.kind === 'paint' || s.kind === 'fxcolor' ? 'isf' : s.kind)), thumbOf(s),
         tag ? h('span', { class: 'tag ' + tag[1] }, tag[0]) : null,
         s.builtin ? null : h('button', { class: 'x', type: 'button', title: 'Remove source', 'aria-label': 'Remove ' + s.name, onclick: e => { e.stopPropagation(); removeSource(s); } }, icon('x'))),
       h('span', { class: 'nm' }, s.name));
