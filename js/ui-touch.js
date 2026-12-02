@@ -85,31 +85,23 @@ function drawPaintPad(d, z) {
   const zone = z.id;
   let map = [], mapAt = -1;
   touchPaint = paintPad(d, {
-    name: z.name, aspect: Math.max(1, z.w) / Math.max(1, z.h), life: paintLife(z),
+    name: z.name, aspect: Math.max(1, z.w) / Math.max(1, z.h),
     painting: REMOTE_CLIENT ? null : () => { const zz = zoneById(zone); return zz ? paintOfZone(zz) : null; },
     map: () => { if (mapAt !== geomVersion) { mapAt = geomVersion; map = touchMap(zoneById(zone)); } return map; },
     send: m => {
       if (REMOTE_CLIENT) { remoteOp(Object.assign({ op: 'paint', zone }, m)); return; }
-      if (paintInput(zone, m, 'win')) { remoteChanged(); updatePaintUI(); }
+      paintInput(zone, m, 'win');
     },
     done: () => { if (touchWinOpen()) touchWin.close(); },
   });
   d.body.replaceChildren(touchPaint.el);
 }
-// In the Content tab: where to paint from, its Motion (the zone's painting's, shared by every pad), and Clear
+// In the Content tab: where to paint from, and Clear
 function paintSection(z) {
   if (!z) return h('div');
-  const set = v => { if (paintInput(z.id, { life: v }, 'tab')) { remoteChanged(); updatePaintUI(); } };
   return sec('Paint',
     h('p', { class: 'note' }, 'Paint with light from a phone (Interact on the Remote page), or here. The painting is not saved with the project.'),
-    tipRow(row('Motion', seg(PAINT_LIVES, paintLife(z), set)), 'What the painting does after a finger lifts: stays, fades away, drifts and swirls, or pulses on the beat.'),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', title: 'A pad to paint on with the mouse, or fingers on a touch screen', onclick: () => openTouchPad(z) }, 'Interact'),
       h('button', { class: 'btn', type: 'button', onclick: () => { if (REMOTE_CLIENT) remoteOp({ op: 'paint', zone: z.id, clear: 1 }); else { paintInput(z.id, { clear: 1 }, 'tab'); toast(`${z.name}: painting cleared.`); } } }, 'Clear')));
-}
-// The Motion changed (here, a pad, a phone): the Content tab and the Interact window's pad show it
-function updatePaintUI() {
-  const z = selZone();
-  if (ui.rightTab === 'content' && z && zonePaints(z)) renderRight();
-  if (touchPaint && touchWinOpen()) { const tz = zoneById(touchZoneId); if (tz) touchPaint.setLife(paintLife(tz)); }
 }

@@ -38,21 +38,38 @@
 .pp-tile.on { border-color: var(--pp-sel); color: var(--pp-text) !important; background: var(--pp-bg3); }
 .pp-tile:hover { color: var(--pp-text) !important; }
 .pp-size { display: flex; align-items: center; gap: 16px; }
-.pp-size input { flex: 1; accent-color: var(--pp-fader); height: 32px; }
-.pp-dot { width: 48px; height: 48px; display: grid; place-items: center; flex: none; }
-.pp-dot i { display: block; border-radius: 50%; background: var(--pp-fader); }
-.pp-cpick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; }
-.pp-wheel { position: relative; width: min(200px, 100%); aspect-ratio: 1; justify-self: center; touch-action: none; cursor: crosshair; }
-.pp-wheel canvas { width: 100%; height: 100%; display: block; border-radius: 50%; }
-.pp-thumb { position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 2px solid #ffffff; outline: 1px solid #000000; transform: translate(-50%, -50%); pointer-events: none; }
-.pp-quick { display: grid; grid-template-columns: repeat(2, 34px); gap: 12px; }
-.pp-sw { width: 34px; height: 34px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; position: relative; }
-.pp-sw::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid transparent; }
-.pp-sw.on::after { border-color: var(--pp-sel); }
-.pp-sw.rainbow { background: conic-gradient(#ff0000, #ffe600, #00ff3c, #00e1ff, #0032ff, #c000ff, #ff0000); }
+.pp-size input { flex: 1; min-width: 0; accent-color: var(--pp-fader); height: 32px; }
+.pp-dot { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
+.pp-dot i { display: block; border-radius: 50%; }
+.pp-dot i.erase { border: 1px dashed var(--pp-text2); }
 
-/* the dock: five buttons in the thumb's reach */
-.pp-dock { height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--pp-line); background: var(--pp-bg); }
+/* Color: what is picked (a swatch, its name, its hex), the wheel, the palette, the last colours picked */
+.pp-chead { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.pp-now { width: 40px; height: 40px; border-radius: 50%; flex: none; border: 1px solid var(--pp-line2); }
+.pp-cinfo { display: grid; gap: 2px; min-width: 0; }
+.pp-cname { font: 600 11px var(--label, "Chakra Petch", sans-serif); letter-spacing: .14em; text-transform: uppercase; color: var(--pp-text); }
+.ppad input.pp-hexin { width: 96px; padding: 2px 0; border: 0; border-bottom: 1px solid var(--pp-line2); background: none; color: var(--pp-text2); border-radius: 0;
+  font: 400 13px var(--mono, "JetBrains Mono", ui-monospace, monospace); letter-spacing: .04em; outline: none; }
+.ppad input.pp-hexin:focus { border-bottom-color: var(--pp-accent); color: var(--pp-text); }
+.ppad input.pp-hexin::placeholder { color: var(--pp-muted); font: 300 12px var(--ui, "Saira", sans-serif); }
+.pp-cpick { display: grid; grid-template-columns: minmax(0, 46%) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pp-wheel { position: relative; width: 100%; aspect-ratio: 1; touch-action: none; cursor: crosshair; }
+.pp-wheel canvas { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.pp-thumb { position: absolute; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #ffffff; transform: translate(-50%, -50%); pointer-events: none; outline: 1px solid #000000; }
+.pp-sws .pp-lbl { margin: 0 0 8px; }
+.pp-sws .pp-lbl:not(:first-child) { margin-top: 14px; }
+.pp-pal { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+.pp-sw { width: 100%; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--pp-line2); padding: 0; cursor: pointer; position: relative; }
+.pp-sw::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid transparent; }
+.pp-sw.on::after { border-color: var(--pp-sel); }
+.pp-sw:hover::after { border-color: var(--pp-line2); }
+.pp-sw.on:hover::after { border-color: var(--pp-sel); }
+.pp-sw.rainbow { background: conic-gradient(#ff0000, #ffe600, #00ff3c, #00e1ff, #0032ff, #c000ff, #ff0000); }
+.pp-empty { grid-column: 1 / -1; color: var(--pp-muted); font-size: 12px; line-height: 1.35; }
+.pp-sheet .pp-blk .pp-lbl:first-child { margin-bottom: 12px; }
+
+/* the dock: four buttons in the thumb's reach */
+.pp-dock { height: 64px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--pp-line); background: var(--pp-bg); }
 .pp-db { border: 0; background: none; color: var(--pp-text2) !important; display: grid; justify-items: center; align-content: center; gap: 5px; cursor: pointer; position: relative;
   font: 600 9.5px var(--label, "Chakra Petch", sans-serif) !important; letter-spacing: .14em; text-transform: uppercase; }
 .pp-cdot { display: block; width: 22px; height: 22px; border-radius: 50%; }
@@ -60,12 +77,30 @@
 .pp-db.on::after { content: ''; position: absolute; bottom: 6px; left: 50%; width: 18px; margin-left: -9px; height: 2px; background: var(--pp-accent); }
 .pp-db:focus-visible, .pp-tile:focus-visible, .pp-sw:focus-visible, .pp-tb:focus-visible { outline: 1px solid var(--pp-accent); outline-offset: 2px; }
 
-/* wider than tall (a phone turned sideways, the computer's window): the dock along the right edge */
+/* the panel beside the pad, on a wide screen only */
+.pp-side { display: none; }
+.pp-erase.on { border-color: var(--pp-accent); }
+.pp-keys { margin: 4px 0 0; color: var(--pp-muted); font-size: 12px; line-height: 1.6; }
+.pp-keys b { font: 400 11px var(--mono, "JetBrains Mono", ui-monospace, monospace); color: var(--pp-text2); border: 1px solid var(--pp-line2); padding: 0 4px; }
+
+/* wider than tall (a phone turned sideways): the dock along the right edge, its sheets beside it */
 @media (orientation: landscape) {
   .ppad { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 76px; }
   .pp-top { grid-column: 1 / -1; }
-  .pp-dock { height: auto; grid-template-columns: none; grid-template-rows: repeat(5, minmax(0, 1fr)); border-top: 0; border-left: 1px solid var(--pp-line); }
+  .pp-dock { height: auto; grid-template-columns: none; grid-template-rows: repeat(4, minmax(0, 76px)); align-content: center; border-top: 0; border-left: 1px solid var(--pp-line); }
   .pp-db.on::after { bottom: auto; top: 50%; left: 6px; width: 2px; height: 18px; margin: -9px 0 0; }
   .pp-sheet { left: auto; width: min(420px, 100%); top: 0; bottom: 0; border-top: 0; border-left: 1px solid var(--pp-line2); overflow: auto; transform: translateX(8px); }
+}
+/* a large screen (this computer's Interact window, a tablet): every tool at once in a panel beside the pad */
+@media (min-width: 820px) and (min-height: 480px) {
+  .ppad { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 316px; }
+  .pp-top { grid-column: 1 / -1; padding: 0 10px; }
+  .pp-dock, .pp-sheet { display: none; }
+  .pp-side { display: block; grid-row: 2; grid-column: 2; border-left: 1px solid var(--pp-line); background: var(--pp-bg1); overflow: auto; padding: 18px 20px 20px; }
+  .pp-side .pp-blk + .pp-blk { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--pp-line); }
+  .pp-side .pp-cpick { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .pp-side .pp-wheel { width: min(212px, 100%); justify-self: center; }
+  .pp-side .pp-pal { gap: 8px; }
+  .pp-side .pp-keys { margin-top: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { .pp-sheet, .pp-hint { transition: none; } }

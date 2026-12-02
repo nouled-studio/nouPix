@@ -33,7 +33,7 @@
     // a zone that plays Paint: the Paint pad (paint.js), its strokes painted here as they go to the computer
     const z = state && state.zones.find(x => x.id === zone);
     if (z && z.paint && typeof paintPad === 'function') {
-      const P = paintPad(document, { name, aspect: z.paint.aspect, life: z.paint.life, map: () => (pad ? pad.map : []),
+      const P = paintPad(document, { name, aspect: z.paint.aspect, map: () => (pad ? pad.map : []),
         send: m => send(Object.assign({ op: 'paint', zone }, m)), done: closePad });
       document.body.append(P.el);
       pad = { zone, box: P.el, keep: 0, fingers: new Map(), map: [], paint: P };
@@ -214,7 +214,6 @@
     card.querySelector('.zhead b').textContent = z.name;
     card.querySelector('.tint').hidden = !z.touch;
     if (pad && pad.zone === z.id && (!z.touch || !!pad.paint !== !!z.paint)) closePad();   // what plays there no longer follows a finger, or not as this pad does
-    else if (pad && pad.zone === z.id && pad.paint) pad.paint.setLife(z.paint.life);   // another pad or the computer set the Motion
     const sc = z.scenes.find(s => s.id === z.scene);
     const now = card.querySelector('.now');
     now.replaceChildren(sc ? el('em', null, sc.name) : el('em', null, 'Live look'), z.content.length ? ' · ' + z.content.join(' + ') : ' · Black');

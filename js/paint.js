@@ -1,25 +1,28 @@
 // nouPix · js/paint.js
 // Paint: interactive content painted with light. A painting per zone, kept in memory and never saved: strokes from
 // the Remote page's Interact on a phone, or from the Interact window on this computer, laid with a brush (Glow, Neon,
-// Smoke, or the eraser) in a colour from a wheel; what it does after a finger lifts is its Motion (Still, Fade, Drift,
-// Pulse). Loaded by index.html and by remote.html: the painting and the pad (paintPad) need nothing else, so the phone
-// paints the same strokes on its own copy as it sends them; the parts that tie it to zones and layers (paintOfZone,
-// paintInput, drawPaint) run in the main window only.
+// Smoke, or the eraser) in a colour from a wheel or the palette. Loaded by index.html and by remote.html: the painting
+// and the pad (paintPad) need nothing else, so the phone paints the same strokes on its own copy as it sends them; the
+// parts that tie it to zones and layers (paintOfZone, paintInput, drawPaint) run in the main window only.
 
 const PAINT_BRUSHES = [['glow', 'Glow'], ['neon', 'Neon'], ['smoke', 'Smoke']];
-const PAINT_LIVES = [['still', 'Still'], ['fade', 'Fade'], ['drift', 'Drift'], ['pulse', 'Pulse']];
 const PAINT_W = 320;   // a painting's width in its own pixels: the LEDs need no more (its height follows the zone)
 const PAINT_SIZES = [3, 5, 8, 12, 17];   // a brush's radius at each of its five sizes, at that width
 const PAINT_HEX = /^#[0-9a-f]{6}$/i;
+// The palette: colours LEDs show well, at full light (the zone's level dims them)
+const PAINT_COLORS = [['#ffffff', 'White'], ['#ffc88c', 'Warm white'], ['rainbow', 'Rainbow'], ['#ff0000', 'Red'], ['#ff5000', 'Orange'],
+  ['#ff9600', 'Amber'], ['#ffe600', 'Yellow'], ['#a0ff00', 'Lime'], ['#00ff3c', 'Green'], ['#00ffa0', 'Mint'], ['#00e1ff', 'Cyan'],
+  ['#0096ff', 'Sky'], ['#0032ff', 'Blue'], ['#3c00ff', 'Indigo'], ['#8c00ff', 'Violet'], ['#c800ff', 'Purple'], ['#ff00c8', 'Magenta'],
+  ['#ff3c8c', 'Pink']];
 const paintC = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-// ---------- a painting: a transparent canvas (layers below show where nothing is painted), its Motion, its fingers
+// ---------- a painting: a transparent canvas (layers below show where nothing is painted), its fingers, its smoke
 function newPainting(aspect) {
   aspect = paintC(+aspect || 1.6, 0.05, 20);
   const w = PAINT_W, h = Math.round(paintC(PAINT_W / aspect, 8, 1024));
-  const mk = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const cv = mk(), tmp = mk();
-  return { cv, x: cv.getContext('2d', { willReadFrequently: true }), tmp, tx: tmp.getContext('2d'), w, h, aspect, life: 'still', parts: [], hue: 200, fingers: new Map(), at: 0, t: 0, tidy: 0 };
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  return { cv, x: cv.getContext('2d', { willReadFrequently: true }), w, h, aspect, parts: [], hue: 200, fingers: new Map(), at: 0 };
 }
 // A brush as it travels in a message: colour (a hex or 'rainbow'), kind, size 1–5, eraser; anything else made safe
 function paintBrush(b) {
@@ -72,48 +75,24 @@ function paintPoints(P, key, fresh, pts, b) {
   if (last) P.fingers.set(key, last);
 }
 function paintWipe(P) { P.x.clearRect(0, 0, P.w, P.h); P.parts = []; }
-// What the painting does over time (now: ms): Fade and Drift take it away slowly, the smoke rises
+// Over time (now: ms): the smoke's puffs rise, grow and thin out; the rest stays as painted
 function paintStep(P, now) {
   const dt = P.at ? Math.min(0.1, (now - P.at) / 1000) : 0;
   P.at = now;
-  if (!(dt > 0)) return;
-  P.t += dt;
+  if (!(dt > 0) || !P.parts.length) return;
   const x = P.x;
-  if (P.life === 'fade') {
-    x.globalCompositeOperation = 'destination-out'; x.fillStyle = `rgba(0,0,0,${Math.min(1, dt * 0.55)})`; x.fillRect(0, 0, P.w, P.h);
-  } else if (P.life === 'drift') {
-    // the picture swirls slowly about a centre that wanders, and thins as it goes
-    P.tx.globalCompositeOperation = 'copy'; P.tx.drawImage(P.cv, 0, 0);
-    const cx = P.w / 2 + Math.cos(P.t * 0.21) * P.w * 0.18, cy = P.h / 2 + Math.sin(P.t * 0.17) * P.h * 0.2, k = dt * 60;
-    // (gently: a turn of about 10° and a tenth larger a second, rising a little, thinning over about ten seconds)
-    x.save(); x.globalCompositeOperation = 'copy'; x.translate(cx, cy); x.rotate((Math.sin(P.t * 0.3) * 0.002 + 0.0025) * k);
-    x.scale(1 + 0.0015 * k, 1 + 0.0015 * k); x.translate(-cx, -cy - 0.12 * k); x.drawImage(P.tmp, 0, 0); x.restore();
-    x.globalCompositeOperation = 'destination-out'; x.fillStyle = `rgba(0,0,0,${Math.min(1, dt * 0.15)})`; x.fillRect(0, 0, P.w, P.h);
-  }
+  x.globalCompositeOperation = 'lighten';
+  P.parts = P.parts.filter(p => (p.t += dt) < p.life);
+  for (const p of P.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 6; paintGlow(P, p.x, p.y, p.r, p.c, 0.35 * (1 - p.t / p.life)); }
   x.globalCompositeOperation = 'source-over';
-  // fading in small steps leaves a faint trace an 8-bit canvas can't take away: once a second, what is nearly gone goes
-  if ((P.life === 'fade' || P.life === 'drift') && (P.tidy += dt) > 1) {
-    P.tidy = 0;
-    const im = x.getImageData(0, 0, P.w, P.h), d = im.data;
-    let n = 0;
-    for (let i = 3; i < d.length; i += 4) if (d[i] && d[i] < 10) { d[i] = 0; n++; }
-    if (n) x.putImageData(im, 0, 0);
-  }
-  if (P.parts.length) {
-    x.globalCompositeOperation = 'lighten';
-    P.parts = P.parts.filter(p => (p.t += dt) < p.life);
-    for (const p of P.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 6; paintGlow(P, p.x, p.y, p.r, p.c, 0.35 * (1 - p.t / p.life)); }
-    x.globalCompositeOperation = 'source-over';
-  }
 }
-// How bright it shows: Pulse breathes on the beat (phase 0..1), the others always full
-const paintBright = (P, phase) => (P.life === 'pulse' ? 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.cos(phase * Math.PI * 2), 2) : 1);
 
-// ---------- the pad: a black area where the zone is, its fixtures faint on it, five buttons in reach of the thumb
-// (Color, Brush, Size, Motion, Erase; along the right edge when the screen is wider than tall), Done and a Clear held
-// half a second. o: { name, aspect, map (0..1 pairs, or a function giving them), painting (the one to show, or a
-// function giving it; none on a phone: the pad keeps its own copy), life, send(m) with m: { b, f: [[finger, fresh, [x, y…]]], up: [fingers] } or
-// { life } or { clear: 1 }, done() }. Returns { el, setLife, destroy }.
+// ---------- the pad: a black area where the zone is, its fixtures faint on it; Done and a Clear held half a second.
+// Its tools (Color, Brush, Size, Erase) are a dock in the thumb's reach on a phone, each opening a sheet over the pad
+// (along the right edge when the phone is turned), and all at once in a panel beside the pad on a wide screen.
+// o: { name, aspect, map (0..1 pairs, or a function giving them), painting (the one to show, or a function giving it;
+// none on a phone: the pad keeps its own copy), send(m) with m: { b, f: [[finger, fresh, [x, y…]]], up: [fingers] } or
+// { clear: 1 }, done() }. Returns { el, destroy }.
 function paintPad(doc, o) {
   const win = doc.defaultView;
   const mk = (tag, attrs, ...kids) => {
@@ -127,19 +106,23 @@ function paintPad(doc, o) {
     neon: '<path d="M3 17c4-9 7 2 11-6s5-3 7-5"/>',
     smoke: '<path d="M7 18c-3 0-4-3-2-5-1-3 2-5 4-4 1-3 6-3 7 0 3 0 4 3 3 5 2 2 0 5-3 4"/>',
     erase: '<path d="M4 16l8-9 7 6-6 7H8z"/><path d="M10 20h10"/>',
-    still: '<rect x="5" y="5" width="14" height="14"/>',
-    fade: '<path d="M4 18L20 6"/><path d="M4 12l6-4.5M10 18l10-7.5" opacity=".5"/>',
-    drift: '<path d="M4 12c3-5 6-5 8 0s5 5 8 0"/><path d="M4 17c3-3 6-3 8 0s5 3 8 0" opacity=".5"/>',
-    pulse: '<path d="M3 12h4l2-5 3 10 2-5h7"/>',
   };
   const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-  // this pad's own choices; the Motion is the painting's (shared by every pad on the zone)
-  const S = { c: '#00e1ff', k: 'glow', s: 3, e: false, life: o.life || 'still', open: null };
-  let recent = ['#ff0000', '#ff8c00', '#00ff3c', '#0032ff', '#ff00a0', '#8c00ff'];
+  const RAINBOW = 'conic-gradient(#ff0000,#ffe600,#00ff3c,#00e1ff,#0032ff,#c000ff,#ff0000)';
+  const fillOf = c => (c === 'rainbow' ? RAINBOW : c);
+  const nameOf = c => (PAINT_COLORS.find(x => x[0] === c) || [0, ''])[1];
+  // this pad's own choices; the last colours picked are kept on this device
+  const S = { c: '#00e1ff', k: 'glow', s: 3, e: false, open: null };
+  let recent = [];
+  try { recent = JSON.parse(win.localStorage.getItem('noupix.paintRecent') || '[]').filter(c => PAINT_HEX.test(c)).slice(0, 6); } catch (e) { recent = []; }
   const brush = () => ({ c: S.c, k: S.k, s: S.s, e: S.e });
   const mine = o.painting ? null : newPainting(o.aspect);
-  if (mine) mine.life = S.life;
   const shown = () => (typeof o.painting === 'function' ? o.painting() : o.painting) || mine;
+
+  // every part that shows a choice registers how to show it again; sync() runs those still on the page
+  const syncers = new Set();
+  const live = (node, f) => { syncers.add([node, f]); f(); return node; };
+  const sync = () => { for (const it of syncers) if (it[0].isConnected) it[1](); else syncers.delete(it); };
 
   const cv = mk('canvas'), sheet = mk('div', { class: 'pp-sheet', role: 'dialog' }), hint = mk('div', { class: 'pp-hint' });
   const holdBar = mk('span', { class: 'pp-hold' });
@@ -150,119 +133,166 @@ function paintPad(doc, o) {
   const dock = mk('nav', { class: 'pp-dock', 'aria-label': 'Paint tools' },
     dockBtn('color', 'Color', '<i class="pp-cdot"></i>'), dockBtn('brush', 'Brush', svg(S.k)),
     dockBtn('size', 'Size', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="pp-sz" cx="12" cy="12" r="7"/></svg>'),
-    dockBtn('life', 'Motion', svg(S.life)), dockBtn('erase', 'Erase', svg('erase')));
-  const el = mk('div', { class: 'ppad' },
-    mk('div', { class: 'pp-top' }, doneBtn, mk('span', { class: 'pp-name' }, mk('b', null, o.name || 'Zone'), ' · Paint'), clearBtn),
-    area, dock);
-  const say = (t, ms = 1300) => { hint.textContent = t; hint.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => hint.classList.remove('on'), ms); };
-
-  function syncDock() {
-    const cd = dock.querySelector('.pp-cdot');
-    cd.style.background = S.c === 'rainbow' ? 'conic-gradient(#ff0000,#ffe600,#00ff3c,#00e1ff,#0032ff,#c000ff,#ff0000)' : S.c;
+    dockBtn('erase', 'Erase', svg('erase')));
+  live(dock, () => {
+    dock.querySelector('.pp-cdot').style.background = fillOf(S.c);
     dock.querySelector('[data-k=brush] svg').innerHTML = ICON[S.k];
     dock.querySelector('.pp-sz').setAttribute('r', 2 + S.s * 1.6);
-    dock.querySelector('[data-k=life] svg').innerHTML = ICON[S.life];
-    for (const b of dock.querySelectorAll('.pp-db')) {
-      const on = b.dataset.k === 'erase' ? S.e : b.dataset.k === S.open;
-      b.classList.toggle('on', on);
-      if (b.dataset.k === 'erase') b.setAttribute('aria-pressed', String(S.e));
+    for (const b of dock.querySelectorAll('.pp-db')) b.classList.toggle('on', b.dataset.k === 'erase' ? S.e : b.dataset.k === S.open);
+    dock.querySelector('[data-k=erase]').setAttribute('aria-pressed', String(S.e));
+  });
+  const side = mk('aside', { class: 'pp-side', 'aria-label': 'Paint tools' });
+  const el = mk('div', { class: 'ppad' },
+    mk('div', { class: 'pp-top' }, doneBtn, mk('span', { class: 'pp-name' }, mk('b', null, o.name || 'Zone'), ' · Paint'), clearBtn),
+    area, dock, side);
+  const say = (t, ms = 1300) => { hint.textContent = t; hint.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => hint.classList.remove('on'), ms); };
+
+  // ---------- the choices, each a block used by a sheet (phone) and by the side panel (wide screen)
+  const lbl = (a, val) => mk('div', { class: 'pp-lbl' }, mk('span', null, a), val || null);
+  const setColor = (c, keep) => {
+    S.c = c; S.e = false;
+    if (keep && c !== 'rainbow') {
+      recent = [c, ...recent.filter(x => x !== c)].slice(0, 6);
+      try { win.localStorage.setItem('noupix.paintRecent', JSON.stringify(recent)); } catch (e) { /* not kept: fine */ }
     }
-  }
-  // ---------- the sheets over the dock
-  const head = (a, b) => mk('div', { class: 'pp-lbl' }, mk('span', null, a), mk('span', { class: 'pp-val' }, b || ''));
-  const tiles = (list, key) => mk('div', { class: 'pp-tiles' }, ...list.map(([v, name]) => mk('button', { class: 'pp-tile' + (S[key] === v ? ' on' : ''), type: 'button', 'data-set': key, 'data-v': v, html: svg(v) + `<span>${name}</span>` })));
-  function openSheet(k) {
-    S.open = S.open === k ? null : k;
-    syncDock();
-    sheet.replaceChildren();
-    sheet.classList.toggle('on', !!S.open);
-    if (!S.open) return;
-    if (k === 'color') colorSheet();
-    else if (k === 'brush') sheet.append(head('Brush', PAINT_BRUSHES.find(b => b[0] === S.k)[1]), tiles(PAINT_BRUSHES, 'k'));
-    else if (k === 'life') sheet.append(head('After you paint', PAINT_LIVES.find(b => b[0] === S.life)[1]), tiles(PAINT_LIVES, 'life'));
-    else if (k === 'size') {
-      const names = ['XS', 'S', 'M', 'L', 'XL'], val = mk('span', { class: 'pp-val' }), dot = mk('i');
-      const inp = mk('input', { type: 'range', min: 1, max: 5, step: 1, value: S.s, 'aria-label': 'Brush size' });
-      const show = () => { val.textContent = names[S.s - 1]; dot.style.width = dot.style.height = 4 + S.s * 7 + 'px'; syncDock(); };
-      inp.addEventListener('input', () => { S.s = +inp.value; show(); });
-      sheet.append(mk('div', { class: 'pp-lbl' }, mk('span', null, 'Size'), val), mk('div', { class: 'pp-size' }, inp, mk('span', { class: 'pp-dot' }, dot)));
-      show();
-    }
-  }
-  // the colour wheel: hue round it, from white in the middle to the full colour at its edge (always at full light: the
-  // zone's level dims it); beside it White, Rainbow (the hue moving along the stroke) and the last colours picked
+    sync();
+  };
+  const swatch = (c, name) => {
+    const b = mk('button', { class: 'pp-sw' + (c === 'rainbow' ? ' rainbow' : ''), type: 'button', 'data-c': c, title: name || c, 'aria-label': name || c });
+    b.style.background = fillOf(c);
+    b.addEventListener('click', () => { setColor(c, !PAINT_COLORS.some(x => x[0] === c)); if (S.open === 'color') say(name || c, 700); });
+    return live(b, () => b.classList.toggle('on', S.c === c));
+  };
+  // the colour wheel: hue round it, from white in the middle to the full colour at its edge (always at full light),
+  // drawn once per pad
   const hsv2hex = (h, s) => { const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)))); }; return '#' + [f(5), f(3), f(1)].map(v => v.toString(16).padStart(2, '0')).join(''); };
   const hex2hs = hex => {
     const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, bl = (n & 255) / 255, mx = Math.max(r, g, bl), d = mx - Math.min(r, g, bl);
     let hh = 0; if (d) hh = mx === r ? ((g - bl) / d) % 6 : mx === g ? (bl - r) / d + 2 : (r - g) / d + 4;
     return [(hh * 60 + 360) % 360, mx ? d / mx : 0];
   };
-  function colorSheet() {
-    const val = mk('span', { class: 'pp-val pp-hex' }, S.c === 'rainbow' ? 'Rainbow' : S.c);
-    const wc = mk('canvas', { width: 320, height: 320 }), thumb = mk('span', { class: 'pp-thumb' }), box = mk('div', { class: 'pp-wheel' }, wc, thumb);
-    const quick = mk('div', { class: 'pp-quick' }, ...['#ffffff', 'rainbow', ...recent].map(c => mk('button', { class: 'pp-sw' + (c === 'rainbow' ? ' rainbow' : '') + (S.c === c ? ' on' : ''), type: 'button', 'data-set': 'c', 'data-v': c, 'aria-label': c === 'rainbow' ? 'Rainbow' : c, style: c === 'rainbow' ? null : 'background:' + c })));
-    sheet.append(mk('div', { class: 'pp-lbl' }, mk('span', null, 'Color'), val), mk('div', { class: 'pp-cpick' }, box, quick));
-    const g = wc.getContext('2d'), N = wc.width, R = N / 2, img = g.createImageData(N, N);
+  let wheelImg = null;
+  const wheelImage = () => {
+    if (wheelImg) return wheelImg;
+    const N = 320, R = N / 2, c = doc.createElement('canvas'); c.width = c.height = N;
+    const g = c.getContext('2d'), img = g.createImageData(N, N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const dx = i - R + 0.5, dy = j - R + 0.5, r = Math.hypot(dx, dy) / R, at = (j * N + i) * 4;
       if (r > 1) continue;
       const n = parseInt(hsv2hex((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, r).slice(1), 16);
-      img.data[at] = n >> 16; img.data[at + 1] = n >> 8 & 255; img.data[at + 2] = n & 255; img.data[at + 3] = 255;
+      img.data[at] = n >> 16; img.data[at + 1] = n >> 8 & 255; img.data[at + 2] = n & 255; img.data[at + 3] = r > 0.992 ? Math.round((1 - r) * 255 / 0.008) : 255;
     }
     g.putImageData(img, 0, 0);
-    const place = () => {
+    return (wheelImg = c);
+  };
+  function colorBlock() {
+    // what is picked: a large swatch, its name, its hex (typed too)
+    const now = mk('span', { class: 'pp-now' }), name = mk('span', { class: 'pp-cname' });
+    const hex = mk('input', { class: 'pp-hexin', type: 'text', maxlength: 7, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Hex colour' });
+    hex.addEventListener('change', () => { const v = hex.value.trim().replace(/^#?/, '#').toLowerCase(); if (PAINT_HEX.test(v)) setColor(v, true); else sync(); });
+    hex.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') hex.blur(); });
+    const headRow = live(mk('div', { class: 'pp-chead' }, now, mk('span', { class: 'pp-cinfo' }, name, hex)), () => {
+      now.style.background = fillOf(S.c);
+      name.textContent = S.c === 'rainbow' ? 'Rainbow' : nameOf(S.c) || 'Custom';
+      if (doc.activeElement !== hex) hex.value = S.c === 'rainbow' ? '' : S.c.toUpperCase();
+      hex.placeholder = S.c === 'rainbow' ? 'Along the stroke' : '';
+    });
+    const wc = mk('canvas', { width: 320, height: 320 }), thumb = mk('span', { class: 'pp-thumb' }), box = mk('div', { class: 'pp-wheel' }, wc, thumb);
+    wc.getContext('2d').drawImage(wheelImage(), 0, 0);
+    live(box, () => {
       thumb.hidden = S.c === 'rainbow';
       if (S.c === 'rainbow') return;
       const [hh, s] = hex2hs(S.c), a = hh * Math.PI / 180;
       thumb.style.left = 50 + 50 * s * Math.cos(a) + '%'; thumb.style.top = 50 + 50 * s * Math.sin(a) + '%'; thumb.style.background = S.c;
-    };
+    });
     const pick = e => {
       const r = box.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
-      S.c = hsv2hex((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, Math.min(1, Math.hypot(dx, dy) / (r.width / 2))); S.e = false;
-      val.textContent = S.c;
-      for (const b of quick.children) b.classList.remove('on');
-      place(); syncDock();
+      setColor(hsv2hex((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, Math.min(1, Math.hypot(dx, dy) / (r.width / 2))), false);
     };
     let down = false;
     box.addEventListener('pointerdown', e => { down = true; box.setPointerCapture(e.pointerId); pick(e); });
     box.addEventListener('pointermove', e => { if (down) pick(e); });
-    const up = () => { if (!down) return; down = false; if (!recent.includes(S.c)) recent = [S.c, ...recent].slice(0, 6); };
+    const up = () => { if (!down) return; down = false; setColor(S.c, true); };
     box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
-    place();
+    const pal = mk('div', { class: 'pp-pal' }, ...PAINT_COLORS.map(([c, n]) => swatch(c, n)));
+    const rec = mk('div', { class: 'pp-pal pp-rec' });
+    live(rec, () => {
+      const key = recent.join();
+      if (rec._key !== key) { rec._key = key; rec.replaceChildren(...(recent.length ? recent.map(c => swatch(c)) : [mk('span', { class: 'pp-empty' }, 'Colours you pick on the wheel show here')])); }
+    });
+    return mk('section', { class: 'pp-blk pp-color' }, lbl('Color'), headRow,
+      mk('div', { class: 'pp-cpick' }, box, mk('div', { class: 'pp-sws' }, lbl('Palette'), pal, lbl('Recent'), rec)));
+  }
+  // (the side panel's has Erase as a fourth: the phone has it on the dock)
+  function brushBlock(withErase) {
+    const val = mk('span', { class: 'pp-val' });
+    const tiles = mk('div', { class: 'pp-tiles' }, ...PAINT_BRUSHES.map(([v, n]) => {
+      const b = mk('button', { class: 'pp-tile', type: 'button', 'data-k': v, html: svg(v) + `<span>${n}</span>` });
+      b.addEventListener('click', () => { S.k = v; S.e = false; sync(); });
+      return live(b, () => b.classList.toggle('on', S.k === v && !S.e));
+    }), withErase ? eraseTile() : null);
+    live(val, () => { val.textContent = S.e ? 'Erasing' : PAINT_BRUSHES.find(b => b[0] === S.k)[1]; });
+    return mk('section', { class: 'pp-blk' }, lbl('Brush', val), tiles);
+  }
+  function sizeBlock() {
+    const names = ['XS', 'S', 'M', 'L', 'XL'], val = mk('span', { class: 'pp-val' }), dot = mk('i');
+    const inp = mk('input', { type: 'range', min: 1, max: 5, step: 1, value: S.s, 'aria-label': 'Brush size' });
+    inp.addEventListener('input', () => { S.s = +inp.value; sync(); });
+    live(val, () => {
+      val.textContent = names[S.s - 1]; dot.style.width = dot.style.height = 4 + S.s * 7 + 'px';
+      dot.style.background = S.e ? 'transparent' : fillOf(S.c); dot.classList.toggle('erase', S.e);
+      if (doc.activeElement !== inp) inp.value = S.s;
+    });
+    return mk('section', { class: 'pp-blk' }, lbl('Size', val), mk('div', { class: 'pp-size' }, inp, mk('span', { class: 'pp-dot' }, dot)));
+  }
+  const toggleErase = () => { S.e = !S.e; sync(); say(S.e ? 'Erasing: your finger wipes' : 'Painting'); };
+  function eraseTile() {
+    const b = mk('button', { class: 'pp-tile pp-erase', type: 'button', html: svg('erase') + '<span>Erase</span>' });
+    b.addEventListener('click', toggleErase);
+    return live(b, () => { b.classList.toggle('on', S.e); b.setAttribute('aria-pressed', String(S.e)); });
+  }
+  side.append(colorBlock(), brushBlock(true), sizeBlock(),
+    mk('p', { class: 'pp-keys' }, mk('b', null, '1–3'), ' brush ', mk('b', null, 'E'), ' erase ', mk('b', null, '[ ]'), ' size', mk('br'), 'Hold Clear to wipe the painting.'));
+
+  // ---------- the sheets over the pad (phone)
+  function openSheet(k) {
+    S.open = S.open === k ? null : k;
+    sheet.replaceChildren();
+    sheet.classList.toggle('on', !!S.open);
+    if (S.open) sheet.append(k === 'color' ? colorBlock() : k === 'brush' ? brushBlock() : sizeBlock());
+    sync();
   }
   dock.addEventListener('click', e => {
     const b = e.target.closest('.pp-db');
     if (!b) return;
     // Erase is a switch, not a sheet: on, the finger wipes
-    if (b.dataset.k === 'erase') { S.e = !S.e; if (S.open) openSheet(S.open); syncDock(); say(S.e ? 'Erasing: your finger wipes' : 'Painting'); return; }
+    if (b.dataset.k === 'erase') { toggleErase(); return; }
     openSheet(b.dataset.k);
   });
-  sheet.addEventListener('click', e => {
-    const b = e.target.closest('[data-set]');
-    if (!b) return;
-    const key = b.dataset.set, v = b.dataset.v;
-    if (key === 'life') setLife(v, true);
-    else S[key] = v;
-    if (key === 'c' || key === 'k') S.e = false;   // a colour or a brush picked: painting again
-    const k = S.open; S.open = null; openSheet(k);
-    if (key === 'c' || key === 'k') setTimeout(() => { if (S.open === k) openSheet(k); }, 260);   // and back to the pad
-  });
-  function setLife(v, mineToo) {
-    if (!PAINT_LIVES.some(l => l[0] === v) || S.life === v && !mineToo) return;
-    S.life = v;
-    if (mine) mine.life = v;
-    if (mineToo) o.send({ life: v });
-    syncDock();
-  }
+  // a brush picked in its sheet: back to the pad
+  sheet.addEventListener('click', e => { if (e.target.closest('.pp-tile') && S.open === 'brush') setTimeout(() => { if (S.open === 'brush') openSheet('brush'); }, 220); });
+
+  // keys, on a computer: E erase, [ ] size, 1–3 brush
+  const onKey = e => {
+    if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+    if (e.key === 'e' || e.key === 'E') toggleErase();
+    else if (e.key === '[' || e.key === ']') { S.s = paintC(S.s + (e.key === ']' ? 1 : -1), 1, 5); sync(); }
+    else if (/^[1-3]$/.test(e.key)) { S.k = PAINT_BRUSHES[+e.key - 1][0]; S.e = false; sync(); }
+    else return;
+    e.preventDefault();
+  };
+  doc.addEventListener('keydown', onKey);
 
   // ---------- fingers: each its own stroke, sent about 30 times a second with every point since the last time
-  let box = { x: 0, y: 0, w: 1, h: 1 }, dpr = 1;
+  let box = { x: 0, y: 0, w: 1, h: 1 }, dpr = 1, hover = null;
   const fit = () => {
     dpr = Math.min(2, win.devicePixelRatio || 1);
     const r = area.getBoundingClientRect(), a = o.aspect || 1.6;
     if (!r.width || !r.height) return;
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-    const w = Math.min(r.width - 8, (r.height - 8) * a), hh = w / a;
+    // room round the zone on a large screen, none to spare on a phone
+    const m = Math.min(r.width, r.height) > 420 ? 28 : 4;
+    const w = Math.min(r.width - 2 * m, (r.height - 2 * m) * a), hh = w / a;
     box = { x: (r.width - w) / 2, y: (r.height - hh) / 2, w, h: hh };
   };
   const ro = new win.ResizeObserver(fit); ro.observe(area);
@@ -290,28 +320,32 @@ function paintPad(doc, o) {
     add(e.pointerId, at(e), true); soon();
   });
   area.addEventListener('pointermove', e => {
+    // the mouse shows the brush's size where it would paint
+    hover = e.pointerType === 'mouse' && !e.target.closest('.pp-sheet') ? at(e) : null;
     if (!fingers.has(e.pointerId)) return;
     for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) add(e.pointerId, at(ev), false);
     soon();
   });
+  area.addEventListener('pointerleave', () => { hover = null; });
   const lift = e => { if (!fingers.has(e.pointerId)) return; ups.push(e.pointerId); flush(); fingers.delete(e.pointerId); if (mine) mine.fingers.delete(e.pointerId); };
   area.addEventListener('pointerup', lift); area.addEventListener('pointercancel', lift);
 
   // ---------- Clear: held half a second, so a stray tap never wipes the picture
   let hold = 0;
+  const wipe = () => { if (mine) paintWipe(mine); o.send({ clear: 1 }); say('Cleared'); };
   clearBtn.addEventListener('pointerdown', () => {
     const start = win.performance.now();
     const step = () => {
       const k = (win.performance.now() - start) / 550;
       holdBar.style.transform = `scaleX(${Math.min(1, k)})`;
-      if (k >= 1) { hold = 0; holdBar.style.transform = 'scaleX(0)'; if (mine) paintWipe(mine); o.send({ clear: 1 }); say('Cleared'); return; }
+      if (k >= 1) { hold = 0; holdBar.style.transform = 'scaleX(0)'; wipe(); return; }
       hold = win.requestAnimationFrame(step);
     };
     hold = win.requestAnimationFrame(step);
   });
   const letGo = () => { if (!hold) return; win.cancelAnimationFrame(hold); hold = 0; holdBar.style.transform = 'scaleX(0)'; say('Hold to clear'); };
   clearBtn.addEventListener('pointerup', letGo); clearBtn.addEventListener('pointerleave', letGo);
-  clearBtn.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (mine) paintWipe(mine); o.send({ clear: 1 }); say('Cleared'); } });
+  clearBtn.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); wipe(); } });
   doneBtn.addEventListener('click', () => o.done && o.done());
 
   // ---------- drawn every frame while it shows: the painting where the zone is, the fixtures faint over it
@@ -323,20 +357,24 @@ function paintPad(doc, o) {
     if (mine) paintStep(mine, now);
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (P) { g.globalAlpha = paintBright(P, (now / 500) % 1); g.drawImage(P.cv, box.x, box.y, box.w, box.h); g.globalAlpha = 1; }
-    g.strokeStyle = 'rgba(255,255,255,0.1)'; g.lineWidth = 1; g.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
+    if (P) g.drawImage(P.cv, box.x, box.y, box.w, box.h);
+    g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1; g.strokeRect(box.x - 0.5, box.y - 0.5, box.w + 1, box.h + 1);
     const M = typeof o.map === 'function' ? o.map() : o.map || [];
     g.fillStyle = 'rgba(255,255,255,0.22)';
     const d = Math.max(1.2, Math.min(2.6, Math.sqrt(box.w * box.h / Math.max(1, M.length / 2)) * 0.22));
     for (let i = 0; i + 1 < M.length; i += 2) g.fillRect(box.x + M[i] * box.w - d / 2, box.y + M[i + 1] * box.h - d / 2, d, d);
+    if (hover && !fingers.size) {
+      const r = PAINT_SIZES[S.s - 1] * box.w / PAINT_W * (S.e ? 1.5 : 1);
+      g.lineWidth = 1; g.strokeStyle = S.e ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.45)';
+      if (S.e) g.setLineDash([3, 3]);
+      g.beginPath(); g.arc(box.x + hover[0] * box.w, box.y + hover[1] * box.h, Math.max(2, r), 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+    }
     win.requestAnimationFrame(frame);
   };
   win.requestAnimationFrame(() => { fit(); frame(); });
-  syncDock();
   return {
     el,
-    setLife: v => setLife(v, false),
-    destroy() { alive = false; ro.disconnect(); if (fingers.size) { ups.push(...fingers.keys()); fingers.clear(); flush(); } el.remove(); },
+    destroy() { alive = false; ro.disconnect(); doc.removeEventListener('keydown', onKey); if (fingers.size) { ups.push(...fingers.keys()); fingers.clear(); flush(); } el.remove(); },
   };
 }
 
@@ -349,12 +387,12 @@ function paintOfZone(z) {
   let P = paints.get(z.id);
   if (!P || Math.abs(P.aspect - aspect) / aspect > 0.01) {
     const N = newPainting(aspect);
-    if (P) { N.x.drawImage(P.cv, 0, 0, N.w, N.h); N.life = P.life; }
+    if (P) N.x.drawImage(P.cv, 0, 0, N.w, N.h);
     paints.set(z.id, P = N);
   }
   return P;
 }
-// From a pad (this computer's Interact window, or a device's, `from` telling them apart): strokes, a Motion, a clear
+// From a pad (this computer's Interact window, or a device's, `from` telling them apart): strokes, or a clear
 function paintInput(zoneId, m, from = '') {
   const z = zoneById(zoneId);
   if (!z || !m || typeof m !== 'object') return;
@@ -365,10 +403,7 @@ function paintInput(zoneId, m, from = '') {
   }
   if (Array.isArray(m.up)) for (const id of m.up.slice(0, 10)) P.fingers.delete(from + ':' + id);
   if (m.clear) paintWipe(P);
-  if (typeof m.life === 'string' && m.life !== P.life && PAINT_LIVES.some(l => l[0] === m.life)) { P.life = m.life; return true; }
-  return !!m.clear;
 }
-const paintLife = z => (paints.get(z.id) || { life: 'still' }).life;
 // The layer: the zone's painting over w × h (the layers below show where nothing is painted); a thumbnail, a few strokes
 let paintThumb = null;
 function drawPaint(src, L, w, h, z, t) {
@@ -387,7 +422,6 @@ function drawPaint(src, L, w, h, z, t) {
   } else {
     const P = paintOfZone(z), now = performance.now();
     if (now - P.at > 2) paintStep(P, now);   // (two layers of it in one zone step it once)
-    mctx.globalAlpha = paintBright(P, tempoActive() ? tempoAt().phase : (now / 500) % 1);
     mctx.drawImage(P.cv, 0, top, w, h);
   }
   mctx.restore();

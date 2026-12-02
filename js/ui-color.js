@@ -72,6 +72,9 @@ function openColorPicker(anchor, o) {
   closeColorPicker();
   const before = o.get().slice();
   let alpha = before[3] ?? 1;
+  // a colour fully see-through (none yet, as Fixture Colors' fixtures start): picking one makes it solid, unless its
+  // Alpha is moved first
+  let solid = alpha <= 0;
   let rgb = before.slice(0, 3), hsv = rgbToHsv(...rgb);
   if (!COLOR_MODES.some(([m]) => m === ui.colorMode)) ui.colorMode = 'wheel';
 
@@ -82,8 +85,9 @@ function openColorPicker(anchor, o) {
     if (sw && sw._show) sw._show([...rgb, alpha]);
     refresh();
   };
-  const fromRGB = c => { rgb = c.map(x => clamp(x, 0, 1)); const n = rgbToHsv(...rgb); hsv = [n[1] ? n[0] : hsv[0], n[2] ? n[1] : hsv[1], n[2]]; apply(); };
-  const fromHSV = c => { hsv = [((c[0] % 360) + 360) % 360, clamp(c[1], 0, 1), clamp(c[2], 0, 1)]; rgb = hsvToRgb(...hsv); apply(); };
+  const lift = () => { if (solid) { solid = false; alpha = 1; } };
+  const fromRGB = c => { lift(); rgb = c.map(x => clamp(x, 0, 1)); const n = rgbToHsv(...rgb); hsv = [n[1] ? n[0] : hsv[0], n[2] ? n[1] : hsv[1], n[2]]; apply(); };
+  const fromHSV = c => { lift(); hsv = [((c[0] % 360) + 360) % 360, clamp(c[1], 0, 1), clamp(c[2], 0, 1)]; rgb = hsvToRgb(...hsv); apply(); };
   const done = () => { o.done(); rememberColor(toHex(rgb)); showRecent(); };
 
   // a slider with its range painted in, and a number box; scale turns 0–1 into what is shown (0–255, %, °, K)
@@ -105,7 +109,7 @@ function openColorPicker(anchor, o) {
   const grad = (n, f) => 'linear-gradient(to right,' + Array.from({ length: n }, (_, i) => css(f(i / (n - 1)))).join(',') + ')';
 
   // ---- the parts
-  const was = h('button', { class: 'cpwas', type: 'button', title: 'Before: click to go back to it', 'aria-label': 'Back to the colour before', onclick: () => { alpha = before[3] ?? 1; fromRGB(before.slice(0, 3)); done(); } });
+  const was = h('button', { class: 'cpwas', type: 'button', title: 'Before: click to go back to it', 'aria-label': 'Back to the colour before', onclick: () => { alpha = before[3] ?? 1; solid = false; fromRGB(before.slice(0, 3)); done(); } });
   const now = h('div', { class: 'cpnow' });
   const hexIn = h('input', { type: 'text', class: 'mono', 'aria-label': 'Hex colour', spellcheck: false, maxlength: 7 });
   hexIn.addEventListener('change', () => { const c = fromHex(hexIn.value); if (c) { fromRGB(c); done(); } else hexIn.value = toHex(rgb); });
@@ -131,7 +135,7 @@ function openColorPicker(anchor, o) {
 
   // Alpha: how much of the layers below shows through where this colour is (0% all of them, 100% none), its track the
   // colour over a checkerboard
-  const alphaRow = gslider('Alpha', 0, 100, 1, () => alpha * 100, v => { alpha = v / 100; apply(); },
+  const alphaRow = gslider('Alpha', 0, 100, 1, () => alpha * 100, v => { solid = false; alpha = v / 100; apply(); },
     () => `linear-gradient(to right, rgba(${rgb.map(x => Math.round(x * 255)).join(',')},0), ${css(rgb)}), ${CHECKER}`, '%');
   const intensity = () => gslider('Intensity', 0, 100, 1, () => hsv[2] * 100, v => fromHSV([hsv[0], hsv[1], v / 100]), () => grad(2, t => hsvToRgb(hsv[0], hsv[1], t)), '%');
   const parts = {

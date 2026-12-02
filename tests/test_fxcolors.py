@@ -1,8 +1,8 @@
 # Fixture Colors: a colour of its own for each fixture or group, as a lighting console gives them. The built-in (a lit
 # thumbnail), nothing coloured at first (see-through, the fixtures dark), a colour picked in a fixture's row lighting
 # that fixture alone, by groups (a group's fixtures alike), the fixtures selected on the stage coloured at once with the
-# Content tab staying open, a see-through colour showing the layer below, the background, Clear all, scenes keeping
-# the look, undo, files.
+# Content tab staying open, a colour picked for a fixture with none going to 100% (Alpha set by hand kept), a see-through
+# colour showing the layer below, the background, Clear all, scenes keeping the look, undo, files.
 import os, sys, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
@@ -52,6 +52,22 @@ try:
     ev("undo()"); time.sleep(0.4)
     check("undo takes it back", max(col("Strip 2")) < 5)
     ev("redo()"); time.sleep(0.4)
+    # a fixture with no colour (see-through): a colour picked on the wheel is solid at once, Alpha set by hand stays
+    sec.locator(".fclist .row", has_text="Strip 3").locator(".cswatch").click(); time.sleep(0.25)
+    a0 = pg.locator(".cpop input[type=number][aria-label='Alpha']").input_value()
+    if pg.locator(".cpop .cpwheel").count() == 0: pg.locator(".cpop .seg button", has_text="Wheel").click(); time.sleep(0.2)
+    wb = pg.locator(".cpop .cpwheel").bounding_box()
+    pg.mouse.click(wb["x"] + wb["width"] * 0.5, wb["y"] + wb["height"] * 0.1); time.sleep(0.2)
+    a1 = pg.locator(".cpop input[type=number][aria-label='Alpha']").input_value()
+    st = ev("(() => { const z = olm.project.zones[0], f = olm.project.fixtures.find(f => f.name === 'Strip 3'); return z.layers[0].params['b-fxcolors'].colors[f.id]; })()")
+    check("a colour picked for a fixture with none goes to 100% (the picker's Alpha too)", a0 == "0" and a1 == "100" and st and st[3] == 1 and max(col("Strip 3")) > 200, (a0, a1, st, col("Strip 3")))
+    al = pg.locator(".cpop input[type=number][aria-label='Alpha']"); al.fill("40"); al.press("Enter"); time.sleep(0.2)
+    pg.mouse.click(wb["x"] + wb["width"] * 0.5, wb["y"] + wb["height"] * 0.3); time.sleep(0.2)
+    st = ev("(() => { const z = olm.project.zones[0], f = olm.project.fixtures.find(f => f.name === 'Strip 3'); return z.layers[0].params['b-fxcolors'].colors[f.id]; })()")
+    check("…Alpha set by hand stays as set while the colour changes", abs(st[3] - 0.4) < 0.01, st)
+    pg.keyboard.press("Escape"); time.sleep(0.2)
+    ev("(() => { const z = olm.project.zones[0], f = olm.project.fixtures.find(f => f.name === 'Strip 3'), p = z.layers[0].params['b-fxcolors']; p.colors = Object.assign({}, p.colors); delete p.colors[f.id]; commit(); renderRight(); })()"); time.sleep(0.3)
+    sec = pg.locator("#rightBody .sec", has_text="Color by")
 
     # the fixtures selected on the stage, coloured at once; the Content tab stays
     ev("(() => { ui.sel = new Set(olm.project.fixtures.filter(f => /^Ring/.test(f.name)).map(f => f.id)); onSelection(); })()"); time.sleep(0.4)
