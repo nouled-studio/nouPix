@@ -30,13 +30,15 @@ function paintBrush(b) {
   return { c: b.c === 'rainbow' || PAINT_HEX.test(b.c) ? b.c : '#ffffff', k: PAINT_BRUSHES.some(x => x[0] === b.k) ? b.k : 'glow',
     s: paintC(Math.round(+b.s) || 3, 1, 5), e: !!b.e };
 }
+// The same colour see-through: a soft edge fades to it, not to black, so it leaves no dark ring over what is under it
+const paintClear = c => (c[0] === '#' ? c + '00' : c.replace(')', ' / 0)'));
 function paintGlow(P, x, y, r, c, a) {
   const g = P.x.createRadialGradient(x, y, 0, x, y, r * 2.2);
-  g.addColorStop(0, c); g.addColorStop(0.4, c); g.addColorStop(1, 'rgba(0,0,0,0)');
+  g.addColorStop(0, c); g.addColorStop(0.4, c); g.addColorStop(1, paintClear(c));
   P.x.globalAlpha = a; P.x.fillStyle = g; P.x.beginPath(); P.x.arc(x, y, r * 2.2, 0, Math.PI * 2); P.x.fill(); P.x.globalAlpha = 1;
 }
-// One piece of a stroke, from a to b in the painting's pixels. Laid with 'lighten' (each channel the brighter of the
-// two), so strokes over each other keep their colour: red stays red, never adding up to white.
+// One piece of a stroke, from a to b in the painting's pixels, laid over what is there as paint is: the newest
+// stroke on top, its soft edges letting what is under show through, so colours over each other never add up to white
 function paintSeg(P, ax, ay, bx, by, b) {
   const x = P.x, r = PAINT_SIZES[b.s - 1] * P.w / PAINT_W;
   const c = b.c === 'rainbow' ? `hsl(${Math.round(P.hue) % 360} 100% 50%)` : b.c;
@@ -45,7 +47,7 @@ function paintSeg(P, ax, ay, bx, by, b) {
     x.globalCompositeOperation = 'destination-out'; x.strokeStyle = '#000'; x.lineWidth = r * 3;
     x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke();
   } else {
-    x.globalCompositeOperation = 'lighten';
+    x.globalCompositeOperation = 'source-over';
     if (b.k === 'glow') {
       const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (r * 0.6)));
       for (let i = 1; i <= n; i++) paintGlow(P, ax + (bx - ax) * i / n, ay + (by - ay) * i / n, r, c, 1);
@@ -81,7 +83,7 @@ function paintStep(P, now) {
   P.at = now;
   if (!(dt > 0) || !P.parts.length) return;
   const x = P.x;
-  x.globalCompositeOperation = 'lighten';
+  x.globalCompositeOperation = 'source-over';
   P.parts = P.parts.filter(p => (p.t += dt) < p.life);
   for (const p of P.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.r += dt * 6; paintGlow(P, p.x, p.y, p.r, p.c, 0.35 * (1 - p.t / p.life)); }
   x.globalCompositeOperation = 'source-over';

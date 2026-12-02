@@ -1,6 +1,6 @@
 # Paint: interactive content painted with light. The built-in (found as interactive, a lit thumbnail), nothing painted
 # when it starts, strokes from a pad lighting the zone's fixtures in their colour (red over red stays red, never white),
-# the brushes and the eraser, the layers below showing where nothing is painted, what is painted staying as painted,
+# colours over each other layered as paint (the newest on top, never white, no dark ring), the brushes and the eraser, the layers below showing where nothing is painted, what is painted staying as painted,
 # Clear, nothing of it in the project file; the Content tab's section (Interact, Clear, the background and its alpha); the Interact window as the Paint pad (on a wide
 # window every tool in a panel beside it: the colour wheel with its swatch, name and hex following, the palette, the
 # colours picked kept as Recent, a hex typed, the brushes and Erase, the size, the keys, the brush's ring under the
@@ -54,6 +54,14 @@ try:
     check("five red strokes over each other: still red, never white", mx[0] == 255 and mx[1] < 10 and mx[2] < 10, mx)
     f = litFx()
     check("the fixtures under the stroke light up in red", f[0] > 10 and f[1] > 150 and f[2] < 40 and f[3] < 40, f)
+    # colours over each other layer up as paint does: the newest on top, never adding up to white
+    centre = f"(() => {{ const P = paintOfZone({Z}), d = P.x.getImageData(Math.round(P.w * 0.5), Math.round(P.h * 0.5), 1, 1).data; return Array.from(d); }})()"
+    stroke({"c": "#00ff3c", "k": "glow", "s": 4}, line(0.5)); stroke({"c": "#0032ff", "k": "glow", "s": 4}, line(0.5)); time.sleep(0.3)
+    c = ev(centre)
+    check("red, then green, then blue over it: blue on top (layered, not white)", c[2] > 230 and c[0] < 30 and c[1] < 80 and c[3] > 240, c)
+    edge = ev(f"(() => {{ const P = paintOfZone({Z}), x = Math.round(P.w * 0.5); let lo = 999; for (let y = Math.round(P.h * 0.3); y < P.h * 0.7; y++) {{ const d = P.x.getImageData(x, y, 1, 1).data; if (d[3] > 200) lo = Math.min(lo, d[0] + d[1] + d[2]); }} return lo; }})()")
+    check("…its soft edge over red blends into it, no dark ring (red + blue stays as bright as either)", edge > 230, edge)
+    stroke({"c": "#ff0000", "k": "glow", "s": 4}, line(0.5)); time.sleep(0.3)
     n0 = painted()
     stroke({"c": "#00e1ff", "k": "neon", "s": 2}, line(0.2))
     stroke({"c": "rainbow", "k": "smoke", "s": 3}, line(0.8))
