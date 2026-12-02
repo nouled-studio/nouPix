@@ -2,7 +2,7 @@
 # thumbnail), nothing coloured at first (see-through, the fixtures dark), a colour picked in a fixture's row lighting
 # that fixture alone, by groups (a group's fixtures alike), the fixtures selected on the stage coloured at once with the
 # Content tab staying open, a colour picked for a fixture with none going to 100% (Alpha set by hand kept), a see-through
-# colour showing the layer below, the background, Clear all, scenes keeping the look, undo, files.
+# colour showing the layer below, the background and its alpha slider (layers stacking), Clear all, scenes keeping the look, undo, files.
 import os, sys, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
@@ -98,6 +98,18 @@ try:
     check("a see-through colour mixes with the layer below (red at 50% over white: pink)", c3[0] > 240 and 100 < c3[1] < 210, c3)
     ev("(() => { const z = olm.project.zones[0]; z.layers[1].params['b-fxcolors'].background = [0, 0, 0, 1]; commit(); })()"); time.sleep(0.5)
     check("an opaque background hides the layer below where no fixture is coloured", max(col("Strip 1")) < 5, col("Strip 1"))
+    ev("renderRight()"); time.sleep(0.3)
+    def slide(v):
+        r = pg.locator("#rightBody .row", has_text="Background alpha").locator("input[type=range]")
+        r.evaluate(f"r => {{ r.value = {v}; r.dispatchEvent(new Event('input', {{ bubbles: true }})); r.dispatchEvent(new Event('change', {{ bubbles: true }})); }}"); time.sleep(0.5)
+    slide(0.5)
+    c1 = col("Strip 1")
+    bga = ev("olm.project.zones[0].layers[1].params['b-fxcolors'].background")
+    check("Background alpha, a slider of its own: black at 50% over white lets half the layer below through", all(100 < v < 160 for v in c1) and abs(bga[3] - 0.5) < 0.01
+          and "50%" in pg.locator("#rightBody .row", has_text="Background").first.locator(".cswatch").inner_text(), (c1, bga))
+    slide(0)
+    check("…at 0% the layer below shows fully (layers stack)", min(col("Strip 1")) > 240, col("Strip 1"))
+    ev("(() => { olm.project.zones[0].layers[1].params['b-fxcolors'].background = [0, 0, 0, 1]; commit(); })()"); time.sleep(0.3)
 
     # scenes keep it; files
     ev("(() => { const z = olm.project.zones[0]; z.layers = [z.layers[1]]; z.layers[0].params['b-fxcolors'].background = [0, 0, 0, 0]; storeScene(z); commit(); })()"); time.sleep(0.3)

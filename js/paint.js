@@ -404,7 +404,13 @@ function paintInput(zoneId, m, from = '') {
   if (Array.isArray(m.up)) for (const id of m.up.slice(0, 10)) P.fingers.delete(from + ':' + id);
   if (m.clear) paintWipe(P);
 }
-// The layer: the zone's painting over w × h (the layers below show where nothing is painted); a thumbnail, a few strokes
+// The layer's settings (its params, saved with it and its scenes, unlike the painting): a background under the
+// strokes, black and see-through at first, so the layers below show where nothing is painted
+function paintParams(L, src) {
+  const b = ((L && L.params && L.params[src.id]) || {}).background;
+  return { background: Array.isArray(b) && b.length >= 3 && b.slice(0, 4).every(v => isFinite(v)) ? b.slice(0, 4) : [0, 0, 0, 0] };
+}
+// The layer: its background, then the zone's painting over w × h; a thumbnail, a few strokes
 let paintThumb = null;
 function drawPaint(src, L, w, h, z, t) {
   const top = mediaCanvas.height - h;
@@ -420,8 +426,9 @@ function drawPaint(src, L, w, h, z, t) {
     }
     mctx.drawImage(paintThumb.cv, 0, top, w, h);
   } else {
-    const P = paintOfZone(z), now = performance.now();
+    const P = paintOfZone(z), now = performance.now(), bg = paintParams(L, src).background, a = paintC(isFinite(bg[3]) ? +bg[3] : 1, 0, 1);
     if (now - P.at > 2) paintStep(P, now);   // (two layers of it in one zone step it once)
+    if (a > 0) { mctx.fillStyle = `rgba(${bg.slice(0, 3).map(v => Math.round(paintC(+v, 0, 1) * 255)).join(',')},${a})`; mctx.fillRect(0, top, w, h); }
     mctx.drawImage(P.cv, 0, top, w, h);
   }
   mctx.restore();

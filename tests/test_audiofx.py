@@ -143,7 +143,8 @@ try:
     time.sleep(0.3)
     px = lambda i: (look(1, 0.3), ev(f"Array.from(olm.project.fixtures[{i}]._col.slice(0, 3))"))[1]
     check("black behind the lit step at first, hiding the layer below", px(1)[0] > 200 and px(0) == [0, 0, 0], (px(1), px(0)))
-    check("its Background row in the Content tab", pg.locator("#rightBody .sec", has_text="Chase").locator(".row", has=pg.locator(".lbl", has_text="Background")).count() == 1)
+    lbls = pg.locator("#rightBody .sec", has_text="Chase").locator(".row .lbl").all_inner_texts()
+    check("its Background row in the Content tab, with its alpha as a slider under it", [t.strip() for t in lbls].count("Background") == 1 and [t.strip() for t in lbls].count("Background alpha") == 1, lbls)
     ev(f"(() => {{ const q = {Z}.layers[1].params['b-fxchase']; q.background = [0, 1, 0, 1]; commit(); }})()")
     check("a colour behind it", px(0) == [0, 255, 0] and px(1)[0] > 200, (px(0), px(1)))
     ev(f"(() => {{ const q = {Z}.layers[1].params['b-fxchase']; q.background = [0, 0, 0, 0]; commit(); }})()")

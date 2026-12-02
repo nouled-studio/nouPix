@@ -546,7 +546,7 @@ function renderContentTab(body) {
   }
   if (src.kind === 'chase') body.append(chaseSection(L, src));
   if (src.kind === 'ambilight') body.append(ambilightSection(L, src));   // ui-videoin.js
-  if (src.kind === 'paint') body.append(paintSection(selZone()));   // ui-touch.js
+  if (src.kind === 'paint') body.append(paintSection(selZone(), L, src));   // ui-touch.js
   if (src.kind === 'fxcolor') body.append(fxColorSection(L, src));   // ui-tempo.js
   if (isDeviceSource(src)) body.append(...deviceSections(src));
   if (src.kind === 'image' || src.kind === 'video') {

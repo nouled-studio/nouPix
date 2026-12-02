@@ -1,7 +1,7 @@
 # Paint: interactive content painted with light. The built-in (found as interactive, a lit thumbnail), nothing painted
 # when it starts, strokes from a pad lighting the zone's fixtures in their colour (red over red stays red, never white),
 # the brushes and the eraser, the layers below showing where nothing is painted, what is painted staying as painted,
-# Clear, nothing of it in the project file; the Content tab's section; the Interact window as the Paint pad (on a wide
+# Clear, nothing of it in the project file; the Content tab's section (Interact, Clear, the background and its alpha); the Interact window as the Paint pad (on a wide
 # window every tool in a panel beside it: the colour wheel with its swatch, name and hex following, the palette, the
 # colours picked kept as Recent, a hex typed, the brushes and Erase, the size, the keys, the brush's ring under the
 # mouse; narrow, the dock and its sheets; painting with the mouse, Clear held, Done); the Remote page's Interact on a
@@ -84,12 +84,33 @@ try:
     check("the Content tab: Paint's Interact and Clear, no Motion", sec.count() == 1 and sec.locator("button", has_text="Interact").count() == 1 and sec.locator("button", has_text="Clear").count() == 1
           and sec.locator(".row", has_text="Motion").count() == 0)
 
+    # the background under the strokes: in the Content tab (its colour and alpha), never on the pad
+    ev(f"""(() => {{ const z = {Z}, S = newLayer('b-solid'); S.params = {{ 'b-solid': {{ color: [1, 1, 1, 1] }} }}; z.layers = [S, newLayer('b-paint')]; ui.layer = z.layers[1].id; commit(); renderRight(); }})()"""); time.sleep(0.5)
+    white = lambda: ev("(() => { let m = 255; for (const f of olm.project.fixtures) for (let i = 0; i < f._n * 3; i++) m = Math.min(m, f._col[i]); return m; })()")
+    check("the background is see-through at first: the layer below (white) shows", white() > 240, white())
+    pg.locator("#rightBody .row", has_text="Background").first.locator(".cswatch").click(); time.sleep(0.25)
+    hx = pg.locator(".cpop input[aria-label='Hex colour']"); hx.fill("#000001"); hx.press("Enter"); pg.keyboard.press("Escape"); time.sleep(0.5)
+    bgp = ev(f"{Z}.layers[1].params['b-paint'].background")
+    check("a background colour picked in the Content tab is solid: it hides the layer below", bgp and bgp[3] == 1 and max(bgp[:3]) < 0.01 and litFx()[0] == 0, (bgp, litFx()))
+    def slide(v):
+        r = pg.locator("#rightBody .row", has_text="Background alpha").locator("input[type=range]")
+        r.evaluate(f"r => {{ r.value = {v}; r.dispatchEvent(new Event('input', {{ bubbles: true }})); r.dispatchEvent(new Event('change', {{ bubbles: true }})); }}"); time.sleep(0.5)
+    slide(0.5)
+    g = ev("(() => { let lo = 255, hi = 0; for (const f of olm.project.fixtures) for (let i = 0; i < f._n * 3; i++) { lo = Math.min(lo, f._col[i]); hi = Math.max(hi, f._col[i]); } return [lo, hi]; })()")
+    check("…its alpha at 50%: half the layer below shows (layers stack)", 100 < g[0] and g[1] < 160, g)
+    stroke({"c": "#ff0000", "k": "glow", "s": 4}, line(0.5)); time.sleep(0.4)
+    check("…and the strokes light over it", litFx()[1] > 240, litFx())
+    ev(f"paintInput('{zid}', {{ clear: 1 }})")
+    check("the background is the layer's, saved with it (the painting isn't)", '"background"' in ev("serialize()"))
+    ev(f"""(() => {{ const z = {Z}; z.layers = [newLayer('b-paint')]; ui.layer = z.layers[0].id; commit(); renderRight(); }})()"""); time.sleep(0.3)
+
     # ---------- the Interact window: the Paint pad
     with pg.expect_popup() as pi: pg.locator("#rightBody .sec button", has_text="Interact").click()
     win = pi.value; time.sleep(0.8)
     win.set_viewport_size({"width": 1200, "height": 800}); time.sleep(0.4)
     side = win.locator(".ppad .pp-side")
     check("a wide window: every tool in a panel beside the pad, no dock", side.is_visible() and not win.locator(".pp-dock").is_visible() and win.locator(".pp-top .pp-tb", has_text="Done").count() == 1 and win.locator(".pp-clear").count() == 1)
+    check("no background on the pad: that is the Content tab's", side.locator("text=Background").count() == 0 and win.locator(".ppad").inner_text().lower().count("background") == 0)
     check("…Color with the wheel, a palette of 18 and Recent; the brushes with Erase; the size",
           side.locator(".pp-wheel").is_visible() and side.locator(".pp-pal:not(.pp-rec) .pp-sw").count() == 18 and side.locator(".pp-rec").count() == 1
           and [t.strip().upper() for t in side.locator(".pp-tiles .pp-tile").all_inner_texts()] == ["GLOW", "NEON", "SMOKE", "ERASE"] and side.locator("input[type=range]").count() == 1,

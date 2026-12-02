@@ -47,6 +47,17 @@ function colorRow(label, get, set, done, key) {
   return row(label, b);
 }
 
+// A background's colour and under it its alpha as a slider of its own, for content drawn over other layers (Fixture
+// Colors, the Fixture Chase, Paint): at 0% the layers below show through wherever it lights nothing, so layers stack
+function backgroundRows(get, set, done, key, tip) {
+  const o = { a: clamp(numOr(get()[3], 1), 0, 1) };
+  const swatch = () => document.querySelector(`.cswatch[data-cp="${CSS.escape(key)}"]`);
+  const color = tipRow(colorRow('Background', get, c => { set(c); o.a = clamp(numOr(c[3], 1), 0, 1); }, () => { done(); renderRight(); }, key), tip);
+  const alpha = tipRow(sliderRow('Background alpha', o, 'a', { fmt: pct, onInput: v => { const c = get().slice(0, 3).concat(v); set(c); const sw = swatch(); if (sw && sw._show) sw._show(c); }, onCommit: done }),
+    'How much the background hides the layers below where nothing is lit: 0% none (they show through), 100% all.');
+  return [color, alpha];
+}
+
 /* ---------- the picker ---------- */
 let colorPop = null;
 function closeColorPicker() {
