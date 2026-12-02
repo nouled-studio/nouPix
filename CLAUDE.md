@@ -232,6 +232,7 @@ while dragging, or when the fixture or pixel under it changes (`hoverPixel` look
 - `ui` holds view and selection state; the part listed in `UI_PREFS` is kept between sessions (`savePrefs`, under
   `noupix.ui`; that includes `ui.theme`, which a script in `index.html`'s head applies before anything is drawn).
   What the browser kept under `openledmapper.*` (or `weft.*`) moves to `noupix.*` once (`carryOverStorage`).
+- The interface updated under an open window (nouPix updated and the bridge restarted while the page stayed open, so it reconnects running its old code while windows it opens, such as Interact, take the new styles): the bridge's `hello` carries `build`, a fingerprint of the interface files' names, sizes and times (`ui_build`); the page keeps the first it saw (`showVersion(v, build)`) and, when it reconnects to another, says nouPix was updated, once, with Reload (`reloadPage`: the project kept in local storage first, no question on leaving).
 - New versions: once the bridge says which version runs (`showVersion`), the main window asks GitHub's API for the latest
   release (`checkUpdates`, from the page, so the browser's own certificates are used), every time it starts (`checkUpdates(false, true)`) and at most once a day while it runs (`ui.updateAt`),
   with Settings → Updates on (`ui.updates`); a version skipped (`ui.updateSkip`) isn't told of again by itself. The window's
@@ -370,7 +371,7 @@ A's and B's own levels as the most each reaches (sliders, devices, MIDI), files 
 panel (button at the bottom left that stays put, the modes, strip in the middle, short fader, greyed sliders, A and B tags, previews filling their frames,
 choosing zones, the zone menu), the fade for new scenes in Settings, undo, files, the advice to make both zones full size, and the
 Remote page (the option, the card, moving it both ways).
-`test_update.py` checks looking for a new version, with GitHub's answer simulated (never asked for real): versions compared,
+`test_update.py` checks the interface updated under an open window (the hello's fingerprint, nothing said reconnecting to the same files, 'nouPix was updated' with Reload when a file changed, the project kept through the reload) and looking for a new version, with GitHub's answer simulated (never asked for real): versions compared,
 the window (notes as plain text, Download, Later, Skip this version), at every start and once a day, nothing by itself in a test browser, when off or
 offline, Settings → Updates and Check now; in the app (its part simulated), Download kept in the window with its bar, not asked twice, Install now asking the app, a small window when it finished closed, a failure, the Mac's Open installer; Download as the file for this computer (Windows, Mac with Apple silicon or Intel, never a file from elsewhere),
 the release's page with no file or from an old window, and from the source the commands (a clone's pull, a clone anew, python on Windows), Copy commands and Open GitHub.

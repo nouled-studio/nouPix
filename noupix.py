@@ -1819,6 +1819,22 @@ def network_interfaces():
 
 # The interface's styles and scripts: only files in css/ and js/ (and js/vendor/), named plainly, so nothing else is served
 STATIC = re.compile(r"^/(?:css|js|js/vendor)/[A-Za-z0-9_-]+\.(css|js|woff2)$")   # woff2: the fonts in css/
+def ui_build():
+    """A fingerprint of the interface files (their names, sizes and times): a window that reconnects to a bridge
+    serving other files than it runs (nouPix updated while that window stayed open) is told so and offered a reload."""
+    h = hashlib.sha1()
+    for top in ("index.html", "remote.html", "css", "js"):
+        p = os.path.join(HERE, top)
+        files = [p] if os.path.isfile(p) else sorted(os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs)
+        for fn in files:
+            try:
+                st = os.stat(fn)
+            except OSError:
+                continue
+            h.update(("%s|%d|%d\n" % (os.path.relpath(fn, HERE), st.st_size, st.st_mtime_ns)).encode())
+    return h.hexdigest()[:12]
+
+
 STATIC_TYPES = {"css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8", "woff2": "font/woff2"}
 
 
@@ -1928,7 +1944,7 @@ class Handler(MediaHandler, http.server.BaseHTTPRequestHandler):
         art.listeners.add(on_node)
         vin_message, vin_closed = self.server.vin.window(ws)
         ws.send_json({
-            "t": "hello", "version": VERSION, "bindIp": art.bind_ip, "bindPort": art.bind_port, "protocols": ["artnet", "sacn", "mixed", "ddp"],
+            "t": "hello", "version": VERSION, "build": ui_build(), "bindIp": art.bind_ip, "bindPort": art.bind_port, "protocols": ["artnet", "sacn", "mixed", "ddp"],
             "discovery": art.discovery, "discoveryNote": art.discovery_note, "interfaces": local_ips(),
             "nets": network_interfaces(),
             "nodes": list(art.nodes.values()),

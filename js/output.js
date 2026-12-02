@@ -275,7 +275,7 @@ function connectBridge() {
   ws.onmessage = ev => {
     if (typeof ev.data !== 'string') { streamFrame(ev.data); return; }   // a frame of an NDI or OMT stream (streams.js)
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (m.t === 'hello') { bridge.hello = m; if (usesDdp()) markPatch(); showVersion(m.version); (m.nodes || []).forEach(n => bridge.nodes.set(n.ip + '#' + n.bindIndex, n)); updateBridgeUI(); updateDiscoveryUI(); remoteHello(m.remote); if (m.startupProject) openStartupProject(m.startupProject); }
+    if (m.t === 'hello') { bridge.hello = m; if (usesDdp()) markPatch(); showVersion(m.version, m.build); (m.nodes || []).forEach(n => bridge.nodes.set(n.ip + '#' + n.bindIndex, n)); updateBridgeUI(); updateDiscoveryUI(); remoteHello(m.remote); if (m.startupProject) openStartupProject(m.startupProject); }
     else if (m.t === 'stats') { bridge.stats = m; updateBridgeUI(); }
     else if (m.t === 'node') { bridge.nodes.set(m.node.ip + '#' + m.node.bindIndex, m.node); updateDiscoveryUI(); }
     else if (m.t === 'nodegone') { (m.keys || []).forEach(k => bridge.nodes.delete(k)); updateDiscoveryUI(); }
