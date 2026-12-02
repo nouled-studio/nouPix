@@ -166,6 +166,15 @@ try:
     ab = win.locator(".pp-area").bounding_box()
     win.mouse.click(ab["x"] + 20, ab["y"] + 20); time.sleep(0.3)   # a tap on the pad closes the sheet
     check("a tap on the pad closes the sheet", win.locator(".pp-sheet.on").count() == 0)
+    # the zone switched to another interactive content while the window is open: the window follows, and back
+    ev(f"(() => {{ const z = {Z}; z._was = z.layers; z.layers = [newLayer('b-touchblobs')]; commit(); }})()")
+    try: win.wait_for_selector(".tpad", timeout=3000); ok = win.locator(".ppad").count() == 0
+    except Exception: ok = False
+    check("the zone switched to Touch Blobs: the Interact window becomes its plain pad", ok)
+    ev(f"(() => {{ const z = {Z}; z.layers = z._was; delete z._was; commit(); }})()")
+    try: win.wait_for_selector(".ppad", timeout=3000); ok = win.locator(".tpad").count() == 0
+    except Exception: ok = False
+    check("…and back to Paint: the Paint pad again", ok)
     cb = win.locator(".pp-clear").bounding_box()
     win.mouse.move(cb["x"] + cb["width"] / 2, cb["y"] + cb["height"] / 2); win.mouse.down(); time.sleep(0.15); win.mouse.up(); time.sleep(0.2)
     check("a short press on Clear wipes nothing (it says to hold)", painted() > 300 and "Hold" in win.locator(".pp-hint").inner_text())
@@ -193,6 +202,16 @@ try:
     ph.locator(".pp-sheet .pp-sw[data-c='#0032ff']").click(); time.sleep(0.2)
     check("…a colour from its palette: the dock's colour follows", ph.locator(".pp-cdot").evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(0, 50, 255)")
     ph.locator(".pp-db[data-k=color]").click(); time.sleep(0.3)
+    # the zone reshaped while the phone's pad is open: the pad again, in the zone's new shape
+    ph.evaluate("document.querySelector('.ppad').dataset.old = '1'")
+    ev(f"(() => {{ const z = {Z}; z._w = z.w; z.w = z.w / 2; markGeom(); commit(); remoteChanged(); }})()")
+    try: ph.wait_for_function("document.querySelector('.ppad') && !document.querySelector('.ppad').dataset.old", timeout=4000); ok = True
+    except Exception: ok = False
+    check("the zone reshaped: the phone's Paint pad drawn again in its new shape", ok)
+    ev(f"(() => {{ const z = {Z}; z.w = z._w; delete z._w; markGeom(); commit(); remoteChanged(); }})()")
+    try: ph.wait_for_function("document.querySelector('.ppad') && document.querySelector('.ppad .pp-dock')", timeout=4000)
+    except Exception: pass
+    time.sleep(0.5)
     ab = ph.locator(".pp-area").bounding_box()
     ph.mouse.move(ab["x"] + ab["width"] * 0.2, ab["y"] + ab["height"] * 0.5); ph.mouse.down()
     for k in range(20): ph.mouse.move(ab["x"] + ab["width"] * (0.2 + k * 0.03), ab["y"] + ab["height"] * 0.5); time.sleep(0.03)

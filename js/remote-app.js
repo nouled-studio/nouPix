@@ -36,7 +36,7 @@
       const P = paintPad(document, { name, aspect: z.paint.aspect, map: () => (pad ? pad.map : []),
         send: m => send(Object.assign({ op: 'paint', zone }, m)), done: closePad });
       document.body.append(P.el);
-      pad = { zone, box: P.el, keep: 0, fingers: new Map(), map: [], paint: P };
+      pad = { zone, box: P.el, keep: 0, fingers: new Map(), map: [], paint: P, aspect: z.paint.aspect };
       send({ op: 'map', zone });
       return;
     }
@@ -214,6 +214,7 @@
     card.querySelector('.zhead b').textContent = z.name;
     card.querySelector('.tint').hidden = !z.touch;
     if (pad && pad.zone === z.id && (!z.touch || !!pad.paint !== !!z.paint)) closePad();   // what plays there no longer follows a finger, or not as this pad does
+    else if (pad && pad.zone === z.id && pad.paint && Math.abs(pad.aspect - z.paint.aspect) > 0.01 * pad.aspect) openPad(z.id, z.name);   // the zone reshaped: its pad again, in its new shape
     const sc = z.scenes.find(s => s.id === z.scene);
     const now = card.querySelector('.now');
     now.replaceChildren(sc ? el('em', null, sc.name) : el('em', null, 'Live look'), z.content.length ? ' · ' + z.content.join(' + ') : ' · Black');

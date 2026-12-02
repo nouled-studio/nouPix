@@ -23,12 +23,20 @@ function openTouchPad(z) {
   drawTouchPad();
 }
 addEventListener('pagehide', () => { if (touchWinOpen()) touchWin.close(); });
-setInterval(() => { if (touchWin && touchWin.closed) { touchSend(touchZoneId, []); touchWin = null; } }, 500);
+// Twice a second: a window closed lets its fingers go; one open follows what its zone plays (a Paint pad or a plain
+// one, the zone's shape for Paint), drawn again when that changed
+let touchDrawn = '';
+const touchWants = () => { const z = zoneById(touchZoneId); return !z ? '' : zonePaints(z) ? 'paint:' + (Math.max(1, z.w) / Math.max(1, z.h)).toFixed(3) : 'touch'; };
+setInterval(() => {
+  if (touchWin && touchWin.closed) { touchSend(touchZoneId, []); touchWin = null; }
+  else if (touchWinOpen() && touchWants() !== touchDrawn) drawTouchPad();
+}, 500);
 // The pad: the whole window black, the fingers shown as soft rings, the zone's name in a corner
 function drawTouchPad() {
   if (!touchWinOpen()) return;
   const d = touchWin.document, z = zoneById(touchZoneId);
   if (touchPaint) { touchPaint.destroy(); touchPaint = null; }
+  touchDrawn = touchWants();
   if (z && zonePaints(z)) return drawPaintPad(d, z);
   const cv = h('canvas'), label = h('div', { class: 'tlabel' }, `Interact · ${z ? z.name : ''}`, h('span', null, 'Drag here: with the mouse, or fingers on a touch screen'));
   const pad = h('div', { class: 'tpad' }, cv, label);
