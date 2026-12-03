@@ -420,14 +420,12 @@ function drawPaint(src, L, w, h, z, t) {
   mctx.clearRect(0, top, w, h);
   if (t != null || !z) {
     if (!paintThumb) {
-      // abstract, in nouPix's own colours: a broad white sweep, a thin red line weaving through it, a few grey specks
+      // abstract, in nouPix's own colours: a red spiral painted from the middle out, a white dot of light where it ends
       paintThumb = newPainting(1);
-      let n = 0;
-      const S = (k, c, sz, pts) => paintPoints(paintThumb, 'thumb' + n++, true, pts, paintBrush({ c, k, s: sz }));
-      const C = f => { const o = []; for (let i = 0; i <= 60; i++) o.push(...f(i / 60)); return o; };
-      S('glow', '#f0f0f0', 4, C(t => [0.12 + 0.76 * t, 0.72 - 0.42 * Math.sin(t * Math.PI * 0.9) + 0.1 * t]));
-      S('neon', '#ff3b3b', 1, C(t => [0.1 + 0.8 * t, 0.55 + 0.22 * Math.sin(t * Math.PI * 2.1 + 0.4)]));
-      for (const [x, y] of [[0.78, 0.22], [0.86, 0.3], [0.2, 0.86]]) S('glow', '#8e8e8e', 1, [x, y]);
+      const spiral = [];
+      for (let i = 0; i <= 90; i++) { const t = i / 90, a = t * Math.PI * 3.4, r = 0.06 + 0.3 * t; spiral.push(0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)); }
+      paintPoints(paintThumb, 'spiral', true, spiral, paintBrush({ c: '#ff3b3b', k: 'neon', s: 2 }));
+      paintPoints(paintThumb, 'dot', true, spiral.slice(-2), paintBrush({ c: '#ffffff', k: 'glow', s: 3 }));
     }
     mctx.drawImage(paintThumb.cv, 0, top, w, h);
   } else {
