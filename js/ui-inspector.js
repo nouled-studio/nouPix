@@ -687,7 +687,7 @@ function protocolRows(s) {
   const an = project.controllers.filter(c => !isSacn(c) && !isDdp(c));
   if (an.length) {
     rows.push(h('h4', null, h('span', { class: 'pname' }, 'Universe numbers')),
-      h('p', { class: 'note' }, 'How each Art-Net device numbers its universes. Some (Advatek) show universe 0 as 1. Only the numbers nouPix shows change.'));
+      h('p', { class: 'note' }, 'How each Art-Net device numbers its universes. Some show universe 0 as 1. Only the numbers nouPix shows change.'));
     for (const c of an) rows.push(h('div', { class: 'unum' }, row(c.name, seg([['0', 'From 0'], ['1', 'From 1']], c.from1 ? '1' : '0', v => {
       if (v === '1') c.from1 = true; else delete c.from1; markPatch(); commit(); renderRight(); openOutputSettings(true); }))));
   }

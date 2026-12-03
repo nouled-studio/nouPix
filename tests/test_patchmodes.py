@@ -235,7 +235,7 @@ try:
     check("the three steps until Got it", pg.locator(".pcoach").count() == 1 and "Drag fixtures" in pg.locator(".pcoach").inner_text())
     pg.locator(".ctrl-fields .pinfo").click(); time.sleep(0.2)
     hp = pg.locator(".modal.phelp")
-    check("the i: Patch mode, the three modes with examples of devices", hp.count() == 1 and hp.locator(".pmode").count() == 3 and "Advatek" in hp.inner_text() and "WLED" in hp.inner_text() and "Output settings" in hp.inner_text())
+    check("the i: Patch mode, the three modes and what each is for", hp.count() == 1 and hp.locator(".pmode").count() == 3 and "universes per output" in hp.inner_text() and "pixels per output" in hp.inner_text() and "Output settings" in hp.inner_text())
     hp.locator(".btn.primary").click(); time.sleep(0.1)
     pg.locator(".pcoach button", has_text="Got it").click(); time.sleep(0.2)
     check("Got it: gone, and kept for next time", pg.locator(".pcoach").count() == 0 and ev("JSON.parse(localStorage.getItem('noupix.ui')).patchHelped") is True)
