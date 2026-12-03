@@ -420,11 +420,17 @@ function drawPaint(src, L, w, h, z, t) {
   mctx.clearRect(0, top, w, h);
   if (t != null || !z) {
     if (!paintThumb) {
+      // the nouPix logo painted with light: its ring and the light's symbol in white, the two arrows of its light in red
       paintThumb = newPainting(1);
-      const S = (k, c, s, pts) => paintPoints(paintThumb, k + c, true, pts, paintBrush({ c, k, s }));
-      S('glow', '#00e1ff', 4, [0.15, 0.7, 0.25, 0.5, 0.4, 0.38, 0.55, 0.42, 0.7, 0.3]);
-      S('neon', '#ff00a0', 2, [0.2, 0.85, 0.4, 0.7, 0.6, 0.78, 0.85, 0.6]);
-      S('glow', '#ffc400', 2, [0.65, 0.15, 0.8, 0.22, 0.88, 0.12]);
+      let n = 0;
+      const S = (c, pts) => paintPoints(paintThumb, 'logo' + n++, true, pts.map(v => v / 64), paintBrush({ c, k: 'neon', s: 2 }));
+      const ring = [];
+      for (let i = 0; i <= 48; i++) ring.push(32 + 20 * Math.cos(i / 48 * Math.PI * 2), 32 + 20 * Math.sin(i / 48 * Math.PI * 2));
+      S('#ffffff', ring);
+      S('#ffffff', [3, 32, 25, 32]); S('#ffffff', [39, 32, 61, 32]);
+      S('#ffffff', [25, 24, 39, 32, 25, 40, 25, 24]); S('#ffffff', [39, 24, 39, 40]);
+      S('#ff3b3b', [30.8, 23.6, 34.6, 16.5]); S('#ff3b3b', [32.6, 17.8, 34.6, 16.5, 34.9, 18.9]);
+      S('#ff3b3b', [34.7, 25.9, 38.5, 18.7]); S('#ff3b3b', [36.5, 20, 38.5, 18.7, 38.8, 21.1]);
     }
     mctx.drawImage(paintThumb.cv, 0, top, w, h);
   } else {

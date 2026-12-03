@@ -712,7 +712,7 @@ function storeScene(z) {
 // False when the zone shows nothing yet.
 function sceneShot(z, sc) {
   const w = 160, hh = clamp(Math.round(w * z.h / Math.max(1, z.w)), 24, 160);
-  const c = zonePicture(z, w, hh);
+  const c = fxColorShot(z, w, hh) || zonePicture(z, w, hh);   // Fixture Colors on top: its colours in bands (tempo.js)
   if (!c) return false;
   sc.thumb = c.toDataURL('image/jpeg', 0.8);
   return true;
