@@ -546,6 +546,8 @@ function renderContentTab(body) {
   }
   if (src.kind === 'chase') body.append(chaseSection(L, src));
   if (src.kind === 'ambilight') body.append(ambilightSection(L, src));   // ui-videoin.js
+  if (src.kind === 'paint') body.append(paintSection(selZone(), L, src));   // ui-touch.js
+  if (src.kind === 'fxcolor') body.append(fxColorSection(L, src));   // ui-tempo.js
   if (isDeviceSource(src)) body.append(...deviceSections(src));
   if (src.kind === 'image' || src.kind === 'video') {
     const el = mediaEls.get(src.id);
@@ -685,7 +687,7 @@ function protocolRows(s) {
   const an = project.controllers.filter(c => !isSacn(c) && !isDdp(c));
   if (an.length) {
     rows.push(h('h4', null, h('span', { class: 'pname' }, 'Universe numbers')),
-      h('p', { class: 'note' }, 'How each Art-Net device numbers its universes. Some (Advatek) show universe 0 as 1. Only the numbers nouPix shows change.'));
+      h('p', { class: 'note' }, 'How each Art-Net device numbers its universes. Some show universe 0 as 1. Only the numbers nouPix shows change.'));
     for (const c of an) rows.push(h('div', { class: 'unum' }, row(c.name, seg([['0', 'From 0'], ['1', 'From 1']], c.from1 ? '1' : '0', v => {
       if (v === '1') c.from1 = true; else delete c.from1; markPatch(); commit(); renderRight(); openOutputSettings(true); }))));
   }
@@ -800,7 +802,9 @@ function focusName(id) { if (ui.rightHidden) showRight(true); ui.rightTab = 'ins
 function onSelection() {
   unfoldForSelection();
   renderFxList();
-  if (ui.sel.size && ui.rightTab !== 'inspector') ui.rightTab = 'inspector';
+  // (the Content tab on Fixture Colors stays: selecting fixtures there is to colour them)
+  const L = selLayer(), coloring = ui.rightTab === 'content' && L && (srcById(L.src) || {}).kind === 'fxcolor';
+  if (ui.sel.size && ui.rightTab !== 'inspector' && !coloring) ui.rightTab = 'inspector';
   renderRight();
   if (ui.dockTab === 'patch') { renderDock(); revealInPatch(); }
 }

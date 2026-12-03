@@ -224,7 +224,7 @@ function importMad(rig, opt) {
   if (typeof fitView === 'function') fitView();
   const adv = ctrls.some(c => c.from1);
   toast(`Imported ${made.length} fixtures from the .mad file` + (ctrls.length ? ` and ${ctrls.length} Manual controller${ctrls.length > 1 ? 's' : ''}` : '') + '.'
-    + (adv ? ' Advatek universes shown from 1, as it counts them (Output settings).' : '') + ' Beta: check them against the original.');
+    + (adv ? ' Universes shown from 1 where the device counts them so (Output settings).' : '') + ' Beta: check them against the original.');
 }
 
 // One fixture: a ring, a line, a matrix (the corner it starts at and its rows as MadMapper wires them), or a dot

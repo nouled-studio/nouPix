@@ -182,5 +182,5 @@ function touchMap(z) {
   return out;
 }
 // Whether a source follows touch, and whether a zone plays one now (for the Remote page's Interact)
-const isTouchSource = src => !!(src && src.kind === 'isf' && (headerOf(src)?.INPUTS || []).some(isTouchInput));
+const isTouchSource = src => !!(src && (src.kind === 'paint' || src.kind === 'isf' && (headerOf(src)?.INPUTS || []).some(isTouchInput)));
 const zoneTouches = z => z.layers.some(L => L.on && L.src && isTouchSource(srcById(L.src)));

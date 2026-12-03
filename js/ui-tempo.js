@@ -232,8 +232,8 @@ function chaseSection(L, src) {
     return h('label', { class: 'checkrow chstep' + (on ? '' : ' off') }, box, h('span', { class: 'mono ix' }, String(i + 1)), h('span', { class: 'nm' }, name(s)));
   }) : h('p', { class: 'note' }, p.by === 'groups' ? 'No groups in this zone yet: group fixtures (G), or chase single fixtures.' : 'No fixtures in this zone yet.'));
   const cr = colorRow('Color', () => chaseParams(L, src).color, c => wr('color', c), () => commit(), `${L.id}:${src.id}:color`);
-  const bg = tipRow(colorRow('Background', () => chaseParams(L, src).background, c => wr('background', c), () => commit(), `${L.id}:${src.id}:background`),
-    'Black at first. Lower its Alpha to see the layers below through it.');
+  const bg = backgroundRows(() => chaseParams(L, src).background, c => wr('background', c), () => commit(), `${L.id}:${src.id}:background`,
+    'Black at first. Lower its alpha to see the layers below through it.');
   const kids = [tempoNote(false),
     tipRow(row('Steps', seg([['groups', 'Groups'], ['fixtures', 'Fixtures']], p.by, v => { const q = (L.params[src.id] = Object.assign({}, L.params[src.id] || {})); q.by = v; q.skip = []; commit(); renderRight(); })),
       'What lights in turn: each group, or each fixture, in the fixture list’s order. Untick one to leave it out.'),
@@ -243,7 +243,35 @@ function chaseSection(L, src) {
     tipRow(row('Mode', seg([['one', 'One'], ['fill', 'Fill']], p.mode, v => put('mode', v))), 'One: a step at a time. Fill: the steps add up until the round starts again.'),
     tipRow(sliderRow('Fade', { get v() { return chaseParams(L, src).fade; }, set v(x) { wr('fade', x); } }, 'v', { min: 0, max: 1, step: 0.01, fmt: pct, onCommit: () => commit() }),
       '0: each step stays lit until the next. More: it fades out over its step.'),
-    cr, bg,
+    cr, ...bg,
     h('p', { class: 'note' }, 'As a mask: put it above other content with Blend: Multiply, so that content shows only on the lit fixtures.')];
   return sec('Chase', kids);
+}
+// Fixture Colors in the Content tab: Groups or Fixtures, then a colour for each (see-through: none); the fixtures
+// selected on the stage given one colour at once, as on a console; Clear all
+function fxColorSection(L, src) {
+  const p = fxColorParams(L, src), z = selZone(), key = `${L.id}:${src.id}`;
+  const store = () => (L.params[src.id] = Object.assign({}, L.params[src.id] || {}));
+  // (a colour picked for what had none comes out solid: the picker starts from see-through there)
+  const setColor = (ids, c) => { const q = store(); q.colors = Object.assign({}, fxColorParams(L, src).colors); for (const id of ids) q.colors[id] = [c[0], c[1], c[2], numOr(c[3], 1)]; };
+  const steps = chaseSteps(p, z), byGroups = p.by === 'groups' && project.groups.length > 0;
+  const name = s => (byGroups ? groupName(groupById(s.id)) : s.fx[0].name);
+  const NONE = [0, 0, 0, 0];
+  // the fixtures selected on the stage, as this content's steps (in groups: their groups)
+  const picked = () => { const sel = new Set(ui.sel); return steps.filter(s => s.fx.some(f => sel.has(f.id))).map(s => s.id); };
+  const pickRow = picked().length
+    ? tipRow(colorRow(`Selected (${picked().length})`, () => fxColorParams(L, src).colors[picked()[0]] || NONE, c => setColor(picked(), c), () => { commit(); renderRight(); }, key + ':sel'),
+      'The fixtures selected on the stage (or their groups) take this colour, all at once.')
+    : h('p', { class: 'note' }, 'Select fixtures on the stage to give them a colour all at once.');
+  const list = h('div', { class: 'fclist', 'data-keep': 'fxcolors' }, ...(steps.length
+    ? steps.map((s, i) => colorRow(`${i + 1}  ${name(s)}`, () => fxColorParams(L, src).colors[s.id] || NONE, c => setColor([s.id], c), () => commit(), `${key}:${s.id}`))
+    : [h('p', { class: 'note' }, byGroups || p.by === 'groups' ? 'No groups in this zone yet: group fixtures (G), or color single fixtures.' : 'No fixtures in this zone yet.')]));
+  return sec('Colors',
+    tipRow(row('Color by', seg([['fixtures', 'Fixtures'], ['groups', 'Groups']], p.by, v => { store().by = v; commit(); renderRight(); })),
+      'A colour for each fixture, or for each group (all its fixtures alike), in the fixture list’s order.'),
+    pickRow, list,
+    ...backgroundRows(() => fxColorParams(L, src).background, c => { store().background = c.slice(0, 4); }, () => commit(), key + ':bg',
+      'Where no fixture is coloured. See-through at first, so the layers below show there.'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn sm', type: 'button', disabled: !Object.keys(p.colors).length, onclick: () => { store().colors = {}; commit(); renderRight(); } }, 'Clear all colors')),
+    h('p', { class: 'note' }, 'A fixture without a colour (see-through) shows the layers below. Store it as a scene to keep a look.'));
 }

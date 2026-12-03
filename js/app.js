@@ -11,8 +11,18 @@ function updateHighlightUI() {
   $('#btnHl').setAttribute('aria-pressed', String(on));
 }
 // The version comes from the bridge (VERSION in noupix.py), so the page always shows the one it runs with
-function showVersion(v) {
+function showVersion(v, build) {
   $('#appVer').textContent = v ? 'v' + v : '';
+  // the interface files the bridge serves changed since this page loaded (nouPix updated while it stayed open, the
+  // bridge restarted under it): the new styles over this page's old code can look broken (a window such as Interact
+  // takes the new styles), so a reload is offered, once
+  if (build && !REMOTE_CLIENT) {
+    if (!showVersion.build) showVersion.build = build;
+    else if (build !== showVersion.build && !showVersion.told) {
+      showVersion.told = true;
+      confirmBox('nouPix was updated', 'The bridge now serves a newer interface than this window runs, so some parts may look wrong. Reload to use the new version: the project is kept.', 'Reload', reloadPage);
+    }
+  }
   $('.brand').title = v ? 'nouPix ' + v : 'nouPix';
   // once the version running is known, a look for a newer one a little later, every time nouPix starts; then once a
   // day while it keeps running (a show computer may never be restarted)
@@ -21,6 +31,12 @@ function showVersion(v) {
     setTimeout(() => checkUpdates(false, true), 4000);
     setInterval(() => checkUpdates(false), 3600e3);
   }
+}
+// A reload asked for (the interface updated under this page): the project kept first, and no question on leaving
+function reloadPage() {
+  if (!REMOTE_CLIENT) store.set('noupix.project', serialize(false));
+  reloadPage.now = true;
+  location.reload();
 }
 // New versions: the latest release on GitHub, compared with the version running. By itself only on the main
 // computer, with Settings → Updates on, when nouPix starts (atStart) and at most once a day while it runs, and never in a browser driven by tests (they check it
@@ -365,7 +381,7 @@ function initUI() {
   });
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceHeld = false; cv.style.cursor = ''; } });
-  window.addEventListener('beforeunload', e => { if (ui.outputOn) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => { if (ui.outputOn && !reloadPage.now) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('pagehide', () => { if (ui.outputOn) sendFrame(true); });
 }
 function toggleBlackout() {

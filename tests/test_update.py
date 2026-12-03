@@ -180,6 +180,27 @@ try:
     pg.locator("#rightBody button", has_text="Check now").click(); time.sleep(0.6)
     check("Check now when GitHub can't be reached: says so", pg.locator(".toast").filter(has_text="Couldn't reach GitHub").count() >= 1)
 
+    # ---------- the interface updated under an open window (the bridge restarted on new files): a reload offered, once
+    b0 = ev("bridge.hello && bridge.hello.build")
+    check("the bridge's hello carries a fingerprint of the interface files, remembered by the page", isinstance(b0, str) and len(b0) == 12 and ev("showVersion.build") == b0, b0)
+    upd = pg.locator(".modal", has_text="nouPix was updated")
+    ev("bridge.ws.close()"); pg.wait_for_function("bridge.connected", timeout=10000); time.sleep(0.5)
+    check("reconnecting to the same files: nothing said", upd.count() == 0)
+    css = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "css", "paint.css")
+    st = os.stat(css)
+    try:
+        os.utime(css, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+        ev("bridge.ws.close()"); pg.wait_for_function("bridge.connected", timeout=10000)
+        try: upd.first.wait_for(timeout=5000)
+        except Exception: pass
+        check("reconnecting to changed files: 'nouPix was updated', with Reload", upd.count() == 1 and upd.locator("button", has_text="Reload").count() == 1)
+        ev("(() => { olm.project.name = 'Kept through the reload'; commit(); })()"); time.sleep(0.6)
+        upd.locator("button", has_text="Reload").click()
+        pg.wait_for_function("window.olm && olm.bridge.connected", timeout=15000); time.sleep(0.5)
+        check("Reload: the page loads the new files, the project kept", ev("olm.project.name") == "Kept through the reload" and ev("showVersion.build") != b0 and upd.count() == 0, ev("olm.project.name"))
+    finally:
+        os.utime(css, ns=(st.st_atime_ns, st.st_mtime_ns))
+
     # ---------- a device on the network never looks
     check("devices don't look (only the main computer)", "REMOTE_CLIENT" in ev("showVersion.toString()"))
     check("no errors", not errs, errs[:3])

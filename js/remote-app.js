@@ -30,6 +30,16 @@
   let pad = null, shots = {};   // shots: scene id -> its snapshot (the main computer sends them when they change)
   function openPad(zone, name) {
     closePad();
+    // a zone that plays Paint: the Paint pad (paint.js), its strokes painted here as they go to the computer
+    const z = state && state.zones.find(x => x.id === zone);
+    if (z && z.paint && typeof paintPad === 'function') {
+      const P = paintPad(document, { name, aspect: z.paint.aspect, map: () => (pad ? pad.map : []),
+        send: m => send(Object.assign({ op: 'paint', zone }, m)), done: closePad });
+      document.body.append(P.el);
+      pad = { zone, box: P.el, keep: 0, fingers: new Map(), map: [], paint: P, aspect: z.paint.aspect };
+      send({ op: 'map', zone });
+      return;
+    }
     const cv = el('canvas'), fingers = new Map();
     const box = el('div', { class: 'tpadr', role: 'dialog', 'aria-label': 'Interact with ' + name }, cv,
       el('div', { class: 'tlabel' }, el('b', null, name), el('span', null, 'Drag your finger')),
@@ -68,7 +78,9 @@
   }
   function closePad() {
     if (!pad) return;
-    clearInterval(pad.keep); pad.box.remove();
+    clearInterval(pad.keep);
+    if (pad.paint) pad.paint.destroy();
+    pad.box.remove();
     if (pad.fingers.size) send({ op: 'touch', zone: pad.zone, pts: [] });
     pad = null;
   }
@@ -201,7 +213,8 @@
     updatePlaylists(card, z);
     card.querySelector('.zhead b').textContent = z.name;
     card.querySelector('.tint').hidden = !z.touch;
-    if (pad && pad.zone === z.id && !z.touch) closePad();   // what plays there no longer follows a finger
+    if (pad && pad.zone === z.id && (!z.touch || !!pad.paint !== !!z.paint)) closePad();   // what plays there no longer follows a finger, or not as this pad does
+    else if (pad && pad.zone === z.id && pad.paint && Math.abs(pad.aspect - z.paint.aspect) > 0.01 * pad.aspect) openPad(z.id, z.name);   // the zone reshaped: its pad again, in its new shape
     const sc = z.scenes.find(s => s.id === z.scene);
     const now = card.querySelector('.now');
     now.replaceChildren(sc ? el('em', null, sc.name) : el('em', null, 'Live look'), z.content.length ? ' · ' + z.content.join(' + ') : ' · Black');

@@ -75,6 +75,7 @@ function remoteState() {
       scenes: z.scenes.map(sc => ({ id: sc.id, name: sc.name, tag: sc.tag || '', fade: sc.fade })),
       content: z.layers.filter(L => L.on && L.src && name(L.src)).map(L => name(L.src)),
       touch: zoneTouches(z),   // it plays something that follows a finger: the page offers Interact
+      paint: zonePaints(z) ? { aspect: Math.max(1, z.w) / Math.max(1, z.h) } : null,   // it plays Paint: the pad to paint on
       playlists: z.playlists.map(pl => ({ id: pl.id, name: pl.name, length: playlistLength(pl), steps: pl.steps.length })),
       play: playForPhone(z) })) };
 }
@@ -136,6 +137,8 @@ function remoteFromDevice(cid, role, m) {
     remoteChanged(); commitSoft();
   } else if (m.op === 'touch' && z && role !== 'http' && Array.isArray(m.pts)) {   // a finger on a pad: every device
     touchInput(z.id, m.pts, cid);
+  } else if (m.op === 'paint' && z && role !== 'http') {   // strokes or a clear from a Paint pad: every device
+    paintInput(z.id, m, cid);
   } else if (m.op === 'map' && z && role !== 'http') {   // a pad opening: where the zone's fixtures are, to draw on it
     remoteSend(cid, null, { t: 'map', zone: z.id, pts: touchMap(z) });
   } else if (m.op === 'xfade' && isFinite(m.value) && (role !== 'remote' || project.xfade.phone)) {   // the Remote page only when it shows it

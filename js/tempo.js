@@ -554,3 +554,42 @@ function drawChase(src, L, w, h, z, t) {
   mctx.restore();
   return true;
 }
+// Fixture Colors: a colour of its own for each group or fixture, as a lighting console gives them (by groups or by
+// fixtures, as the Fixture Chase steps through them); one with none, and the background, see-through at first, so the
+// layers below show there. All in the layer's params: { by, colors: { id: [r, g, b, a] }, background }.
+const FXCOLOR_DEFAULT = { by: 'fixtures', colors: {}, background: [0, 0, 0, 0] };
+function fxColorParams(L, src) {
+  const p = Object.assign({}, FXCOLOR_DEFAULT, (L.params && L.params[src.id]) || {});
+  if (!['groups', 'fixtures'].includes(p.by)) p.by = 'fixtures';
+  const ok = c => Array.isArray(c) && c.length >= 3 && c.slice(0, 4).every(v => isFinite(v));
+  p.colors = Object.fromEntries(Object.entries(isObj(p.colors) ? p.colors : {}).filter(([, c]) => ok(c)));
+  if (!ok(p.background)) p.background = [0, 0, 0, 0];
+  p.skip = [];
+  return p;
+}
+function drawFxColors(src, L, w, h, z, t) {
+  const top = mediaCanvas.height - h, area = z || { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH };
+  const rgba = c => `rgba(${c.slice(0, 3).map(v => Math.round(clamp(v, 0, 1) * 255)).join(',')},${clamp(numOr(c[3], 1), 0, 1)})`;
+  mctx.save();
+  mctx.clearRect(0, top, w, h);
+  if (t != null) {
+    // a thumbnail: four fixtures, each its colour
+    ['#ff1e1e', '#ffffff', '#1e64ff', '#ffb400'].forEach((c, i) => { mctx.fillStyle = c; mctx.fillRect(w * (0.1 + i * 0.21), top + h * 0.2, w * 0.15, h * 0.6); });
+  } else {
+    const p = fxColorParams(L, src), sx = w / area.w, sy = h / area.h;
+    mctx.fillStyle = rgba(p.background); mctx.fillRect(0, top, w, h);
+    for (const s of chaseSteps(p, z)) {
+      const c = p.colors[s.id];
+      if (!c) continue;
+      for (const f of s.fx) {
+        const P = f._pts, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
+        // its pixels cut out of the background first, so a see-through colour shows the layers below, not the background
+        for (let i = 0; i < P.length; i += 2) mctx.clearRect((P[i] - area.x) * sx - d / 2, top + (P[i + 1] - area.y) * sy - d / 2, d, d);
+        mctx.fillStyle = rgba(c);
+        for (let i = 0; i < P.length; i += 2) mctx.fillRect((P[i] - area.x) * sx - d / 2, top + (P[i + 1] - area.y) * sy - d / 2, d, d);
+      }
+    }
+  }
+  mctx.restore();
+  return true;
+}

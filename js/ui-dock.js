@@ -736,7 +736,7 @@ function renderCtrlEditor(edit, c) {
   // 2. Patch mode: three icons, what each is told on pointing at it; the i opens the help
   const MODES = [['universes', 'byUni', 'Patch mode: Unis|A number of universes per output.', 'Unis'], ['pixels', 'byPx', 'Patch mode: Pix|A number of pixels per output: nouPix works out the universes.', 'Pix'],
     ['manual', 'byHand', 'Patch mode: Man|No outputs: each fixture its own address.', 'Man']].filter(([m]) => !(ddp && m === 'universes') && !(c.maker === 'wled' && m !== 'pixels'));
-  if (c.maker === 'wled') MODES[0][2] = 'Patch mode: Pix|A WLED patches by pixels only: its LEDs in a row, from its universe.';
+  if (c.maker === 'wled') MODES[0][2] = 'Patch mode: Pix|This device patches by pixels only: its LEDs in a row, from its universe.';
   // its name only on pointing at it, so it fits beside the protocol
   const patchBy = h('span', { class: 'pby' }, h('span', { class: 'seg icons', role: 'group', 'aria-label': 'Patch mode' },
     ...MODES.map(([m, ic, tip, word]) => h('button', { type: 'button', class: c.mode === m ? 'on' : '', 'aria-label': { Unis: 'Universes', Pix: 'Pixels', Man: 'Manual' }[word], 'data-tip': tip, onclick: () => setCtrlMode(c, m), html: lineIcon(ic) + `<span>${word}</span>` }))),
@@ -772,7 +772,7 @@ function renderCtrlEditor(edit, c) {
       ddp ? null : px
         ? h('span', { 'data-tip': 'Next output starts|Right after the last, on a new universe, or typed per output.' },
           seg([['channel', 'Next ch'], ['universe', 'Next uni'], ['typed', 'Manual']], pxPlace, v => setPxPlace(c, v)))
-        : h('span', { 'data-tip': 'Outputs start|In order: each output after the one before. Start typed: each output\'s first universe on its line (ENTTEC Pixelator).' },
+        : h('span', { 'data-tip': 'Outputs start|In order: each output after the one before. Start typed: each output\'s first universe on its line.' },
           seg([['order', 'In order'], ['start', 'Start typed']], uniPlace, v => setUniPlace(c, v))),
       ordered ? h('span', null, 'from') : h('span', { class: 'note' }, 'each output\'s start on its line'),
       ordered && !ddp ? spinNum(U, 'v', { int: true, min: off, max: 32767 + off, prefix: 'U', aria: 'Start universe', onCommit: onStruct }) : null,
@@ -1056,27 +1056,27 @@ function addNodeAsController(n, asked) {
   // a maker we know: set it up as its devices are, asking which way when they can be set more than one way
   c.maker = mk.id;
   if (mk.from1 && !isSacn(c)) c.from1 = true;
-  const from1 = c.from1 ? ` Universes counted from 1, as ${mk.name} shows them (Output settings).` : '';
+  const from1 = c.from1 ? ' Universes counted from 1, as the device shows them (Output settings).' : '';
   const apply = o => { Object.assign(c, o.set); ensureChains(c); markPatch(); commit(); renderRight(); toast(`${c.name}: ${o.label}. Set the outputs' counts as on the device.${from1}`); };
   if (mk.ways.length === 1) { apply(mk.ways[0]); return; }
   markPatch(); commit();
-  chooseBox(`${mk.name} found: how is it set up?`,
-    `Pick what ${c.name}'s own setup page says.` + (c.from1 ? ` ${mk.name} numbers universes from 1, so nouPix shows them that way too: change it in Output settings.` : ''),
+  chooseBox(`${c.name} found: how is it set up?`,
+    `Pick what ${c.name}'s own setup page says.` + (c.from1 ? ' This device numbers universes from 1, so nouPix shows them that way too: change it in Output settings.' : ''),
     mk.ways.map(o => ({ label: o.label, note: o.note, fn: () => apply(o) })));
 }
 // Makers whose devices nouPix sets up when Discovery adds one: the patch mode (asked when there are several ways), and
 // Advatek's counting from 1. A WLED is added by its own JSON (addWledAsController), by pixels only.
 const MAKERS = [
-  { id: 'advatek', name: 'Advatek', re: /pixlite|advatek/i, from1: true, ways: [
+  { id: 'advatek', re: /pixlite|advatek/i, from1: true, ways: [
     { label: 'Pix · Next ch', note: 'Automatic Sequential Channels on', set: { mode: 'pixels', pxPlace: undefined } },
     { label: 'Pix · Man', note: 'Automatic Sequential Channels off: a start per output', set: { mode: 'pixels', pxPlace: 'typed' } },
     { label: 'Unis', note: 'Universes per output', set: { mode: 'universes' } }] },
-  { id: 'enttec', name: 'ENTTEC', re: /enttec|pixelator|\bocto\b/i, ways: [
+  { id: 'enttec', re: /enttec|pixelator|\bocto\b/i, ways: [
     { label: 'Unis', note: 'Universes per output, each with its first universe', set: { mode: 'universes' } },
     { label: 'Pix · Next uni', note: 'Pixels per output', set: { mode: 'pixels', pxPlace: 'universe' } }] },
-  { id: 'digidot', name: 'DiGidot', re: /digidot/i, oem: 0x0FD0, ways: [{ label: 'Unis', note: '', set: { mode: 'universes' } }] },
-  { id: 'madrix', name: 'MADRIX', re: /madrix|nebula|luna\b|stella\b/i, ways: [{ label: 'Unis', note: '', set: { mode: 'universes' } }] },
-  { id: 'spinode', name: 'SpiNode', re: /spinode|visual productions/i, ways: [{ label: 'Pix', note: '', set: { mode: 'pixels' } }] }
+  { id: 'digidot', re: /digidot/i, oem: 0x0FD0, ways: [{ label: 'Unis', note: '', set: { mode: 'universes' } }] },
+  { id: 'madrix', re: /madrix|nebula|luna\b|stella\b/i, ways: [{ label: 'Unis', note: '', set: { mode: 'universes' } }] },
+  { id: 'spinode', re: /spinode|visual productions/i, ways: [{ label: 'Pix', note: '', set: { mode: 'pixels' } }] }
 ];
 const makerOf = n => MAKERS.find(m => (m.oem && n.oem === m.oem) || m.re.test(`${n.shortName || ''} ${n.longName || ''}`));
 // A short window offering a few ways, each a button with a word under it; Esc or a click outside leaves things as they are
@@ -1097,10 +1097,10 @@ function chooseBox(title, text, options) {
 const isAdvatek = n => /pixlite|advatek/i.test(`${n.shortName || ''} ${n.longName || ''}`);
 function advatekNote(u) {
   const plus = list => universeList(list.map(x => x + 1));
-  noteBox('Advatek counts universes from 1',
-    'Advatek Assistant shows Art-Net universe 0 as universe 1. nouPix shows universes as they are sent, from 0.',
-    'So subtract 1 from the numbers in Advatek Assistant: its universe 1 is universe 0 here, its 16 is 15 here.',
-    ...(u.length ? [`This device listens on universes ${universeList(u)}: ${plus(u)} in Advatek Assistant.`] : []),
+  noteBox('This device counts universes from 1',
+    'Its setup tool shows Art-Net universe 0 as universe 1. nouPix shows universes as they are sent, from 0.',
+    'So subtract 1 from the numbers in its setup tool: its universe 1 is universe 0 here, its 16 is 15 here.',
+    ...(u.length ? [`This device listens on universes ${universeList(u)}: ${plus(u)} in its setup tool.`] : []),
     'On sACN both count from 1, so the numbers are the same.');
 }
 // A WLED tells exactly how it receives (its JSON API): one output of its LEDs, by pixels, from its universe and
@@ -1117,8 +1117,8 @@ function addWledAsController(n, same) {
   if (n.universes.length) c.discovered = n.universes.slice();
   ui.selCtrl = c.id; ui.selCtrls = new Set(); ui.dockTab = 'patch';
   markPatch(); commit(); updateDiscoveryUI();
-  const warn = !w.receiving ? ' Its receiving is off: turn it on in WLED.' : !w.pixels ? " Set WLED's DMX mode to Multi RGB (or RGBW)." : '';
-  toast(`${same ? 'Refreshed' : 'Added'} ${c.name}: WLED on ${protoName(c)}, ${w.leds} LEDs` + (w.proto === 'ddp' ? '.' : ` from universe ${uniLabel(w.universe, c)}, channel ${w.address}.`) + warn, warn ? 'warn' : undefined);
+  const warn = !w.receiving ? ' Its receiving is off: turn it on in its settings.' : !w.pixels ? ' Set its DMX mode to Multi RGB (or RGBW).' : '';
+  toast(`${same ? 'Refreshed' : 'Added'} ${c.name}: on ${protoName(c)}, ${w.leds} LEDs` + (w.proto === 'ddp' ? '.' : ` from universe ${uniLabel(w.universe, c)}, channel ${w.address}.`) + warn, warn ? 'warn' : undefined);
 }
 // 0, 1, 2, 3, 7 → "0–3, 7"
 function universeList(u) {
@@ -1162,9 +1162,9 @@ function patchCoach() {
 // The rows of the help: what the device's page looks like, and the mode that matches it
 // The three patch modes, as the help tells them: what you set, what nouPix does, where we've seen them
 const PATCH_WAYS = [
-  ['byUni', 'Unis', 'Auto-patch by universes.', 'Set how many universes each output has and where each starts (universe and channel). Drag fixtures onto an output: nouPix patches them one after another.', 'For example: DiGidot, ENTTEC Pixelator and Octo, MADRIX NEBULA'],
-  ['byPx', 'Pix', 'Auto-patch by pixels.', 'Set how many pixels each output has: nouPix works out the universes. Each output starts right after the last (Next ch), on a new universe (Next uni) or where you type it (Man). Drag fixtures onto an output: nouPix patches them one after another.', 'For example: Advatek PixLite, WLED, Visual Productions SpiNode'],
-  ['byHand', 'Man', 'Full control.', 'No outputs. Drag fixtures onto the controller: each takes the next free address. Then set any fixture\'s universe and channel yourself, in the Inspector.', 'For advanced users: large rigs over many universes, an existing patch to copy over, DMX fixtures behind a node (ENTTEC ODE, DMXking eDMX).']
+  ['byUni', 'Unis', 'Auto-patch by universes.', 'Set how many universes each output has and where each starts (universe and channel). Drag fixtures onto an output: nouPix patches them one after another.', 'For devices whose setup page asks for universes per output.'],
+  ['byPx', 'Pix', 'Auto-patch by pixels.', 'Set how many pixels each output has: nouPix works out the universes. Each output starts right after the last (Next ch), on a new universe (Next uni) or where you type it (Man). Drag fixtures onto an output: nouPix patches them one after another.', 'For devices whose setup page asks for pixels per output.'],
+  ['byHand', 'Man', 'Full control.', 'No outputs. Drag fixtures onto the controller: each takes the next free address. Then set any fixture\'s universe and channel yourself, in the Inspector.', 'For advanced users: large rigs over many universes, an existing patch to copy over, DMX fixtures behind a node.']
 ];
 function patchHelp() {
   const D = uiDocNow();
@@ -1176,7 +1176,7 @@ function patchHelp() {
         ...PATCH_WAYS.map(([ic, word, what, how, seen]) => h('div', { class: 'pmode' },
           h('span', { class: 'pm', html: lineIcon(ic) + `<b>${word}</b>` }),
           h('div', null, h('p', null, h('b', null, what), ' ', how), h('p', { class: 'seen' }, seen)))),
-        h('p', { class: 'note' }, 'Set the mode as the device\'s own setup page is. A device that numbers universes from 1 (Advatek): Output settings → Universe numbers.')),
+        h('p', { class: 'note' }, 'Set the mode as the device\'s own setup page is. A device that numbers universes from 1: Output settings → Universe numbers.')),
       h('footer', null, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'OK'))));
   D.body.append(bg);
   bg.querySelector('.btn.primary').focus();
