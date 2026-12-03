@@ -420,31 +420,14 @@ function drawPaint(src, L, w, h, z, t) {
   mctx.clearRect(0, top, w, h);
   if (t != null || !z) {
     if (!paintThumb) {
-      // the nouPix logo painted by hand with light: its ring and the light's symbol in white, the two arrows of its light
-      // in red; each stroke wobbles a little, overshoots and doesn't quite meet, as a finger draws (the same every time)
+      // abstract, in nouPix's own colours: a broad white sweep, a thin red line weaving through it, a few grey specks
       paintThumb = newPainting(1);
-      let n = 0, seed = 7;
-      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      const S = (c, pts, wob = 0.7) => {
-        const out = [], ph = [rnd() * 6.3, rnd() * 6.3], f = [0.6 + rnd() * 0.5, 0.5 + rnd() * 0.6];
-        let d = 0;
-        for (let k = 0; k + 3 < pts.length; k += 2) {
-          const [ax, ay, bx, by] = pts.slice(k, k + 4), len = Math.hypot(bx - ax, by - ay), steps = Math.max(2, Math.ceil(len / 1.5));
-          for (let q = k ? 1 : 0; q <= steps; q++, d += len / steps) {
-            const t = q / steps;
-            out.push(ax + (bx - ax) * t + Math.sin(d * f[0] * 0.25 + ph[0]) * wob, ay + (by - ay) * t + Math.sin(d * f[1] * 0.25 + ph[1]) * wob);
-          }
-        }
-        paintPoints(paintThumb, 'logo' + n++, true, out.map(v => v / 64), paintBrush({ c, k: 'neon', s: 2 }));
-      };
-      // the ring: one loop from the top, a little more than round, a little wider than tall
-      const ring = [];
-      for (let k = 0; k <= 52; k++) { const a = -1.75 + k / 48 * Math.PI * 2, r = 19.5 + Math.sin(a * 2 + 0.6) * 0.8 + k * 0.03; ring.push(32 + r * 1.03 * Math.cos(a), 32.4 + r * Math.sin(a)); }
-      S('#ffffff', ring, 0.35);
-      S('#ffffff', [2.5, 32.6, 24.6, 31.8]); S('#ffffff', [39.3, 31.9, 61.8, 32.5]);
-      S('#ffffff', [25.4, 23.4, 39.6, 32.3, 24.7, 40.6, 25.6, 22.6]); S('#ffffff', [38.6, 23.2, 39.4, 40.8]);
-      S('#ff3b3b', [29.6, 24.6, 35.3, 15], 0.4); S('#ff3b3b', [31.4, 17.1, 35.4, 14.8, 35.9, 19.2], 0.2);
-      S('#ff3b3b', [35.2, 27, 40.9, 17.4], 0.4); S('#ff3b3b', [37.1, 19.6, 41, 17.2, 41.5, 21.6], 0.2);
+      let n = 0;
+      const S = (k, c, sz, pts) => paintPoints(paintThumb, 'thumb' + n++, true, pts, paintBrush({ c, k, s: sz }));
+      const C = f => { const o = []; for (let i = 0; i <= 60; i++) o.push(...f(i / 60)); return o; };
+      S('glow', '#f0f0f0', 4, C(t => [0.12 + 0.76 * t, 0.72 - 0.42 * Math.sin(t * Math.PI * 0.9) + 0.1 * t]));
+      S('neon', '#ff3b3b', 1, C(t => [0.1 + 0.8 * t, 0.55 + 0.22 * Math.sin(t * Math.PI * 2.1 + 0.4)]));
+      for (const [x, y] of [[0.78, 0.22], [0.86, 0.3], [0.2, 0.86]]) S('glow', '#8e8e8e', 1, [x, y]);
     }
     mctx.drawImage(paintThumb.cv, 0, top, w, h);
   } else {
