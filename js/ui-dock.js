@@ -741,10 +741,9 @@ function renderCtrlEditor(edit, c) {
   const patchBy = h('span', { class: 'pby' }, h('span', { class: 'seg icons', role: 'group', 'aria-label': 'Patch mode' },
     ...MODES.map(([m, ic, tip, word]) => h('button', { type: 'button', class: c.mode === m ? 'on' : '', 'aria-label': { Unis: 'Universes', Pix: 'Pixels', Man: 'Manual' }[word], 'data-tip': tip, onclick: () => setCtrlMode(c, m), html: lineIcon(ic) + `<span>${word}</span>` }))),
     h('button', { class: 'pinfo', type: 'button', 'aria-label': 'How patching works', 'data-tip': 'How patching works', onclick: patchHelp }, 'i'));
-  // the mode, and how the device counts, on one line that stays put whatever is chosen below
-  // the patch mode goes with the protocol, on the device's line; how the device counts at the end of the outputs' line
-  devLine.append(patchBy);
-  if (manual && skipMatters) edit.append(h('div', { class: 'ctrl-line sent' }, h('span', { style: { flex: 1 } }), numbering()));
+  // the patch mode and Skip ch 511–512 go with the protocol, on the device's line: one line whatever the mode and the
+  // window's width (wrapping when narrow), no line of its own in Manual, nothing pushed to the far edge
+  devLine.append(patchBy, ...numbering());
   if (!manual) {
     // 3. the outputs as a sentence: 16 outputs × 400 px RGB, each its own
     // Same for all, ticked at first: one count for every output; off, each output's own on its line
@@ -759,8 +758,7 @@ function renderCtrlEditor(edit, c) {
       h('span', null, px ? 'px' : 'universes'),
       px ? selectEl(CH_PER_PX.map(n => [n, { 1: 'Mono', 2: 'Tunable white', 3: 'RGB', 4: 'RGBW', 6: 'RGB 16-bit', 8: 'RGBW 16-bit' }[n]]), c.chPx,
         v => { c.chPx = +v; markPatch(); commit(); }, { aria: 'Pixel type' }) : null,
-      h('label', { class: 'checkrow', for: 'ctrlSame', 'data-tip': own ? 'Same for all|Off: each output has its own count, on its line.' : 'Same for all|One count for every output.' }, sameAll, 'same for all'),
-      h('span', { style: { flex: 1 } }), numbering()
+      h('label', { class: 'checkrow', for: 'ctrlSame', 'data-tip': own ? 'Same for all|Off: each output has its own count, on its line.' : 'Same for all|One count for every output.' }, sameAll, 'same for all')
     ));
     // 4. where the outputs start: how they follow each other, and the first one's address
     const ordered = px ? pxPlace !== 'typed' : uniPlace === 'order';
