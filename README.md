@@ -86,6 +86,16 @@ On Windows or macOS you can also double-click `start-noupix.bat` or `start-noupi
 
 The interface is a web page (`index.html`, `css/`, plain scripts in `js/`, no build step); `noupix.py` (Python, standard library only) serves it and sends Art-Net, sACN and DDP; `desktop/` is the Electron app around both (`cd desktop && npm install && npm start`). [CLAUDE.md](CLAUDE.md) describes the architecture and the conventions. Tests: `python3 tests/run_tests.py --quick`. Releases are built by GitHub when a `v<VERSION>` tag is pushed.
 
+## Support nouPix
+
+nouPix is free and open source, made in spare time, and stays free: nothing is locked for anyone. If it helps your work, you can support it on **[GitHub Sponsors](https://github.com/sponsors/nouled-studio)**. Every bit keeps it going. Telling others about it, reporting bugs and sharing your installations on [Discord](https://discord.gg/fF9dY269U) help too.
+
+### Sponsors
+
+Thank you to everyone who supports nouPix. Diamond sponsors are listed here.
+
+<!-- sponsors: Diamond tier ($25 a month), newest last -->
+
 ## Licence and credits
 
 GNU Affero General Public License 3.0 (AGPL-3.0, see `LICENSE`), © 2026 nouled studio. Anyone may use, change and share nouPix, and sell it too, but whoever passes it on, changed or not, or lets people use a changed copy over a network, must give them its full source under the same licence. Until 17 October 2026 the code was under GPL-3.0; copies taken before then keep that licence. The look and the logo are described in [docs/brand.md](docs/brand.md) and the [brand guide (PDF)](docs/nouPix-brand-guide.pdf). The fonts are Saira, Chakra Petch and JetBrains Mono (SIL Open Font License, `css/OFL.txt`). The ISF renderer is [interactive-shader-format](https://github.com/Vidvox/interactive-shader-format-js) by VIDVOX (ISC licence).
