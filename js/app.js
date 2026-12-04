@@ -235,7 +235,7 @@ function supportAsk() {
   const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close('later'); } },
     h('div', { class: 'modal note support', role: 'dialog', 'aria-label': 'Enjoying nouPix?' },
       h('header', null, 'Enjoying nouPix?'),
-      h('div', { class: 'mb' }, h('p', null, 'nouPix is free and open source, made by one person in spare time. If it helps your work, you can support it on GitHub Sponsors. Every bit keeps it going.')),
+      h('div', { class: 'mb' }, h('p', null, 'nouPix is free and open source. If it helps your work, you can support it on GitHub Sponsors. Every bit keeps it going.')),
       h('footer', null,
         h('button', { class: 'btn', type: 'button', onclick: () => close('never') }, 'Don’t ask again'),
         h('button', { class: 'btn', type: 'button', onclick: () => close('later') }, 'Later'),
