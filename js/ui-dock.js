@@ -986,7 +986,7 @@ function renderNodes(body) {
   if (!nodes.length) { if (!trouble) scroll.append(h('div', { class: 'empty' }, all.length ? `No ${wantName} devices found (${all.length} on the others).` : 'No devices found yet: press Discover.')); }
   else {
     scroll.append(h('table', { class: 'table' },
-      h('thead', null, h('tr', null, ['IP', 'Name', 'Network', 'Protocol', [h('span', { class: 'pname' }, 'Art-Net'), ' universes'], 'MAC', 'Status', ''].map(t => h('th', null, ...[].concat(t))))),   // ArtPoll tells the universes, not the outputs
+      h('thead', null, h('tr', null, ['IP', 'Name', 'Network', 'Protocol', 'Universes', 'MAC', 'Status', ''].map(t => h('th', null, ...[].concat(t))))),   // ArtPoll tells the universes, not the outputs
       h('tbody', null, nodes.map(n => {
         const known = project.controllers.find(c => c.ip === n.ip);
         return withRightClick(h('tr', null,
@@ -995,7 +995,7 @@ function renderNodes(body) {
           h('td', { class: 'mono muted' }, (k => k ? k.name || k.ip : '—')(netOf(n.ip, nets))),
           h('td', null, h('span', { class: 'badge' }, n.ddp ? 'DDP' : n.sacn ? 'sACN' : 'Art-Net'),
             n.canSwitch ? h('span', { class: 'muted', style: { fontSize: '11px', marginLeft: '6px' }, title: 'The device can be set to Art-Net or sACN in its own settings' }, 'can switch') : null),
-          h('td', { class: 'mono' }, n.universes.length ? n.universes.join(', ') : '—'),
+          h('td', { class: 'mono' }, n.universes.length ? nodeUniverses(n).join(', ') : '—'),
           h('td', { class: 'mono' }, n.mac || '—'),
           h('td', { class: 'muted', style: { fontSize: '11px', maxWidth: '260px' } }, n.report || ''),
           h('td', null, h('button', { class: 'btn sm', type: 'button', title: known ? `Refresh ${known.name} from what the device reports` : `Add it as a controller on ${n.ddp ? 'DDP' : n.sacn ? 'sACN' : 'Art-Net'}`,
@@ -1006,6 +1006,8 @@ function renderNodes(body) {
   if (nodes.length && hidden) scroll.append(h('p', { class: 'note', style: { padding: '6px 12px' } }, `${hidden} more on other protocols.`));
   body.replaceChildren(bar, scroll);
 }
+// A device's universes as it counts them: on sACN from 1 (nouPix counts from 0 inside, sACN's one higher)
+const nodeUniverses = n => n.universes.map(u => (n.sacn && !n.ddp ? u + 1 : u));
 // One device per IP. A node with several ports answers ArtPoll once per port (or per group of ports), each reply
 // with its own bind index; together they are one device: one IP, all their output universes.
 function nodeDevices() {
@@ -1038,7 +1040,7 @@ function addNodeAsController(n, asked) {
     if (u.length) same.discovered = u.slice();
     ui.selCtrl = same.id; ui.dockTab = 'patch';
     markPatch(); commit(); updateDiscoveryUI();
-    toast(`${same.name}: ${protoName(same)}` + (u.length ? `, reporting ${u.length} universe${u.length === 1 ? '' : 's'} (${universeList(u)}).` : '.') + ' Its outputs are as you set them.'
+    toast(`${same.name}: ${protoName(same)}` + (u.length ? `, reporting ${u.length} universe${u.length === 1 ? '' : 's'} (${universeList(nodeUniverses(n))}${n.sacn ? ' on sACN' : ''}).` : '.') + ' Its outputs are as you set them.'
       + (!asked && !isDdp(same) && says !== was ? ` The device says ${says}: right-click it here to switch.` : ''));
     return;
   }

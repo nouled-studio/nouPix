@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Does a device's ArtPollReply follow Art-Net 4? Polls it and checks the reply field by field: each check PASS,
 # WARN (allowed, but unusual or not what nouPix needs) or FAIL (against the standard), then how nouPix reads the
-# device by the standard and with its workaround for devices that set the sACN bit on Art-Net (NO_PORTS_ON_SACN).
+# device: by the standard, and as nouPix reads it (they should agree).
 # Also: whether the reply came unicast to this computer (Art-Net 4) or broadcast, whether the device answers on its
 # own before being polled, and with --data whether "data being output" follows real data. Standard library only;
 # quit nouPix first (both want UDP 6454). It finds this computer's networks with poll_dump.py, beside it.
@@ -163,18 +163,16 @@ def check(d, src, dst, mine, expect, before_poll, sent_data=None):
     by_std = standard_sacn(d) if n else None
     nx = pd.noupix_module()
     by_nx = bool(nx.reply_sacn(d)) if nx and hasattr(nx, "reply_sacn") else None
-    quirk = nx and getattr(nx, "NO_PORTS_ON_SACN", {}).get(oem)
     name = lambda v: "can't tell (no ports)" if v is None else ("sACN" if v else "Art-Net")
     r.note("")
     r.note("By the standard it is: %s" % name(by_std))
     if by_nx is not None:
-        r.note("nouPix reads it now as: %s%s" % (name(by_nx), "  (its workaround for this maker: sACN when no ports are listed)" if quirk else ""))
+        r.note("nouPix reads it now as: %s" % name(by_nx))
     if expect in ("artnet", "sacn"):
         want = expect == "sacn"
         r.ok(by_std == want, "by the standard it reads as %s, as set" % expect, "It reads as %s." % name(by_std))
         if by_nx is not None and by_nx != want:
-            r.add("WARN", "nouPix today reads it as %s, not %s" % (name(by_nx), expect),
-                  "nouPix's workaround for this maker no longer fits this firmware." if quirk and by_std == want else "")
+            r.add("WARN", "nouPix today reads it as %s, not %s" % (name(by_nx), expect))
     return r, by_std
 
 
