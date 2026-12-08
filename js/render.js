@@ -345,7 +345,11 @@ function drawPreview(c, z) {
   const p = preview.canvas;
   if (!p.isConnected) { preview = null; return; }
   if (!viewFrame()) return;
-  p.getContext('2d').drawImage(c, 0, c.height - z.h, z.w, z.h, 0, 0, p.width, p.height);
+  // cleared first: where the layer is see-through (a painting wiped, a fixture without a colour) the last picture
+  // would stay under it
+  const g = p.getContext('2d');
+  g.clearRect(0, 0, p.width, p.height);
+  g.drawImage(c, 0, c.height - z.h, z.w, z.h, 0, 0, p.width, p.height);
 }
 // A zone's picture now, w × hh, in a 2D canvas (a scene's picture). A zone the output doesn't draw (hidden under
 // another, or at level 0) is drawn first, its layers as they are.
