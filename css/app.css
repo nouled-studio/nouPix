@@ -1388,10 +1388,11 @@ body.sceneswin > .dockbody { height: 100%; }
 .scenesaway { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--text2); font-size: 13px; }
 .scenesaway p { margin: 0; }
 /* the virtual controller, at the bottom of the MIDI window: faders and pads; folded, its heading */
-.vc { background: var(--bg1); border-top: 1px solid var(--line); }
-.vchead { display: flex; align-items: center; gap: 14px; min-height: 36px; padding: 0 16px; }
+/* the same size in every mode and while a name is typed in: nothing above it moves, and no text is selected by a drag */
+.vc { background: var(--bg1); border-top: 1px solid var(--line); min-width: 0; max-width: 100vw; overflow: hidden; user-select: none; }
+.vchead { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 16px; overflow: hidden; }
 .vchead .mfold { font: 600 10.5px/1.2 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--text2); white-space: nowrap; }
-.vchead .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.vchead .note { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .vcbody { display: flex; align-items: flex-start; gap: 28px; padding: 4px 16px 14px; overflow-x: auto; }
 .vfaders { display: flex; gap: 8px; }
 .vf { display: grid; justify-items: center; gap: 4px; width: 66px; }
@@ -1412,16 +1413,15 @@ body.sceneswin > .dockbody { height: 100%; }
 .vchead .vcmode { flex: none; }
 .vchead .vcmode .pdot { width: 7px; height: 7px; border-radius: 50%; background: var(--midi); display: inline-block; margin-right: 6px; vertical-align: 1px; }
 .vcch { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text2); white-space: nowrap; }
-.vcch input { width: 52px; }
-.vced { cursor: text; border-bottom: 1px dotted transparent; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc .vcch input { width: 52px; height: 24px; padding: 0 4px; box-sizing: border-box; }
+.vced { display: block; box-sizing: border-box; width: 100%; height: 16px; line-height: 15px; text-align: center; cursor: text; border-bottom: 1px dotted transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vced:hover, .vced:focus-visible { border-bottom-color: var(--muted); outline: none; }
 .vpw { display: grid; gap: 4px; justify-items: center; min-width: 0; }
 .vpw .vpad { width: 100%; }
 .vc .vf .nm.vced, .vpw .nm.vced { font-family: var(--mono); font-size: 10.5px; color: var(--midi); }
 .vpad .nk { font-family: var(--mono); font-size: 10px; color: var(--muted); }
 .vpad.down .nk { color: var(--midi-ink); }
-.vcin { width: 100%; min-width: 0; font: 400 11px var(--mono); padding: 2px 4px; }
-.vc.p-osc .vf { width: 96px; }
+.vc input.vcin { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 16px; line-height: 14px; font: 400 11px var(--mono); padding: 0 3px; user-select: text; }
 
 
 /* ---------- macros (Content tab) ---------- */

@@ -341,8 +341,49 @@ try:
     check("keys 1–8 still play the pads, whatever they send", ev("midi.log[0].text") == "DMX ch 10" or "DMX" in ev("midi.log[0].text"), ev("midi.log[0].text"))
     ev("setVc({ vcMode: 'midi' })")
 
+    # ---------- the debugging pass: what moved, what learnt too much, what didn't show
+    box = lambda sel: W.evaluate(f"(() => {{ const r = document.querySelector('{sel}').getBoundingClientRect(); return [Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }})()")
+    sizes = []
+    for mode in ["midi", "osc", "dmx"]:
+        ev(f"setVc({{ vcMode: '{mode}' }})"); settle(0.35)
+        sizes.append(box(".vc"))
+        W.locator(".vf .nm.vced").first.click(); settle(0.25)
+        sizes.append(box(".vc")); W.keyboard.press("Escape"); settle(0.25)
+    wide = W.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    check("the virtual controller keeps its size in every mode and while a name is typed in, and never widens the window", len(set(map(tuple, sizes))) == 1 and wide, sizes)
+    ev("setVc({ vcMode: 'osc' })"); settle(0.3)
+    W.locator(".vf .nm.vced").first.click(); settle(0.2); W.locator(".vf .vcin").fill("/a/very/long/osc/address/fader/7"); W.locator(".vf .vcin").press("Enter"); settle(0.3)
+    nm = W.locator(".vf .nm.vced").first
+    check("a long OSC address shows its end under the fader, and all of it on pointing at it", nm.inner_text().startswith("…") and nm.inner_text().endswith("/fader/7") and "/a/very/long/osc/address/fader/7" in nm.get_attribute("title"), nm.inner_text())
+    ev("ui.vcSet.osc.f[0] = '/vc/fader/1'; setVc({ vcMode: 'midi' })"); settle(0.3)
+    t = W.locator(".vtrack").first; b = t.bounding_box(); x = b["x"] + b["width"] / 2
+    W.mouse.move(x, b["y"] + b["height"] - 9); W.mouse.down(); W.mouse.move(x + 220, b["y"] + b["height"] / 2, steps=5); settle(0.1)
+    mid = ev("vcVals.get(0)"); W.mouse.move(x + 220, b["y"] + 9, steps=5); settle(0.1); top = ev("vcVals.get(0)"); W.mouse.up(); settle(0.2)
+    sel = W.evaluate("String(getSelection())")
+    check("a fader dragged keeps following the mouse away from it, selecting no text", 50 < mid < 80 and top >= 124 and sel == "", (mid, top, sel))
+    U = ev("ui.dmxInUni")
+    ev(f"midiAddMap('dmx:{U}:30', 'sv:' + {Z}.id)"); ev("ui.midiView = 'list'; ui.ctlShow = 'all'; updateMidiUI()"); settle(0.4)
+    row = W.locator(".mmap", has_text=f"ch 30")
+    row.locator(".seg button", has_text="Steps of 5").click(); settle(0.4)
+    check("Steps of 5 clicked: kept and shown as chosen", ev(f"project.midi.maps.find(w => w.key === 'dmx:{U}:30').step") == 5
+          and W.locator(".mmap", has_text="ch 30").locator(".seg button.on").inner_text().strip() == "Steps of 5")
+    n0 = ev("project.midi.maps.length")
+    ev("midiSetLearn(true); midiLearnTarget('tap')")
+    ev(f"ctlInMessage({{ t: 'dmxin', uni: {U}, from: '10.0.0.9', ch: [[40, 90], [41, 200], [42, 30], [30, 60]] }})"); settle(0.3)
+    learnt = ev("project.midi.maps.filter(w => w.to === 'tap').map(w => w.key)")
+    moved = ev(f"project.midi.maps.filter(w => ['dmx:{U}:40', 'dmx:{U}:41', 'dmx:{U}:42'].includes(w.key)).map(w => w.key)")
+    check("learning onto a target, a desk moving several channels at once learns one: the one moved most", learnt == [f"dmx:{U}:41"] and moved == [f"dmx:{U}:41"], (learnt, moved))
+    ev("midiSetLearn(false)")
+    ev(f"midiAddMap('osc:/q/next', 'nx:' + {Z}.id); goScene({Z}, {Z}.scenes[0])"); s0 = ev(f"{Z}.scene")
+    ev("midiSetLearn(true); oscIn('/q/next', [], '10.0.0.9')"); settle(0.2)
+    check("learning, an OSC press with no value learns and plays nothing it is mapped to", ev(f"{Z}.scene") == s0 and ev("midi.learn.pending") == "osc:/q/next")
+    ev("midiSetLearn(false)")
+    nets = ev("(bridge.hello.nets || []).filter(n => !n.ip.startsWith('127.')).length")
+    shown = ev("thisComputer()")
+    check("the addresses to send to: every network card's, with its name", nets == 0 or (shown.count(" or ") == nets - 1 and "(" in shown), shown)
+
     # ---------- off
-    W.click(".mwhead button:text('Turn off')"); settle(0.6)
+    W.click(".mwhead button:text('Disable all')"); settle(0.6)
     check("Turn off stops MIDI, OSC and DMX in", not ev("ui.midiOn || ui.oscOn || ui.dmxInOn") and ev("ctlin.osc.on") is False and ev("ctlin.dmx.on") is False)
     s0 = ev("project.settings.master"); osc("/noupix/master", 0.9); settle(0.3)
     check("off, OSC does nothing", ev("project.settings.master") == s0)

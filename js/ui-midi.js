@@ -92,7 +92,7 @@ setInterval(() => { if (midiWin && midiWin.closed) { midiWin = null; updateMidiU
 /* ---------- redrawing ---------- */
 // The engine calls this after any change, and with the message for each message: at most once a frame, the button,
 // the learn bar, the marks, and the MIDI window when it is open
-let midiQueued = false, midiBlinkT = 0, midiSig = '', midiLogShown = null;
+let midiQueued = false, midiBlinkT = 0, midiSig = '', midiLogShown = null, midiMonAt = 0, midiMonT = 0;
 function updateMidiUI(msg) {
   if (msg) midiBlink();
   if (midiQueued) return;
@@ -139,7 +139,7 @@ function midiRedraw() {
 }
 // What the MIDI window is built from; when it changes, it is built again
 const midiTabSig = () => JSON.stringify([ui.vcMode, ui.vcSet, ui.midiOn, ui.oscOn, ui.oscPort, ui.dmxInOn, ui.dmxInProto, ui.dmxInUni, ui.ctlShow, ctlin.osc, ctlin.dmx.on, ctlin.dmx.error, ctlin.dmx.live, ctlin.dmx.from, ctlin.dmx.others, midi.status, midi.ports, ui.midiOff, ui.midiMon, ui.midiVc, midi.learn,
-  project.midi.maps.map(w => [w.id, w.key, w.to, w.takeover, w.mode, midiTargetLabel(w.to)]), project.midi.order,
+  project.midi.maps.map(w => [w.id, w.key, w.to, w.takeover, w.mode, w.at, w.step, midiTargetLabel(w.to)]), project.midi.order,
   project.zones.map(z => [z.id, z.name, z.scenes.map(s => [s.id, s.name]), z.playlists.map(p => [p.id, p.name])]),
   [project.macros].concat(project.zones.map(z => z.macros)).map(M => M && [M.color1.mode, M.color2.mode]), macroScope(), midiEffects(), ui.macroOpen, ui.midiView, ui.midiView === 'bay' ? baySig() : 0]);
 // The effects in the project: in a zone's layers or in its scenes (so a playlist moving on doesn't change the list)
@@ -204,7 +204,12 @@ function ctlHiddenNote() {
   return parts.length ? h('p', { class: 'note ctlhidden' }, `${parts.join(', ')} hidden. `,
     h('button', { class: 'linkbtn', type: 'button', onclick: () => { ui.ctlShow = 'all'; savePrefs(); updateMidiUI(); } }, 'Show all')) : null;
 }
-const thisComputer = () => ((bridge.hello && bridge.hello.interfaces) || []).find(ip => !ip.startsWith('127.')) || 'this computer';
+// This computer's addresses, every network card's (Ethernet and Wi-Fi both listen): '192.168.1.20 (en0) or 10.0.0.5 (en1)'
+function thisComputer() {
+  const nets = ((bridge.hello && bridge.hello.nets) || []).filter(n => n && n.ip && !n.ip.startsWith('127.'));
+  if (nets.length) return nets.map(n => n.name ? `${n.ip} (${n.name})` : n.ip).join(' or ');
+  return ((bridge.hello && bridge.hello.interfaces) || []).filter(ip => !ip.startsWith('127.')).join(' or ') || 'this computer';
+}
 function ctlSwitch(on, label, set) {
   return h('label', { class: 'cswitch' }, h('input', { type: 'checkbox', checked: !!on, 'aria-label': label, onchange: e => set(e.target.checked) }), h('span', null, on ? 'On' : 'Off'));
 }
@@ -262,7 +267,7 @@ function renderMidiWindow(D) {
     on ? seg([['list', 'List'], ['bay', 'Patch bay']], ui.midiView === 'bay' ? 'bay' : 'list', v => { ui.midiView = v; bay.sel = null; savePrefs(); updateMidiUI(); }) : null,
     ui.midiOn && midi.status === 'ok' ? h('span', { class: 'pill' + (n ? ' ok' : ' warn') }, h('span', { class: 'dot' }), `${n} controller${n === 1 ? '' : 's'}`) : null,
     on ? gbtn({ icon: 'mapfile', text: 'Mappings', label: 'Mappings', cls: 'mwmaps', title: 'Mappings: save them to a file, load them from one, or remove them all', onclick: e => mapsMenu(e.currentTarget) }) : null,
-    on ? h('button', { class: 'btn sm ghost', type: 'button', title: 'Stop listening to MIDI, OSC and DMX in on this computer', onclick: () => { setMidiOn(false); setCtlIn({ oscOn: false, dmxInOn: false }); } }, 'Turn off') : null);
+    on ? h('button', { class: 'btn sm ghost', type: 'button', title: 'Stop listening to MIDI, OSC and DMX in on this computer. Each can be turned on again on its own.', onclick: () => { setMidiOn(false); setCtlIn({ oscOn: false, dmxInOn: false }); } }, 'Disable all') : null);
   let body;
   if (!on) {
     body = h('div', { class: 'midipanel off' }, h('div', { class: 'moff' },
@@ -396,16 +401,21 @@ function midiHeat(w) {
 function midiTabUpdate(D) {
   for (const b of macroBinders) b();
   if ($('.bay', D)) bayUpdate(D);
+  // each row brought up to date with what moved: looked up once (a desk can drive a hundred mappings), and a style only
+  // written when it changes, so a busy desk costs the window little
+  const byId = new Map(project.midi.maps.map(w => [w.id, w]));
   for (const el of $$('.mmap', D)) {
-    const w = project.midi.maps.find(x => x.id === el.dataset.map), c = w && midiControlOf(w), bar = el.querySelector('.cbar'), pick = el.querySelector('.cpick');
-    if (bar) bar.style.width = c ? c.last * 100 + '%' : '0';
+    const w = byId.get(el.dataset.map), c = w && midiControlOf(w), bar = el.querySelector('.cbar'), pick = el.querySelector('.cpick');
+    const bw = c ? c.last * 100 + '%' : '0';
+    if (bar && bar._w !== bw) { bar.style.width = bw; bar._w = bw; }
     if (pick) {
       const T = w && midiTarget(w.to), wait = !!(T && T.kind === 'fader' && w.takeover === 'pickup' && midiKeyParts(w.key).type !== 'note' && !midiPicked(w));
       pick.hidden = !wait;
       if (wait) { pick.style.left = T.get() * 100 + '%'; el.title = `Pickup: ${T.label} is at ${Math.round(T.get() * 100)} %. Move the control to the white mark and it follows from there.`; }
       else if (el.title.startsWith('Pickup')) el.title = midiKeyParts(w.key).port;
     }
-    el.style.setProperty('--heat', w ? midiHeat(w).toFixed(2) : 0);
+    const heat = w ? midiHeat(w).toFixed(2) : '0';
+    if (el._heat !== heat) { el.style.setProperty('--heat', heat); el._heat = heat; }
   }
   for (const t of $$('.vtrack', D)) {
     const v = vcVals.get(+t.dataset.i) || 0, x = v / 127;
@@ -419,6 +429,11 @@ function midiTabUpdate(D) {
   if (e0 && e0 !== midiLogShown) { const led = $(`.led[data-led="${CSS.escape(e0.port)}"]`, D); if (led) { led.classList.add('on'); clearTimeout(led._t); led._t = setTimeout(() => led.classList.remove('on'), 90); } }
   const mon = $('#midiMon', D);
   if (!mon || midiLogShown === e0) { midiLogShown = e0; return; }
+  // the monitor at most 10 times a second (its 60 lines built anew each time): a desk or an OSC app sending fast stays
+  // readable and cheap, and the last messages always show once it stops
+  const now = performance.now();
+  if (now - midiMonAt < 100) { if (!midiMonT) midiMonT = setTimeout(() => { midiMonT = 0; updateMidiUI(); }, 100 - (now - midiMonAt)); return; }
+  midiMonAt = now;
   midiLogShown = e0;
   mon.replaceChildren(...(midi.log.length ? midi.log.slice(0, 60).map(e => h('div', { class: 'mrow' + (e.port === CTL_PORTS.osc ? ' p-osc' : e.port === CTL_PORTS.dmx ? ' p-dmx' : '') },
     h('span', { class: 't' }, e.time.toFixed(2)), h('span', { class: 'm', title: e.port }, e.text), h('span', { class: 'v' }, e.val),
@@ -462,6 +477,8 @@ function vcKey(kind, i) {
   return m === 'osc' ? 'osc:' + a : m === 'dmx' ? `dmx:${ui.dmxInUni}:${a}` : `midi:${MIDI_VIRTUAL}:${S.midi.ch}:${kind === 'f' ? 'cc' : 'note'}:${a}`;
 }
 const vcName = (kind, i) => { const S = vcSet(), m = vcMode(), a = S[m][kind][i]; return m === 'osc' ? a : m === 'dmx' ? 'Ch ' + a : (kind === 'f' ? 'CC ' : 'Note ') + a; };
+// under a fader, a long OSC address shows its end (/fader/3), which tells them apart; the whole of it on pointing at it
+const vcShort = (kind, i) => { const n = vcName(kind, i); return vcMode() === 'osc' && n.length > 11 ? '…' + n.slice(-10) : n; };
 const vcLabel = key => midiMapsFor(key).map(w => midiTargetLabel(w.to)).join(', ') || '—';
 // What a fader or pad sends, in the protocol chosen: as a real controller, an OSC app or a desk would
 function vcSend(kind, i, v, on) {
@@ -495,12 +512,12 @@ function vcEdit(el, kind, i) {
     const ok = m === 'osc' ? vcOkAddr(v) : m === 'dmx' ? vcInt(1, 512)(v) : vcInt(0, 127)(v);
     if (keep && ok && v !== was) { vcSet()[m][kind][i] = v; setVc({}); return; }
     if (keep && !ok) toast(m === 'osc' ? 'An OSC address starts with / and has no spaces.' : m === 'dmx' ? 'A channel from 1 to 512.' : 'A number from 0 to 127.', 'warn');
-    updateMidiUI(); el.hidden = false; inp.remove();
+    if (inp.isConnected) inp.replaceWith(el); updateMidiUI();
   };
   inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') end(true); else if (e.key === 'Escape') end(false); });
   inp.addEventListener('blur', () => end(true));
   inp.addEventListener('pointerdown', e => e.stopPropagation());
-  vcHeld = true; el.hidden = true; el.after(inp); inp.focus(); inp.select();
+  vcHeld = true; el.replaceWith(inp); inp.focus(); inp.select();   // in its place, the same size
 }
 function midiVc() {
   const open = !!ui.midiVc, m = vcMode(), S = vcSet();
@@ -518,7 +535,7 @@ function midiVc() {
     open && JSON.stringify(S[m]) !== JSON.stringify(VC_DEFAULT[m]) ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { ui.vcSet[m] = JSON.parse(JSON.stringify(VC_DEFAULT[m])); setVc({}); } }, 'Reset addresses') : null);
   if (!open) return h('section', { class: 'vc' }, head);
   const nameEl = (kind, i) => {
-    const el = h('span', { class: 'nm vced', title: 'Click to change it', tabindex: 0 }, vcName(kind, i));
+    const el = h('span', { class: 'nm vced', title: `${vcName(kind, i)}. Click to change it.`, tabindex: 0 }, vcShort(kind, i));
     el.addEventListener('pointerdown', e => e.stopPropagation());
     el.addEventListener('click', e => { e.stopPropagation(); vcEdit(el, kind, i); });
     el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); vcEdit(el, kind, i); } });
@@ -527,11 +544,19 @@ function midiVc() {
   const faders = [...Array(VC_N).keys()].map(i => {
     const track = h('div', { class: 'vtrack', tabindex: 0, role: 'slider', 'aria-label': `Fader ${i + 1}, ${vcName('f', i)}`, 'aria-valuemin': 0, 'aria-valuemax': 127, 'data-i': i },
       h('i', { class: 'vfill' }), h('i', { class: 'vcap' }));
-    const at = y => { const r = track.getBoundingClientRect(); return (1 - clamp((y - r.top - 8) / (r.height - 16), 0, 1)) * 127; };
-    const up = () => { if (vcHeld) { vcHeld = false; updateMidiUI(); } };
-    track.addEventListener('pointerdown', e => { vcHeld = true; track.setPointerCapture(e.pointerId); vcFader(i, at(e.clientY)); });
-    track.addEventListener('pointermove', e => { if (vcHeld && track.hasPointerCapture(e.pointerId)) vcFader(i, at(e.clientY)); });
-    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) track.addEventListener(t, up);
+    // the fader as it is now in the window (the same place if the window was drawn again meanwhile)
+    const at = y => { const t = track.isConnected ? track : track.ownerDocument.querySelector(`.vtrack[data-i="${i}"]`) || track, r = t.getBoundingClientRect();
+      return (1 - clamp((y - r.top - 8) / (r.height - 16), 0, 1)) * 127; };
+    // pressed, it follows the mouse anywhere in the window until let go: no text selected, nothing else taking the drag
+    track.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); track.focus({ preventScroll: true });
+      vcHeld = true; vcFader(i, at(e.clientY));
+      const win = track.ownerDocument.defaultView;
+      const move = ev => vcFader(i, at(ev.clientY));
+      const up = () => { win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', up); win.removeEventListener('pointercancel', up); if (vcHeld) { vcHeld = false; updateMidiUI(); } };
+      win.addEventListener('pointermove', move); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+    });
     track.addEventListener('wheel', e => { e.preventDefault(); vcFader(i, vcVals.get(i) + (e.deltaY < 0 ? 4 : -4)); }, { passive: false });
     track.addEventListener('keydown', e => { const d = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); vcFader(i, vcVals.get(i) + d * (e.shiftKey ? 10 : 1)); } });
     const tg = vcLabel(vcKey('f', i));

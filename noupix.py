@@ -795,6 +795,9 @@ class ControlIn:
 
     def _dmx(self, vals, ip):
         vals = bytes(vals).ljust(512, b"\x00")
+        if vals == self.dmx_last and ip == self.dmx_from:   # a desk resends the same 44 times a second: nothing to tell
+            self.dmx_seen = time.time()
+            return
         last, self.dmx_last = self.dmx_last, vals
         was = time.time() - self.dmx_seen < 2.5
         self.dmx_seen, first = time.time(), ip != self.dmx_from or not was
@@ -3008,12 +3011,14 @@ def run(args, background):
     elif not args.no_browser:
         print("  Window      default browser: output can slow down when that window is hidden%s"
               % ("" if args.default_browser else " (no Chrome or Edge found)"))
-    print("  Art-Net     sending from %s:%d" % (art.bind_ip, art.bind_port))
+    print("  Output      Art-Net, sACN and DDP, from %s (Art-Net's port %d)"
+          % ("every network card" if art.bind_ip in ("0.0.0.0", "") else art.bind_ip, art.bind_port))
     if art.discovery:
         print("  Discovery   on (listening on UDP %d)" % ARTNET_PORT)
     else:
         print("  Discovery   off - %s" % art.discovery_note)
     print("  This PC     %s" % ", ".join(local_ips()))
+    print("  Control in  MIDI, OSC and DMX in: turned on in the Control window, on every network card")
     if args.embedded:
         print("  Stops       when the nouPix app quits")
     elif background and not args.no_browser:

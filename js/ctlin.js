@@ -60,8 +60,8 @@ function oscIn(addr, args, from) {
   const v = oscValue(args);
   if (v === null) {   // a press with no value: pressed and let go at once
     ctlIn(entry.key, 1, 'cc', entry, false);
-    const w = project.midi.maps.filter(x => x.key === entry.key);
-    for (const x of w) midiApply(x, 0, 'cc');
+    // and let go: only where the press played (not while learning, but for the control just learnt)
+    if (!midi.learn.on || midi.learnt === entry.key) for (const x of midiMapsFor(entry.key)) midiApply(x, 0, 'cc');
     const c = midi.controls.get(entry.key); if (c) c.last = 0;
     return;
   }
@@ -189,20 +189,30 @@ function dmxIn(m) {
   }
   const ch = (Array.isArray(m.ch) ? m.ch : []).filter(x => Array.isArray(x) && x[0] >= 1 && x[0] <= 512);
   if (!ch.length) return;
-  let most = null, moved = 0;
+  // this universe's mappings by channel, once per packet: a desk can change all 512 at 44 packets a second
+  const byKey = new Map();
+  for (const w of project.midi.maps) if (w.key.startsWith('dmx:')) { const l = byKey.get(w.key); if (l) l.push(w); else byKey.set(w.key, [w]); }
+  const learning = midi.learn.on;
+  let most = null, moved = -1, mappedMoved = false;
   const loose = [];
   for (const [n, v0] of ch) {
     const v = clamp(v0 | 0, 0, 255), was = ctlin.dmxVals[n - 1], d = Math.abs(v - was);
     ctlin.dmxVals[n - 1] = v;
-    const key = `dmx:${uni}:${n}`, mapped = project.midi.maps.some(w => w.key === key);
-    // a mapping made since the desk connected starts from where the channel was
-    for (const w of project.midi.maps) if (w.key === key && w._down === undefined && w._sv === undefined) ctlPrime(w, was / 255);
-    if (midi.learn.on) { if (v > 0 && d >= moved) { moved = d; most = [key, n, v]; } else if (!mapped) loose.push(n); }
-    if (mapped && !(midi.learn.on && most && most[0] === key)) dmxControl(key, n, v);
-    else if (!mapped && !midi.learn.on) loose.push(n);
+    const key = `dmx:${uni}:${n}`, maps = byKey.get(key);
+    if (maps) {
+      mappedMoved = true;
+      // a mapping made since the desk connected starts from where the channel was
+      for (const w of maps) if (w._down === undefined && w._sv === undefined) ctlPrime(w, was / 255);
+    }
+    if (learning) {
+      // while learning, only the channel that moved most is learnt (a fade moves many at once); the one just learnt still plays
+      if (v > 0 && d > moved) { moved = d; most = [key, n, v]; }
+      if (key === midi.learnt) dmxControl(key, n, v);
+    } else if (maps) dmxControl(key, n, v);
+    else loose.push(n);
   }
-  if (most) dmxControl(most[0], most[1], most[2]);
-  if (loose.length && !most && !ch.some(([n]) => project.midi.maps.some(w => w.key === `dmx:${uni}:${n}`))) {
+  if (most && most[0] !== midi.learnt) dmxControl(most[0], most[1], most[2]);
+  if (!learning && loose.length && !mappedMoved) {
     midiLog({ time: (performance.now() - midi.t0) / 1000, port: CTL_PORTS.dmx, key: '', val: '', to: [], note: 'not mapped',
       text: loose.length === 1 ? `DMX ch ${loose[0]}` : `DMX ${loose.length} channels` });
   }

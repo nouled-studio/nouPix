@@ -232,7 +232,7 @@ try:
     t0 = time.time()
     ev("(() => { for (let i = 0; i < 2000; i++) __midi.send('nanoKONTROL2', [0xB0, 7, i % 128]); })()"); settle(0.5)
     check("2000 messages in a burst: the last one wins, no errors", abs(ev("project.settings.master") - (1999 % 128) / 127) < 1e-6 and not errs and time.time() - t0 < 5, time.time() - t0)
-    W = window(); W.click(".mwhead button:text('Turn off')"); settle()
+    W = window(); W.click(".mwhead button:text('Disable all')"); settle()
     check("turned off, the MIDI window offers to turn it on again", W.locator(".midipanel.off button", has_text="Turn MIDI on").count() == 1)
     m = ev("project.settings.master"); cc(7, 0); cc(7, 127); settle()
     check("turned off, MIDI is ignored and stays off after a reload", ev("project.settings.master") == m and not ev("ui.midiOn"))
