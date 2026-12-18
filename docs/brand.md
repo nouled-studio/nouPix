@@ -5,7 +5,7 @@ nouPix brand kit; this is what the app does (checked against 1.6.7), with the ch
 `css/remote.css` are the source of truth for the values; this page says what they mean.
 
 The same rules with pictures, for designers, video and web (logo use, colour, type, icons, controls, writing), are in the
-[brand guide (PDF)](nouPix-brand-guide.pdf) (v1.2: the icon set and the line icons as of 1.6.2, and pages on the parts added since 1.0). If the two ever disagree, the CSS wins. Where this page still marks something "today", the app doesn't follow the rule yet.
+[brand guide (PDF)](nouPix-brand-guide.pdf) (v1.3: the icon set and the line icons as of 1.6.2, pages on the parts added since 1.0, and a page on OSC and DMX in, 1.7). If the two ever disagree, the CSS wins. Where this page still marks something "today", the app doesn't follow the rule yet.
 
 ## 1. The idea in four colours
 
@@ -33,7 +33,7 @@ and its thumbs, switch knobs, the patch bay's wire ends.
 ## 2. Two looks: black and white
 
 Black is the default. One click (the sun or moon in the top bar, or Settings → Interface) turns the interface white,
-for daylight. It is the computer's choice (`ui.theme`), not the project's; the MIDI and Scenes windows follow. Every
+for daylight. It is the computer's choice (`ui.theme`), not the project's; the Control and Scenes windows follow. Every
 colour is a variable in `:root`, redefined for white under `:root[data-theme="light"]`, so the meanings stay:
 
 | | Black | White |
@@ -44,6 +44,8 @@ colour is a variable in `:root`, redefined for white under `:root[data-theme="li
 | red (`--accent`) | `#ff3b3b` | `#c8141a` |
 | lit (`--live`) | `#ffffff` | `#000000` |
 | MIDI (`--midi`) | `#ffd23f` | `#8a6400` |
+| OSC (`--osc`) | `#3fd0ff` | `#00708f` |
+| DMX in (`--dmx`) | `#c08bff` | `#6b3fb8` |
 | aluminium (`--fader`) | `#dce1e6` | `#4f5861` |
 
 Contrast rule for anything new: text at least 4.5:1 on its background. `--muted` is the darkest grey allowed for text;
@@ -114,6 +116,9 @@ same without the internet; the bridge serves them. They are under the SIL Open F
   pointed at. Drawn by the look (`appearance: none`), so they are the same on every system.
 - **MIDI:** yellow, as before. In the patch bay the macros' links to effect controls, their dots and their counts are
   aluminium, so red never means MIDI or a link.
+- **OSC and DMX in** (1.7, the Control window): the same elements as MIDI's, in their own colour: cyan for OSC, violet
+  for DMX in (`.p-osc`, `.p-dmx` set `--midi` to theirs). Their tags, wires, the mapping's control name, the monitor's
+  lines and the virtual controller's pads when pressed. Yellow stays MIDI's alone.
 - **Side panels:** both fold, for a bigger stage: the left one (fixtures and sources) with « in its head, the first
   button of the stage bar (`side-panel-left`) or Shift H; the right one with » in its tabs, the last button of the stage
   bar (`side-panel`) or H. The two stage-bar buttons are mirror images, outlined in red while their panel shows, each
@@ -148,7 +153,7 @@ same without the internet; the bridge serves them. They are under the SIL Open F
 - **Background and its alpha** (Content tab: Fixture Colors, the Fixture Chase, Paint): the background's colour row,
   then a slider of its own under it, Background alpha, aluminium as every slider; a colour that is see-through shows
   over a checkerboard, so no colour is ever read as black.
-- **Windows of their own** (MIDI, Scenes, Cue lists, Timeline, Channel monitor, Interact) are dressed like the main
+- **Windows of their own** (Control, Scenes, Cue lists, Timeline, Channel monitor, Interact) are dressed like the main
   window (`dressWindow`): the same tokens, fonts and look, the window's name then "· nouPix".
 - **Where a panel goes:** four small place icons (bottom, left, right, a window of its own: a frame with the part it
   takes filled grey), always in the same spot: at the right of the bottom panel's tab row, or after the open tab beside
@@ -188,7 +193,7 @@ audio, snap (a magnet), plus, more (⋯), the two zoom arrows (`hzoom`, `vzoom`)
 to the contents (`lenfit`), and the two flips of a camera's or video input's picture (`flipH`, `flipV`: a dashed axis,
 the picture on one side in outline and its mirror filled on the other; in their own pair of boxed buttons in the Content
 tab, lit as a segmented button), the link that makes a colour follow its macro again (`link`), fold and unfold all
-(`foldAll`, `unfoldAll`), and the three patch modes (`byUni`, `byPx`, `byHand`). The icon set also has `camera` (Camera input) and `capture` (Video input).
+(`foldAll`, `unfoldAll`), and the three patch modes (`byUni`, `byPx`, `byHand`), and `mapfile` (a sheet with a folded corner and two faders: Mappings in the Control window). The icon set also has `camera` (Camera input) and `capture` (Video input).
 **Live inputs** (Camera input, Video input, NDI stream, OMT stream, Screen capture) are tiles among the sources: their
 picture a placeholder, the input's icon larger in grey over a faint field of LED dots, and a small red + in the corner
 (it adds one); an input that is off shows the same placeholder without the +. The Patch tab's Channel monitor and Output

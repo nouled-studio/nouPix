@@ -1,17 +1,18 @@
-# nouPix: MIDI, OSC and DMX in
+# nouPix: Control (MIDI, OSC and DMX in)
 
-Play a project from a MIDI controller, an OSC app or a lighting desk: faders on zone levels and macros, pads and buttons on scenes. This page covers nouPix 1.7.0.
+Play a project from a MIDI controller, an OSC app or a lighting desk, all in one window, **Control**: faders on zone
+levels and macros, pads, buttons, addresses and desk channels on scenes, cue lists and more. MIDI, OSC and DMX in are
+learnt, mapped and saved the same way. This page covers nouPix 1.7.0; it is also a [PDF](nouPix-control.pdf).
 
-![The Control window: the controllers and the macros with a tab per zone on the left, the mappings in the middle, each with how it moves](images/midi-list.webp)
+![The Control window with MIDI, OSC and DMX in on: the controllers, OSC's port and DMX in's universe on the left, the mappings in their colours in the middle, the monitor on the right](images/control-list.webp)
 
 ## 1. Turn it on
 
-1. Click the **MIDI** button in the top bar: the **Control** window opens. Choose **Turn MIDI on**, **Turn OSC on** or
-   **Turn DMX in on** (any or all of them). For MIDI the browser may ask whether nouPix can use your MIDI devices: allow
+1. Click the faders button in the top bar: the **Control** window opens. Choose **Turn MIDI on**, **Turn OSC on** or
+   **Turn DMX in on** (any or all of them; **Turn off**, top right, stops all three). For MIDI the browser may ask whether nouPix can use your MIDI devices: allow
    it. MIDI works in the nouPix app, Chrome and Edge.
 2. Your MIDI controllers show under **MIDI**. Untick one to ignore it. They can be plugged in or out at any time.
-3. No controller at hand? Open the **Virtual controller** at the foot of the window: on-screen faders and pads that send
-   MIDI, OSC or DMX in, as chosen at its head.
+3. No controller at hand? Open the **Virtual controller** at the foot of the window (see 9).
 
 **OSC.** In OSC's section: its **Port** (8000 at first). It says where to send: this computer's address and the port.
 Point your OSC app (TouchOSC, QLab, Resolume, TouchDesigner…) there.
@@ -22,10 +23,11 @@ this computer (QLC+ sending to 127.0.0.1) works too.
 
 ## 2. Learn a mapping
 
-![Learning: the control just moved waits at the top of the list for what it should move](images/midi-learn.webp)
+![Learning: the control just moved waits at the top of the list for what it should move](images/control-learn.webp)
 
-1. Click **Learn** (the button turns yellow).
-2. Move a control on your controller, send an OSC address, or move a channel on your desk.
+1. Click **Learn**. Everything a control can drive is outlined, in both windows.
+2. Move a control on your controller, send an OSC address, or move a channel on your desk. It shows at the top of the
+   mappings, marked **new** (of several desk channels moving together, the one that moved most).
 3. Click what it should move: a slider, a scene, a button, in the Control window or in the main window. Or choose it from
    the control's list, **Choose what it moves…**
 4. Press **Esc** or **Stop learning** when you are done.
@@ -35,7 +37,10 @@ It works the other way round too: click the target first, then move the control.
 - A control can drive several things: learning it onto something new adds to what it drives. **Alt**-click replaces
   them instead.
 - Learning a control onto something another control drives takes it over from that control.
-- What a control drives shows a thin yellow line and a tag with its name, such as `CC 7`.
+- What a control drives shows a thin line and a tag with its name in its colour: `CC 7` in yellow, an OSC address in
+  cyan, a DMX channel in violet.
+- With two kinds in use, the head shows **All**, **MIDI**, **OSC** or **DMX in** (All at every start; **Show all**
+  brings back what a filter hides). A control you learn is never hidden.
 
 ## 3. What a control can drive
 
@@ -80,13 +85,16 @@ Each mapping has its options in its row (or on its wire in the patch bay).
 | A button or pad | A scene, next scene | **Press**: plays it. **Flash**: plays while held, and what played before comes back when let go. |
 | A button or pad | Something on or off | **Toggle**: each press. **Hold**: on while held. **Flash**: on while held, back as it was when let go. |
 | A button or pad | A level | **Toggle**: full, then off. **Hold**: full while held. **Flash**: full while held, back where it was. |
+| A DMX channel | Something played or switched | Fires **at** its value (128 at first), again once back below it (see 7). |
+| Any control | Scene, cue or step by value | **Value = number** (1 the first, 0 nothing) or **Steps of 5** (1–5 the first…). |
 
 Remove a mapping with its **×**. Every change is a step of undo.
 
 ## 6. OSC without learning
 
 Any OSC address can be learnt. These work without learning (**Addresses…** lists them for your project); a zone, scene,
-playlist, cue list or timeline by its name or its number from 1:
+playlist, cue list or timeline by its name (any case), its id, or its number from 1 as the interface lists them (zones top
+first):
 
 | Address | Does |
 |---|---|
@@ -96,39 +104,62 @@ playlist, cue list or timeline by its name or its number from 1:
 | `/noupix/tap` | Tap tempo |
 | `/noupix/zone/Rings/level 1` | A zone's level |
 | `/noupix/zone/Rings/scene 2` | A zone's scene (or its name); `/next`, `/stop` |
-| `/noupix/zone/Rings/playlist/Show/next` | A playlist's next step (or starts it) |
+| `/noupix/zone/Rings/playlist/Show 1` | A playlist plays (0 pauses) |
+| `/noupix/zone/Rings/playlist/Show/next` | A playlist's next step (or starts it); `/stop` |
 | `/noupix/cue/Main/go` | A cue list's GO; `/back`, `/stop` |
 | `/noupix/group/Rings/level 0.5` | A group's dimmer |
 | `/noupix/macro/speed 0.5` | A macro |
 | `/noupix/timeline/Show/play` | A timeline from the start; `/pause`, `/stop` |
 
-A number from 0 to 1 moves a fader; a message with no number, or true and false, is a press.
+A number from 0 to 1 moves a fader; true and false are on and off; a message with no value is a press (QLC+, QLab's
+network cues). A button that sends 1 then 0 plays once: a trigger at 0 does nothing.
 
 ## 7. DMX in on things played
 
-A desk's channel on a fader follows it, with Pickup or Jump. On something played or switched (a scene, GO, Blackout…)
-it fires when the channel reaches **at** (128 at first, typed in its row; 255 only at full), and again once it has gone
-back down below it. When the desk connects, nothing moves: each channel starts from where it is.
+Choose **Art-Net** or **sACN** and the universe the desk sends on (sACN from 1, Art-Net from 0: QLC+'s Universe 1 is
+usually Art-Net universe 0). DMX on another universe is said, with **Listen to universe N**.
+
+- **A channel on a fader** follows it, with Pickup or Jump.
+- **On something played or switched** (a scene, the next scene, GO, Blackout, a playlist) it fires when the channel
+  reaches its value, **at 128** at first, typed in the mapping's row (1–255; 255 only at full). It fires again only once
+  the channel has gone back below it by a margin (up to 25), so a slow fade never fires twice.
+- **Nothing jumps:** when the desk connects, nouPix only notes where every fader is. A fader already up is no press.
+- **When the desk goes quiet**, its last values are held. A program on this computer (QLC+ to 127.0.0.1) is heard.
+- **Port 6454 taken** (another nouPix, QLC+): the window says so and listens as soon as it is free.
 
 ## 8. The patch bay
 
-![The patch bay: controls on the left, wired in yellow to the output, zones and macros in the middle, effects on the right](images/midi-bay.webp)
+![The patch bay: MIDI, OSC and DMX in controls on the left, wired in their colours to the output, zones, cue lists and macros in the middle, effects on the right](images/control-bay.webp)
 
 Switch between **List** and **Patch bay** at the top of the Control window. Both show the same mappings.
 
 - Three columns: your **controls**; what they can drive (**Output**, **Groups**, **Zones** with their scenes and
   playlists, **Macros** with the same tabs); and the **effects** with their controls.
-- **Draw a wire** by dragging from a dot to a row, either way round. A yellow wire is a mapping.
+- **Draw a wire** by dragging from a dot to a row, either way round. A wire is a mapping, in its control's colour: yellow MIDI, cyan OSC, violet DMX in.
 - **Click a wire** for its settings (Pickup or Jump, Toggle, Hold or Flash) and **Remove** (or press **Delete**).
 - Point at or click a macro to see, in thin wires, which effect controls follow it. Draw one from a macro's dot to
   an effect's control to make that control follow it.
 - Drag a control up or down to put your controls in order (the list follows). **×** forgets a control.
 
+## 9. The virtual controller and mapping files
+
+![The virtual controller in OSC mode under the mappings: 8 faders and 8 pads, each with its address under it](images/control-virtual.webp)
+
+- **Virtual controller**, at the foot of the Control window: 8 faders and 8 pads on screen (keys 1–8 play the pads), to
+  try a show without hardware. Its head chooses **MIDI**, **OSC** or **DMX in**, in that protocol's colour; it sends
+  through the same path as the real thing, even where the browser has no MIDI.
+- Click a fader's or pad's name to change its CC, note (MIDI's **Channel** is in the head), OSC address (`/noupix/…`
+  too) or DMX channel. **Enter** keeps it, **Esc** leaves it; **Reset addresses** brings back the defaults. The value
+  above each fader is shown as sent: 0–127, 0–1 or 0–255.
+- **Mappings** in the window's top bar (a sheet with faders): **Save mappings…** to a `.noupixmidi` file, **Load
+  mappings…** (**Replace** or **Add**), **Remove all mappings** (asking first; one step of undo). One show, several
+  controllers or desks: save a set per controller, load tonight's. MIDI mappings answer only their own controller, so
+  several sets can stay loaded.
+
 ## Good to know
 
-- Mappings are saved with the project. **Mappings** in the window's top bar saves them to a file, loads one (in their
-  place or as well) or removes them all.
-- MIDI's controls are yellow, OSC's cyan, DMX in's violet. With two kinds in use, the head shows **All** or one kind.
+- Mappings are saved with the project, and undo works on them.
+- MIDI's controls are yellow, OSC's cyan, DMX in's violet.
 - Whether MIDI, OSC and DMX in are on, and which controllers are ignored, belong to the computer.
 - On Windows a MIDI port works in one program at a time: close other MIDI software first.
 - **Monitor**, on the right of the Control window, shows each message as it arrives: handy to find a control's number.
