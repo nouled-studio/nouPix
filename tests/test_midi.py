@@ -232,12 +232,34 @@ try:
     t0 = time.time()
     ev("(() => { for (let i = 0; i < 2000; i++) __midi.send('nanoKONTROL2', [0xB0, 7, i % 128]); })()"); settle(0.5)
     check("2000 messages in a burst: the last one wins, no errors", abs(ev("project.settings.master") - (1999 % 128) / 127) < 1e-6 and not errs and time.time() - t0 < 5, time.time() - t0)
-    W = window(); W.click(".mwhead button:text('Disable all')"); settle()
-    check("turned off, the MIDI window offers to turn it on again", W.locator(".midipanel.off button", has_text="Turn MIDI on").count() == 1)
+    W = window(); W.locator(".cin.p-midi .cswitch input").uncheck(); settle()
+    check("MIDI's switch off: its mappings faded, the window still showing them", not ev("ui.midiOn") and W.locator(".mmap").count() >= 4
+          and W.locator(".mmap.dis").count() == W.locator(".mmap").count() and W.locator(".cin.p-midi.dis").count() == 1 and W.locator(".midipanel.off").count() == 0
+          and "Off: MIDI controls do nothing" in W.inner_text(".mports"))
     m = ev("project.settings.master"); cc(7, 0); cc(7, 127); settle()
-    check("turned off, MIDI is ignored and stays off after a reload", ev("project.settings.master") == m and not ev("ui.midiOn"))
+    check("off, MIDI is ignored and stays off after a reload", ev("project.settings.master") == m and not ev("ui.midiOn"))
     boot()
     check("(it isn't asked for)", ev("__midi.asked") == 0 and ev("midi.status") == "off")
+    W = window()
+    check("the MIDI button doesn't turn it on again once it was used", not ev("ui.midiOn") and W.locator(".cin.p-midi.dis").count() == 1)
+    W.close()
+    # learning with MIDI disabled: a control moved asks whether to enable it, and goes on learning it
+    ev("midiSetLearn(true)"); settle(0.3)
+    check("learning, MIDI that is off is listened to", ev("__midi.asked") == 1 and ev("midi.status") == "ok")
+    cc(7, 90); settle(0.3)
+    check("a MIDI control moved while learning with MIDI off: asked whether to turn it on, nothing learnt",
+          pg.locator(".modal-bg.ctloff").count() == 1 and "MIDI is off" in pg.inner_text(".modal-bg.ctloff") and not ev("midi.learn.pending"))
+    cc(7, 100); cc(8, 100); settle(0.3)
+    check("asked once", pg.locator(".modal-bg.ctloff").count() == 1)
+    pg.click(".modal-bg.ctloff button:text('Not now')"); settle(0.3)
+    cc(7, 20); cc(7, 110); settle(0.3)
+    check("Not now: not asked again while learning, still off", pg.locator(".modal-bg.ctloff").count() == 0 and not ev("ui.midiOn"))
+    ev("midiSetLearn(false)"); settle(0.3)
+    check("learning stopped, MIDI that is off is let go", ev("midi.status") == "off")
+    ev("midiSetLearn(true)"); settle(0.3); cc(7, 30); cc(7, 70); settle(0.3)
+    pg.click(".modal-bg.ctloff button:text('Turn MIDI on')"); settle(0.3)
+    check("Turn MIDI on: on, and the control goes on being learnt", ev("ui.midiOn") and ev("midi.learn.pending") == f"midi:{K}:1:cc:7")
+    ev("midiSetLearn(false)")
 
     # ---------- the virtual controller
     W = window()
@@ -273,7 +295,7 @@ try:
     # ---------- refused, missing
     # ---------- the mappings as a whole: saved to a file, removed, loaded in place or as well
     import tempfile
-    ev("setMidiOn(false)"); boot("{ ports: ['nanoKONTROL2'] }"); W = window(); settle(0.3)
+    ev("setMidiOn(false)"); boot("{ ports: ['nanoKONTROL2'] }"); W = window(); ev("setMidiOn(true)"); settle(0.3)
     ev(f"(() => {{ project.midi.maps = []; commit(); midiConnect('midi:{K}:1:cc:7', 'master'); midiConnect('midi:{K}:1:cc:8', 'blackout'); }})()"); settle()
     two = maps()
     W.click(".mwhead button[aria-label='Mappings']"); settle(0.2)
@@ -308,11 +330,11 @@ try:
     check("a file with no mappings is refused, nothing changed", ev("project.midi.maps.length") == 3 and "no MIDI mappings" in W.inner_text("#toasts"))
     ev("setMidiOn(false)")
 
-    boot("{ ports: ['nanoKONTROL2'], refuse: true }"); W = window(); settle(0.3)
+    boot("{ ports: ['nanoKONTROL2'], refuse: true }"); W = window(); ev("setMidiOn(true)"); settle(0.3)
     check("MIDI refused by the browser says how to allow it", ev("midi.status") == "blocked" and "refused" in W.inner_text(".mports") and pg.locator("#btnMidi.warn").count() == 1)
     W.locator(".vpad").first.click(); settle()
     check("the virtual controller works anyway", "works anyway" in W.inner_text(".mports") and ev("midi.log[0].port") == "Virtual controller")
-    ev("setMidiOn(false)"); boot("{ none: true }"); W = window(); settle(0.3)
+    ev("setMidiOn(false)"); boot("{ none: true }"); W = window(); ev("setMidiOn(true)"); settle(0.3)
     check("a browser without MIDI says so", ev("midi.status") == "none" and "no MIDI" in W.inner_text(".mports"))
     ev("setMidiOn(false)")
     check("no errors on the page", not errs, errs[:3])

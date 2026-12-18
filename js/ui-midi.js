@@ -75,7 +75,7 @@ function openMidiWindow() {
     if ((bay.sel || bay.pin) && e.key === 'Escape') { bay.sel = null; bay.pin = null; bayWires(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     // keys 1 to 8 play the virtual controller's pads
-    const pad = /^[1-8]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && ctlOn() && ui.midiVc && !typingIn(e.target);
+    const pad = /^[1-8]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && ctlAny() && ui.midiVc && !typingIn(e.target);
     if (pad) { e.preventDefault(); if (!e.repeat) vcPad(+e.key - 1, true); }
   });
   w.addEventListener('keyup', e => { if (/^[1-8]$/.test(e.key)) vcPad(+e.key - 1, false); });
@@ -129,6 +129,8 @@ function midiRedraw() {
   bar.hidden = !L.on;
   if (L.on) bar.firstChild.replaceChildren(...midiHint(true));
   markMidi();
+  if (midi.offAsk && !ctlOffShut) ctlOffBox();
+  else if (!midi.offAsk && ctlOffShut) ctlOffShut();
   const D = midiDoc();
   if (!D) return;
   D.body.classList.toggle('midi-open', true);
@@ -138,7 +140,7 @@ function midiRedraw() {
   markMidi();   // again, for what the MIDI window has just drawn
 }
 // What the MIDI window is built from; when it changes, it is built again
-const midiTabSig = () => JSON.stringify([ui.vcMode, ui.vcSet, ui.midiOn, ui.oscOn, ui.oscPort, ui.dmxInOn, ui.dmxInProto, ui.dmxInUni, ui.ctlShow, ctlin.osc, ctlin.dmx.on, ctlin.dmx.error, ctlin.dmx.live, ctlin.dmx.from, ctlin.dmx.others, midi.status, midi.ports, ui.midiOff, ui.midiMon, ui.midiVc, midi.learn,
+const midiTabSig = () => JSON.stringify([ui.ctlUsed, ui.vcMode, ui.vcSet, ui.midiOn, ui.oscOn, ui.oscPort, ui.dmxInOn, ui.dmxInProto, ui.dmxInUni, ui.ctlShow, ctlin.osc, ctlin.dmx.on, ctlin.dmx.error, ctlin.dmx.live, ctlin.dmx.from, ctlin.dmx.others, midi.status, midi.ports, ui.midiOff, ui.midiMon, ui.midiVc, midi.learn,
   project.midi.maps.map(w => [w.id, w.key, w.to, w.takeover, w.mode, w.at, w.step, midiTargetLabel(w.to)]), project.midi.order,
   project.zones.map(z => [z.id, z.name, z.scenes.map(s => [s.id, s.name]), z.playlists.map(p => [p.id, p.name])]),
   [project.macros].concat(project.zones.map(z => z.macros)).map(M => M && [M.color1.mode, M.color2.mode]), macroScope(), midiEffects(), ui.macroOpen, ui.midiView, ui.midiView === 'bay' ? baySig() : 0]);
@@ -186,7 +188,33 @@ function loadMapsFile() {
 
 /* ---------- OSC and DMX in, in the Control window ---------- */
 const CTL_NAMES = { midi: 'MIDI', osc: 'OSC', dmx: 'DMX in' };
-const ctlOn = () => !!(ui.midiOn || ui.oscOn || ui.dmxInOn);
+const CTL_ALL = ['midi', 'osc', 'dmx'];
+// Whether the Control window shows its inputs: once any is used on this computer or by the project; before, it offers to turn one on
+const ctlAny = () => CTL_ALL.some(ctlUsed);
+// Each input is on or off with the switch in its section. A control of one that is off moved while learning: turn it
+// on? Yes goes on learning that control; Not now (or Esc) doesn't ask about that input again until learning starts again.
+let ctlOffShut = null;
+function ctlOffBox() {
+  const a = midi.offAsk, D = midiDoc() || document, name = CTL_NAMES[a.proto];
+  const close = () => { bg.remove(); D.removeEventListener('keydown', key, true); ctlOffShut = null; };
+  const yes = () => { close(); ctlOffEnable(); }, no = () => { close(); ctlOffDecline(); };
+  const key = e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); no(); }
+    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); yes(); }
+  };
+  const what = a.key ? `You moved ${midiKeyFull(a.key)}. ` : '';
+  const bg = h('div', { class: 'modal-bg ctloff', onclick: e => { if (e.target === bg) no(); } },
+    h('div', { class: 'modal p-' + a.proto, role: 'alertdialog', 'aria-label': `${name} is off` },
+      h('header', null, h('i', { class: 'pdot' }), `${name} is off`),
+      h('div', { class: 'mb' }, h('p', null, `${what}While ${name} is off, its controls do nothing and can't be learnt. Turn ${name} on?`),
+        a.key ? h('p', { class: 'note' }, 'It then goes on learning this control: click what it should move.') : null),
+      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: no }, 'Not now'),
+        h('button', { class: 'btn primary', type: 'button', onclick: yes }, `Turn ${name} on`))));
+  D.body.append(bg);
+  D.addEventListener('keydown', key, true);
+  ctlOffShut = close;
+  bg.querySelector('.btn.primary').focus();
+}
 // The kinds of input in use: on, or with mappings
 function ctlProtos() {
   const used = new Set(project.midi.maps.map(w => ctlProto(w.key)));
@@ -217,8 +245,8 @@ function oscSection() {
   const o = ctlin.osc, port = { v: ui.oscPort };
   const state = !ui.oscOn ? null : o.error ? h('p', { class: 'note warn' }, o.error)
     : o.on ? h('p', { class: 'note' }, `Send to ${thisComputer()}, port ${o.port}.`, o.from ? h('br') : null, o.from ? `Last from ${o.from}.` : null) : h('p', { class: 'note' }, 'Starting…');
-  return h('div', { class: 'cin p-osc' },
-    h('h3', { class: 'cinhead' }, h('span', { class: 'led', 'data-led': CTL_PORTS.osc }), 'OSC', h('span', { class: 'fill' }), ctlSwitch(ui.oscOn, 'Listen to OSC', v => setCtlIn({ oscOn: v }))),
+  return h('div', { class: 'cin p-osc' + (ui.oscOn ? '' : ' dis') },
+    h('h3', { class: 'cinhead' }, h('span', { class: 'led', 'data-led': CTL_PORTS.osc }), 'OSC', h('span', { class: 'fill' }), ctlSwitch(ui.oscOn, 'OSC on', v => setCtlIn({ oscOn: v }))),
     ui.oscOn ? [row('Port', numInput(port, 'v', { int: true, min: 1, max: 65535, aria: 'OSC port', onCommit: () => setCtlIn({ oscPort: port.v }) })), state,
       h('button', { class: 'btn sm ghost', type: 'button', onclick: oscHelp }, 'Addresses…')] : null);
 }
@@ -233,8 +261,8 @@ function dmxInSection() {
   const other = others.length ? h('div', { class: 'note warn cother' },
     others.map(([u, ip]) => h('div', null, `${sacn ? 'sACN' : 'Art-Net'} is arriving on universe ${u + (sacn ? 1 : 0)} from ${ip}. `,
       h('button', { class: 'linkbtn', type: 'button', onclick: () => setCtlIn({ dmxInUni: u }) }, `Listen to universe ${u + (sacn ? 1 : 0)}`)))) : null;
-  return h('div', { class: 'cin p-dmx' },
-    h('h3', { class: 'cinhead' }, h('span', { class: 'led', 'data-led': CTL_PORTS.dmx }), 'DMX in', h('span', { class: 'fill' }), ctlSwitch(ui.dmxInOn, 'Listen to DMX in', v => setCtlIn({ dmxInOn: v }))),
+  return h('div', { class: 'cin p-dmx' + (ui.dmxInOn ? '' : ' dis') },
+    h('h3', { class: 'cinhead' }, h('span', { class: 'led', 'data-led': CTL_PORTS.dmx }), 'DMX in', h('span', { class: 'fill' }), ctlSwitch(ui.dmxInOn, 'DMX in on', v => setCtlIn({ dmxInOn: v }))),
     ui.dmxInOn ? [row('Protocol', seg([['artnet', 'Art-Net'], ['sacn', 'sACN']], ui.dmxInProto, v => setCtlIn({ dmxInProto: v, dmxInUni: ui.dmxInUni }))),
       row('Universe', numInput(uni, 'v', { int: true, min: sacn ? 1 : 0, max: sacn ? 63999 : 32767, aria: 'DMX in universe', onCommit: () => setCtlIn({ dmxInUni: uni.v - (sacn ? 1 : 0) }) })), state, other] : null);
 }
@@ -255,19 +283,18 @@ function oscHelp() {
 function renderMidiWindow(D) {
   midiSig = midiTabSig(); midiLogShown = null;
   const L = midi.learn, n = midi.ports.filter(p => p.state !== 'disconnected').length;
-  const on = ctlOn(), shows = ctlProtos();
+  const on = ctlAny(), shows = ctlProtos();
   const head = h('header', { class: 'mwhead' },
     h('span', { class: 'mwtitle', html: $('#btnMidi svg').outerHTML }, 'Control'),
     on ? h('button', { class: 'btn learn' + (L.on ? ' on' : ''), type: 'button', 'aria-pressed': String(L.on), title: 'Learn: move a control, then choose what it should move. Esc stops.', onclick: () => midiSetLearn(!L.on) }, L.on ? 'Learning' : 'Learn') : null,
     on ? h('span', { class: 'mwhint' + (L.on ? ' on' : ''), title: midiHint().map(x => typeof x === 'string' ? x : x.textContent).join('') }, midiHint()) : h('span', { class: 'fill' }),
     // which inputs show, once there are two kinds or more
     on && shows.length > 1 ? h('div', { class: 'seg ctlshow', role: 'group', 'aria-label': 'Show the controls of' },
-      [['all', 'All']].concat(shows.map(p => [p, CTL_NAMES[p]])).map(([v, l]) => h('button', { type: 'button', class: (ctlShown() === v ? 'on' : '') + (v === 'all' ? '' : ' p-' + v), 'data-show': v,
+      [['all', 'All']].concat(shows.map(p => [p, CTL_NAMES[p]])).map(([v, l]) => h('button', { type: 'button', class: (ctlShown() === v ? 'on' : '') + (v === 'all' ? '' : ' p-' + v + (ctlEnabled(v) ? '' : ' dis')), 'data-show': v, title: v === 'all' || ctlEnabled(v) ? null : CTL_NAMES[v] + ' is off',
         onclick: () => { ui.ctlShow = v; savePrefs(); updateMidiUI(); } }, v === 'all' ? null : h('i', { class: 'pdot' }), l))) : null,
     on ? seg([['list', 'List'], ['bay', 'Patch bay']], ui.midiView === 'bay' ? 'bay' : 'list', v => { ui.midiView = v; bay.sel = null; savePrefs(); updateMidiUI(); }) : null,
     ui.midiOn && midi.status === 'ok' ? h('span', { class: 'pill' + (n ? ' ok' : ' warn') }, h('span', { class: 'dot' }), `${n} controller${n === 1 ? '' : 's'}`) : null,
-    on ? gbtn({ icon: 'mapfile', text: 'Mappings', label: 'Mappings', cls: 'mwmaps', title: 'Mappings: save them to a file, load them from one, or remove them all', onclick: e => mapsMenu(e.currentTarget) }) : null,
-    on ? h('button', { class: 'btn sm ghost', type: 'button', title: 'Stop listening to MIDI, OSC and DMX in on this computer. Each can be turned on again on its own.', onclick: () => { setMidiOn(false); setCtlIn({ oscOn: false, dmxInOn: false }); } }, 'Disable all') : null);
+    on ? gbtn({ icon: 'mapfile', text: 'Mappings', label: 'Mappings', cls: 'mwmaps', title: 'Mappings: save them to a file, load them from one, or remove them all', onclick: e => mapsMenu(e.currentTarget) }) : null);
   let body;
   if (!on) {
     body = h('div', { class: 'midipanel off' }, h('div', { class: 'moff' },
@@ -283,7 +310,8 @@ function renderMidiWindow(D) {
   const where = c => (c.id ? '#' + c.id : '.' + [...c.classList].join('.'));
   const scrolled = $$('.bcol, .mcol, .mmon', D).map(c => [where(c), c.scrollTop]);
   // the messages showing stay: one said just now (Removed…, a mapping learnt) isn't lost to the change it tells of
-  D.body.replaceChildren(head, body, on ? midiVc() : '', $('#toasts', D) || h('div', { class: 'toasts', id: 'toasts' }));
+  // and the windows open over it (a question, Remove all mappings…) stay open
+  D.body.replaceChildren(head, body, on ? midiVc() : '', $('#toasts', D) || h('div', { class: 'toasts', id: 'toasts' }), ...[...D.body.children].filter(e => e.classList.contains('modal-bg')));
   for (const [k, top] of scrolled) { const c = $(k, D); if (c) c.scrollTop = top; }
   midiTabUpdate(D);
   if (ui.midiView === 'bay') midiWin.requestAnimationFrame(() => bayWires());   // once it is laid out
@@ -295,7 +323,9 @@ function midiPorts() {
     none: 'This browser has no MIDI: use Chrome or Edge, or the nouPix app.',
     blocked: 'MIDI was refused, or this computer has none. In Chrome, allow MIDI devices for this page (its site settings), then turn MIDI off and on again.',
     ok: midi.ports.length ? 'Plug controllers in or out at any time: each is found again by its name. On Windows a MIDI port works in one program at a time.' : 'No MIDI controller found: plug one in and it shows here.' }[midi.status] || '';
-  return h('div', { class: 'mcol mports' }, h('h3', null, 'MIDI'), !ui.midiOn ? [h('p', { class: 'note' }, 'Off.'), h('button', { class: 'btn sm', type: 'button', onclick: () => setMidiOn(true) }, 'Turn MIDI on')] : [
+  return h('div', { class: 'mcol mports' }, h('div', { class: 'cin p-midi' + (ui.midiOn ? '' : ' dis') },
+    h('h3', null, 'MIDI', h('span', { class: 'fill' }), ctlSwitch(ui.midiOn, 'MIDI on', v => setMidiOn(v))),
+    !ui.midiOn ? h('p', { class: 'note' }, 'Off: MIDI controls do nothing.') : [
     ...known.map(name => {
       const live = midiPortLive(name), on = midiPortOn(name);
       return h('label', { class: 'mport' + (live ? '' : ' gone'), title: on ? 'Listening. Untick to ignore it.' : 'Ignored. Tick to listen to it.' },
@@ -306,7 +336,7 @@ function midiPorts() {
     }),
     note ? h('p', { class: 'note' + (midi.status === 'blocked' || midi.status === 'none' ? ' warn' : '') }, note) : null,
     midi.status === 'blocked' && midi.error ? h('p', { class: 'note' }, 'The browser says: ' + midi.error) : null,
-    (midi.status === 'blocked' || midi.status === 'none') ? h('p', { class: 'note' }, 'The virtual controller, at the bottom of this window, works anyway.') : null],
+    (midi.status === 'blocked' || midi.status === 'none') ? h('p', { class: 'note' }, 'The virtual controller, at the bottom of this window, works anyway.') : null]),
     oscSection(), dmxInSection(),
     h('h3', { class: 'mmhead' }, 'Macros'), macrosPanel());
 }
@@ -366,7 +396,8 @@ function midiMaps() {
   const keyAt = new Map(midiKeyOrder(maps.map(w => w.key)).map((k, i) => [k, i]));   // in the controls' order
   const rows = maps.slice().sort((a, b) => keyAt.get(a.key) - keyAt.get(b.key)).map(w => {
     const k = midiKeyParts(w.key), T = midiTarget(w.to);
-    return h('div', { class: 'mmap p-' + k.proto + (T ? '' : ' missing'), 'data-map': w.id, title: k.port },
+    const off = !ctlEnabled(k.proto);
+    return h('div', { class: 'mmap p-' + k.proto + (T ? '' : ' missing') + (off ? ' dis' : ''), 'data-map': w.id, title: off ? `${k.port}: ${CTL_NAMES[k.proto]} is off, so this does nothing` : k.port },
       h('span', { class: 'mk' }, midiKeyFull(w.key), ports.size > 1 && k.proto === 'midi' ? h('small', null, k.port) : null),
       midiTargetSelect(w),
       midiHow(w) || h('span'),
@@ -530,7 +561,9 @@ function midiVc() {
     open && m === 'midi' ? h('label', { class: 'vcch' }, 'Channel', h('input', { type: 'number', min: 1, max: 16, value: S.midi.ch, 'aria-label': 'Virtual controller channel',
       oninput: e => { const c = Math.round(+e.target.value); if (vcInt(1, 16)(c) && c !== vcSet().midi.ch) { vcSet().midi.ch = c; savePrefs(); } },
       onchange: () => updateMidiUI() })) : null,
-    h('span', { class: 'note' }, !open ? 'To try a show without a controller' : where || 'Click a name to change its CC or note. Keys 1–8 play the pads.'),
+    open && !ctlEnabled(m) ? h('span', { class: 'note warn vcoff' }, `${CTL_NAMES[m]} is off: these do nothing. `,
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => setCtlEnabled(m, true) }, `Turn ${CTL_NAMES[m]} on`))
+      : h('span', { class: 'note' }, !open ? 'To try a show without a controller' : where || 'Click a name to change its CC or note. Keys 1–8 play the pads.'),
     open ? h('span', { class: 'fill' }) : null,
     open && JSON.stringify(S[m]) !== JSON.stringify(VC_DEFAULT[m]) ? h('button', { class: 'linkbtn', type: 'button', onclick: () => { ui.vcSet[m] = JSON.parse(JSON.stringify(VC_DEFAULT[m])); setVc({}); } }, 'Reset addresses') : null);
   if (!open) return h('section', { class: 'vc' }, head);
@@ -601,7 +634,8 @@ function initMidiUI() {
   if (ui.dockTab === 'midi') ui.dockTab = 'scenes';   // MIDI was a tab of the dock before it had its window
   if (REMOTE_CLIENT) return;
   $('#btnMidi').addEventListener('click', () => {
-    const first = !ui.midiOn;
+    // the first time on this computer, MIDI is turned on; once any input was on here, one that is off stays off
+    const first = !CTL_ALL.some(p => ctlEnabled(p) || (isObj(ui.ctlUsed) && ui.ctlUsed[p]));
     openMidiWindow();
     if (first) setMidiOn(true);
   });

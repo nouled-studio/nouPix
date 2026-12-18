@@ -17,14 +17,21 @@ const OSC_PREFIX = '/noupix/';
 // The bridge listens as this computer's settings say (on connecting, and on each change)
 function ctlInConfigure() {
   if (REMOTE_CLIENT || !project) return;
-  bridgeSend({ t: 'ctlin', osc: { on: !!ui.oscOn, port: ui.oscPort }, dmx: { on: !!ui.dmxInOn, proto: ui.dmxInProto, uni: ui.dmxInUni } });
+  bridgeSend({ t: 'ctlin', osc: { on: ctlListens('osc'), port: ui.oscPort }, dmx: { on: ctlListens('dmx'), proto: ui.dmxInProto, uni: ui.dmxInUni } });
 }
 function setCtlIn(patch) {
   Object.assign(ui, patch);
+  if (patch.oscOn) ctlMarkUsed('osc');
+  if (patch.dmxInOn) ctlMarkUsed('dmx');
   ui.oscPort = clamp(Math.round(numOr(ui.oscPort, 8000)), 1, 65535);
   ui.dmxInUni = clamp(Math.round(numOr(ui.dmxInUni, 0)), 0, 32767);
   if (ui.dmxInProto !== 'sacn') ui.dmxInProto = 'artnet';
   savePrefs(); ctlInConfigure(); updateMidiUI();
+}
+// An input on or off, whichever it is (the question asked while learning, the virtual controller)
+function setCtlEnabled(p, on) {
+  if (p === 'midi') setMidiOn(on);
+  else setCtlIn({ [p === 'osc' ? 'oscOn' : 'dmxInOn']: !!on });
 }
 // From the bridge: what listens and what came in
 function ctlInMessage(m) {
@@ -33,10 +40,10 @@ function ctlInMessage(m) {
     if (isObj(m.osc)) Object.assign(ctlin.osc, m.osc);
     if (isObj(m.dmx)) Object.assign(ctlin.dmx, m.dmx);
     updateMidiUI();
-  } else if (m.t === 'osc' && ui.oscOn) {
+  } else if (m.t === 'osc' && ctlListens('osc')) {
     ctlin.osc.from = m.from || ctlin.osc.from;
     for (const [addr, args] of Array.isArray(m.m) ? m.m : []) if (typeof addr === 'string') oscIn(addr, Array.isArray(args) ? args : [], m.from);
-  } else if (m.t === 'dmxin' && ui.dmxInOn) dmxIn(m);
+  } else if (m.t === 'dmxin' && ctlListens('dmx')) dmxIn(m);
 }
 
 /* ---------- OSC ---------- */
@@ -50,6 +57,14 @@ const oscArgsText = args => args.map(a => (typeof a === 'number' ? String(+a.toF
 function oscIn(addr, args, from) {
   const entry = { time: (performance.now() - midi.t0) / 1000, port: 'OSC', key: 'osc:' + addr, val: oscArgsText(args) || '·', to: [], note: '',
     text: addr, from };
+  if (!ui.oscOn) {
+    // off: nothing plays; while learning, a press or a move up asks whether to turn OSC on
+    const v = oscValue(args), own = addr.toLowerCase().startsWith(OSC_PREFIX);
+    entry.note = 'OSC off';
+    ctlOffAsk('osc', own || !OSC_KEY.test(entry.key) ? null : entry.key, v === null || v > 0);
+    midiLog(entry);
+    return;
+  }
   if (addr.toLowerCase().startsWith(OSC_PREFIX)) {
     const r = oscCommand(addr.slice(OSC_PREFIX.length).split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } }), args);
     entry.to = r.did ? [r.did] : []; entry.note = r.error || '';
@@ -189,6 +204,19 @@ function dmxIn(m) {
   }
   const ch = (Array.isArray(m.ch) ? m.ch : []).filter(x => Array.isArray(x) && x[0] >= 1 && x[0] <= 512);
   if (!ch.length) return;
+  if (!ui.dmxInOn) {
+    // off: nothing plays; while learning, the channel moved up most asks whether to turn DMX in on
+    let most = 0, up = -1;
+    for (const [n, v0] of ch) {
+      const v = clamp(v0 | 0, 0, 255), d = v - ctlin.dmxVals[n - 1];
+      ctlin.dmxVals[n - 1] = v;
+      if (v > 0 && d > up) { up = d; most = n; }
+    }
+    if (most) ctlOffAsk('dmx', `dmx:${uni}:${most}`, true);
+    midiLog({ time: (performance.now() - midi.t0) / 1000, port: CTL_PORTS.dmx, key: '', val: '', to: [], note: 'DMX in off',
+      text: ch.length === 1 ? `DMX ch ${ch[0][0]}` : `DMX ${ch.length} channels` });
+    return;
+  }
   // this universe's mappings by channel, once per packet: a desk can change all 512 at 44 packets a second
   const byKey = new Map();
   for (const w of project.midi.maps) if (w.key.startsWith('dmx:')) { const l = byKey.get(w.key); if (l) l.push(w); else byKey.set(w.key, [w]); }

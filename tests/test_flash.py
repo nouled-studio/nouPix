@@ -30,6 +30,7 @@ try:
         { id: 'm5', key: 'midi:K:1:note:40', to: 'nx:' + z.id, takeover: 'pickup', mode: 'flash' }];
       olm.loadProject(JSON.parse(JSON.stringify(p, replacer))); })()""")
     time.sleep(0.4)
+    ev("ui.midiOn = true")   # MIDI on (messages come straight in, no controller asked for)
     on = lambda n: ev(f"midiIn({{ port: 'K', ch: 1, type: 'on', num: {n}, val: 100 }})")
     off = lambda n: ev(f"midiIn({{ port: 'K', ch: 1, type: 'off', num: {n}, val: 0 }})")
     Z = "olm.project.zones[0]"
