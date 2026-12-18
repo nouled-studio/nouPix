@@ -11,7 +11,8 @@ Play a project from a MIDI controller, an OSC app or a lighting desk: faders on 
    it. MIDI works in the nouPix app, Chrome and Edge.
 2. Your MIDI controllers show under **MIDI**. Untick one to ignore it. They can be plugged in or out at any time.
 3. No controller at hand? Open the **Virtual controller** at the foot of the window: on-screen faders and pads that send
-   MIDI, OSC or DMX in, as chosen at its head.
+   MIDI, OSC or DMX in, as chosen at its head. Click a fader's or pad's name to change its CC, note, OSC address or DMX
+   channel (Enter keeps it, Esc leaves it; **Reset addresses** brings back the defaults). Keys 1–8 play the pads.
 
 **OSC.** In OSC's section: its **Port** (8000 at first). It says where to send: this computer's address and the port.
 Point your OSC app (TouchOSC, QLab, Resolume, TouchDesigner…) there.
@@ -86,7 +87,8 @@ Remove a mapping with its **×**. Every change is a step of undo.
 ## 6. OSC without learning
 
 Any OSC address can be learnt. These work without learning (**Addresses…** lists them for your project); a zone, scene,
-playlist, cue list or timeline by its name or its number from 1:
+playlist, cue list or timeline by its name (any case), its id, or its number from 1 as the interface lists them (zones top
+first):
 
 | Address | Does |
 |---|---|
@@ -96,19 +98,28 @@ playlist, cue list or timeline by its name or its number from 1:
 | `/noupix/tap` | Tap tempo |
 | `/noupix/zone/Rings/level 1` | A zone's level |
 | `/noupix/zone/Rings/scene 2` | A zone's scene (or its name); `/next`, `/stop` |
-| `/noupix/zone/Rings/playlist/Show/next` | A playlist's next step (or starts it) |
+| `/noupix/zone/Rings/playlist/Show 1` | A playlist plays (0 pauses) |
+| `/noupix/zone/Rings/playlist/Show/next` | A playlist's next step (or starts it); `/stop` |
 | `/noupix/cue/Main/go` | A cue list's GO; `/back`, `/stop` |
 | `/noupix/group/Rings/level 0.5` | A group's dimmer |
 | `/noupix/macro/speed 0.5` | A macro |
 | `/noupix/timeline/Show/play` | A timeline from the start; `/pause`, `/stop` |
 
-A number from 0 to 1 moves a fader; a message with no number, or true and false, is a press.
+A number from 0 to 1 moves a fader; true and false are on and off; a message with no value is a press (QLC+, QLab's
+network cues). A button that sends 1 then 0 plays once: a trigger at 0 does nothing.
 
 ## 7. DMX in on things played
 
-A desk's channel on a fader follows it, with Pickup or Jump. On something played or switched (a scene, GO, Blackout…)
-it fires when the channel reaches **at** (128 at first, typed in its row; 255 only at full), and again once it has gone
-back down below it. When the desk connects, nothing moves: each channel starts from where it is.
+Choose **Art-Net** or **sACN** and the universe the desk sends on (sACN from 1, Art-Net from 0: QLC+'s Universe 1 is
+usually Art-Net universe 0). DMX on another universe is said, with **Listen to universe N**.
+
+- **A channel on a fader** follows it, with Pickup or Jump.
+- **On something played or switched** (a scene, the next scene, GO, Blackout, a playlist) it fires when the channel
+  reaches its value, **at 128** at first, typed in the mapping's row (1–255; 255 only at full). It fires again only once
+  the channel has gone back below it by a margin (up to 25), so a slow fade never fires twice.
+- **Nothing jumps:** when the desk connects, nouPix only notes where every fader is. A fader already up is no press.
+- **When the desk goes quiet**, its last values are held. A program on this computer (QLC+ to 127.0.0.1) is heard.
+- **Port 6454 taken** (another nouPix, QLC+): the window says so and listens as soon as it is free.
 
 ## 8. The patch bay
 
@@ -126,9 +137,12 @@ Switch between **List** and **Patch bay** at the top of the Control window. Both
 
 ## Good to know
 
-- Mappings are saved with the project. **Mappings** in the window's top bar saves them to a file, loads one (in their
-  place or as well) or removes them all.
-- MIDI's controls are yellow, OSC's cyan, DMX in's violet. With two kinds in use, the head shows **All** or one kind.
+- Mappings are saved with the project. **Mappings** in the window's top bar (a sheet with faders) saves them to a
+  `.noupixmidi` file, loads one (**Replace** or **Add**) or removes them all (asking first; one step of undo). One show,
+  several controllers or desks: save a set per controller, load tonight's. MIDI mappings answer only their own
+  controller, so several sets can stay loaded.
+- MIDI's controls are yellow, OSC's cyan, DMX in's violet. With two kinds in use, the head shows **All** or one kind
+  (All at every start; **Show all** brings back what a filter hides; a control you learn is never hidden).
 - Whether MIDI, OSC and DMX in are on, and which controllers are ignored, belong to the computer.
 - On Windows a MIDI port works in one program at a time: close other MIDI software first.
 - **Monitor**, on the right of the Control window, shows each message as it arrives: handy to find a control's number.
