@@ -331,8 +331,11 @@ function renderLook(layers, slot, z) {
     if (!L.on || !(L.opacity > 0)) continue;
     const c = renderSource(srcById(L.src), L, z.w, z.h, z);
     if (!c) continue;
-    if (slot === 0 && preview && preview.layer === L) drawPreview(c, z);
-    mixer.layer(slot, c, BLEND_IDX[L.blend] || 0, L.opacity * level, alphaDraw);
+    // the layer's see-through colours drawn once, for the mixer and for its preview
+    const shows = slot === 0 && preview && preview.layer === L && drawPreview(c, z), A = alphaDraw;
+    let a = null;
+    mixer.layer(slot, c, BLEND_IDX[L.blend] || 0, L.opacity * level, A && (() => (a = A())));
+    if (shows && a) previewAlpha(a, z);
   }
 }
 // Everything that only shows the picture (the stage, a layer's preview, the source under the mouse, the X-Fader's
@@ -343,13 +346,28 @@ const viewEvery = () => Math.max(1, Math.ceil(1000 / tickPeriod / 60));
 const viewFrame = () => frameIndex % viewEvery() === 0;
 function drawPreview(c, z) {
   const p = preview.canvas;
-  if (!p.isConnected) { preview = null; return; }
-  if (!viewFrame()) return;
+  if (!p.isConnected) { preview = null; return false; }
+  if (!viewFrame()) return false;
   // cleared first: where the layer is see-through (a painting wiped, a fixture without a colour) the last picture
   // would stay under it
   const g = p.getContext('2d');
   g.clearRect(0, 0, p.width, p.height);
   g.drawImage(c, 0, c.height - z.h, z.w, z.h, 0, 0, p.width, p.height);
+  return true;
+}
+// The preview of a layer whose colours are see-through: each point as see-through as the mixer takes it (the same
+// moment drawn with each colour as its alpha, a grey), over the preview's checkerboard
+let previewMask = null;
+function previewAlpha(a, z) {
+  const p = preview.canvas, w = p.width, hh = p.height;
+  if (!previewMask) previewMask = document.createElement('canvas');
+  if (previewMask.width !== w || previewMask.height !== hh) { previewMask.width = w; previewMask.height = hh; }
+  const m = previewMask.getContext('2d', { willReadFrequently: true }), g = p.getContext('2d', { willReadFrequently: true });
+  m.clearRect(0, 0, w, hh);
+  m.drawImage(a, 0, a.height - z.h, z.w, z.h, 0, 0, w, hh);
+  const img = g.getImageData(0, 0, w, hh), d = img.data, k = m.getImageData(0, 0, w, hh).data;
+  for (let i = 3; i < d.length; i += 4) d[i] = d[i] * k[i - 3] / 255;
+  g.putImageData(img, 0, 0);
 }
 // A zone's picture now, w × hh, in a 2D canvas (a scene's picture). A zone the output doesn't draw (hidden under
 // another, or at level 0) is drawn first, its layers as they are.

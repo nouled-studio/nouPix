@@ -194,8 +194,8 @@ function applyParams(rt, L, src) {
   for (const inp of rt.hdr.INPUTS || []) {
     if (!PARAM_TYPES.includes(inp.TYPE) || (rt.clocks && inp.NAME in rt.clocks) || isAudioInput(inp) || isTouchInput(inp)) continue;
     let v = paramValue(L, src, inp);
-    // (the layer's own alpha, whatever colour a macro gives it)
-    if (inp.TYPE === 'color') alphas.push([inp.NAME, Array.isArray(v) && isFinite(v[3]) ? clamp(v[3], 0, 1) : 1]);
+    // (the layer's own alpha, whatever colour a macro gives it; a colour its other controls hide isn't used, nor its alpha)
+    if (inp.TYPE === 'color') alphas.push([inp.NAME, !inputShown(inp, L, src) ? 1 : Array.isArray(v) && isFinite(v[3]) ? clamp(v[3], 0, 1) : 1]);
     const role = roles && roles[inp.NAME];
     if (role && role !== 'speed' && !ownsCtl(L, src.id, inp.NAME)) v = macroOver(role, inp, v, M);
     if (inp === rt.speed && L.id != null && isfTime == null) {
