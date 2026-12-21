@@ -42,13 +42,12 @@ function drawTouchPad() {
   const pad = h('div', { class: 'tpad' }, cv, label);
   d.body.replaceChildren(pad);
   const fingers = new Map(), win = touchWin;
-  let keep = 0, last = 0, pending = 0;
+  let keep = 0, last = 0, pending = 0, F = padFit(1, 1, 1, 0, false);
   const send = () => {
     pending = 0; last = performance.now();
     // the window gone (closed while a finger was down): its fingers lift, and nothing more is sent
     if (!touchWinOpen() || touchWin !== win || !cv.isConnected) { if (!fingers.size) return; fingers.clear(); clearInterval(keep); keep = 0; }
-    const r = cv.getBoundingClientRect();
-    touchSend(touchZoneId, [...fingers].map(([id, f]) => [id, clamp(f.x / r.width, 0, 1), clamp(f.y / r.height, 0, 1)]));
+    touchSend(touchZoneId, [...fingers].map(([id, f]) => { const p = F.from(f.x, f.y); return [id, clamp(p[0], 0, 1), clamp(p[1], 0, 1)]; }));
   };
   // at most about 60 a second; and while a finger is held still, now and then, so it isn't taken as gone
   const soon = () => { if (performance.now() - last > 16) send(); else if (!pending) pending = setTimeout(send, 16); };
@@ -69,11 +68,11 @@ function drawTouchPad() {
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, r.width, r.height);
-    // the zone's fixtures, faintly, so the finger knows where they are (again when they move)
-    if (mapAt !== geomVersion) { mapAt = geomVersion; map = touchMap(zoneById(touchZoneId)); }
-    const dot = Math.max(1.5, Math.min(3, Math.sqrt(r.width * r.height / Math.max(1, map.length / 2)) * 0.25));
-    g.fillStyle = 'rgba(255,255,255,0.28)';
-    for (let i = 0; i < map.length; i += 2) g.fillRect(map[i] * r.width - dot / 2, map[i + 1] * r.height - dot / 2, dot, dot);
+    // the zone in its own shape, its fixtures faintly, so the finger knows where they are (again when they move)
+    const z = zoneById(touchZoneId);
+    if (mapAt !== geomVersion) { mapAt = geomVersion; map = touchMap(z); }
+    F = padFit(r.width, r.height, z ? Math.max(1, z.w) / Math.max(1, z.h) : 1.6, Math.min(r.width, r.height) > 420 ? 28 : 4, false);
+    padDraw(g, F, map, 'rgba(255,255,255,0.28)');
     g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 1.5;
     for (const f of fingers.values()) { g.beginPath(); g.arc(f.x, f.y, 22, 0, Math.PI * 2); g.stroke(); }
     win.requestAnimationFrame(paint);
