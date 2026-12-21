@@ -75,6 +75,7 @@ function remoteState() {
       scenes: z.scenes.map(sc => ({ id: sc.id, name: sc.name, tag: sc.tag || '', fade: sc.fade })),
       content: z.layers.filter(L => L.on && L.src && name(L.src)).map(L => name(L.src)),
       touch: zoneTouches(z),   // it plays something that follows a finger: the page offers Interact
+      aspect: Math.round(Math.max(1, z.w) / Math.max(1, z.h) * 1000) / 1000,   // its shape, for the pads
       paint: zonePaints(z) ? { aspect: Math.max(1, z.w) / Math.max(1, z.h) } : null,   // it plays Paint: the pad to paint on
       playlists: z.playlists.map(pl => ({ id: pl.id, name: pl.name, length: playlistLength(pl), steps: pl.steps.length })),
       play: playForPhone(z) })) };

@@ -17,14 +17,21 @@ const OSC_PREFIX = '/noupix/';
 // The bridge listens as this computer's settings say (on connecting, and on each change)
 function ctlInConfigure() {
   if (REMOTE_CLIENT || !project) return;
-  bridgeSend({ t: 'ctlin', osc: { on: !!ui.oscOn, port: ui.oscPort }, dmx: { on: !!ui.dmxInOn, proto: ui.dmxInProto, uni: ui.dmxInUni } });
+  bridgeSend({ t: 'ctlin', osc: { on: ctlListens('osc'), port: ui.oscPort }, dmx: { on: ctlListens('dmx'), proto: ui.dmxInProto, uni: ui.dmxInUni } });
 }
 function setCtlIn(patch) {
   Object.assign(ui, patch);
+  if (patch.oscOn) ctlMarkUsed('osc');
+  if (patch.dmxInOn) ctlMarkUsed('dmx');
   ui.oscPort = clamp(Math.round(numOr(ui.oscPort, 8000)), 1, 65535);
   ui.dmxInUni = clamp(Math.round(numOr(ui.dmxInUni, 0)), 0, 32767);
   if (ui.dmxInProto !== 'sacn') ui.dmxInProto = 'artnet';
   savePrefs(); ctlInConfigure(); updateMidiUI();
+}
+// An input on or off, whichever it is (the question asked while learning, the virtual controller)
+function setCtlEnabled(p, on) {
+  if (p === 'midi') setMidiOn(on);
+  else setCtlIn({ [p === 'osc' ? 'oscOn' : 'dmxInOn']: !!on });
 }
 // From the bridge: what listens and what came in
 function ctlInMessage(m) {
@@ -33,10 +40,10 @@ function ctlInMessage(m) {
     if (isObj(m.osc)) Object.assign(ctlin.osc, m.osc);
     if (isObj(m.dmx)) Object.assign(ctlin.dmx, m.dmx);
     updateMidiUI();
-  } else if (m.t === 'osc' && ui.oscOn) {
+  } else if (m.t === 'osc' && ctlListens('osc')) {
     ctlin.osc.from = m.from || ctlin.osc.from;
     for (const [addr, args] of Array.isArray(m.m) ? m.m : []) if (typeof addr === 'string') oscIn(addr, Array.isArray(args) ? args : [], m.from);
-  } else if (m.t === 'dmxin' && ui.dmxInOn) dmxIn(m);
+  } else if (m.t === 'dmxin' && ctlListens('dmx')) dmxIn(m);
 }
 
 /* ---------- OSC ---------- */
@@ -50,6 +57,14 @@ const oscArgsText = args => args.map(a => (typeof a === 'number' ? String(+a.toF
 function oscIn(addr, args, from) {
   const entry = { time: (performance.now() - midi.t0) / 1000, port: 'OSC', key: 'osc:' + addr, val: oscArgsText(args) || '·', to: [], note: '',
     text: addr, from };
+  if (!ui.oscOn) {
+    // off: nothing plays; while learning, a press or a move up asks whether to turn OSC on
+    const v = oscValue(args), own = addr.toLowerCase().startsWith(OSC_PREFIX);
+    entry.note = 'OSC off';
+    ctlOffAsk('osc', own || !OSC_KEY.test(entry.key) ? null : entry.key, v === null || v > 0);
+    midiLog(entry);
+    return;
+  }
   if (addr.toLowerCase().startsWith(OSC_PREFIX)) {
     const r = oscCommand(addr.slice(OSC_PREFIX.length).split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } }), args);
     entry.to = r.did ? [r.did] : []; entry.note = r.error || '';
@@ -60,8 +75,8 @@ function oscIn(addr, args, from) {
   const v = oscValue(args);
   if (v === null) {   // a press with no value: pressed and let go at once
     ctlIn(entry.key, 1, 'cc', entry, false);
-    const w = project.midi.maps.filter(x => x.key === entry.key);
-    for (const x of w) midiApply(x, 0, 'cc');
+    // and let go: only where the press played (not while learning, but for the control just learnt)
+    if (!midi.learn.on || midi.learnt === entry.key) for (const x of midiMapsFor(entry.key)) midiApply(x, 0, 'cc');
     const c = midi.controls.get(entry.key); if (c) c.last = 0;
     return;
   }
@@ -189,20 +204,43 @@ function dmxIn(m) {
   }
   const ch = (Array.isArray(m.ch) ? m.ch : []).filter(x => Array.isArray(x) && x[0] >= 1 && x[0] <= 512);
   if (!ch.length) return;
-  let most = null, moved = 0;
+  if (!ui.dmxInOn) {
+    // off: nothing plays; while learning, the channel moved up most asks whether to turn DMX in on
+    let most = 0, up = -1;
+    for (const [n, v0] of ch) {
+      const v = clamp(v0 | 0, 0, 255), d = v - ctlin.dmxVals[n - 1];
+      ctlin.dmxVals[n - 1] = v;
+      if (v > 0 && d > up) { up = d; most = n; }
+    }
+    if (most) ctlOffAsk('dmx', `dmx:${uni}:${most}`, true);
+    midiLog({ time: (performance.now() - midi.t0) / 1000, port: CTL_PORTS.dmx, key: '', val: '', to: [], note: 'DMX in off',
+      text: ch.length === 1 ? `DMX ch ${ch[0][0]}` : `DMX ${ch.length} channels` });
+    return;
+  }
+  // this universe's mappings by channel, once per packet: a desk can change all 512 at 44 packets a second
+  const byKey = new Map();
+  for (const w of project.midi.maps) if (w.key.startsWith('dmx:')) { const l = byKey.get(w.key); if (l) l.push(w); else byKey.set(w.key, [w]); }
+  const learning = midi.learn.on;
+  let most = null, moved = -1, mappedMoved = false;
   const loose = [];
   for (const [n, v0] of ch) {
     const v = clamp(v0 | 0, 0, 255), was = ctlin.dmxVals[n - 1], d = Math.abs(v - was);
     ctlin.dmxVals[n - 1] = v;
-    const key = `dmx:${uni}:${n}`, mapped = project.midi.maps.some(w => w.key === key);
-    // a mapping made since the desk connected starts from where the channel was
-    for (const w of project.midi.maps) if (w.key === key && w._down === undefined && w._sv === undefined) ctlPrime(w, was / 255);
-    if (midi.learn.on) { if (v > 0 && d >= moved) { moved = d; most = [key, n, v]; } else if (!mapped) loose.push(n); }
-    if (mapped && !(midi.learn.on && most && most[0] === key)) dmxControl(key, n, v);
-    else if (!mapped && !midi.learn.on) loose.push(n);
+    const key = `dmx:${uni}:${n}`, maps = byKey.get(key);
+    if (maps) {
+      mappedMoved = true;
+      // a mapping made since the desk connected starts from where the channel was
+      for (const w of maps) if (w._down === undefined && w._sv === undefined) ctlPrime(w, was / 255);
+    }
+    if (learning) {
+      // while learning, only the channel that moved most is learnt (a fade moves many at once); the one just learnt still plays
+      if (v > 0 && d > moved) { moved = d; most = [key, n, v]; }
+      if (key === midi.learnt) dmxControl(key, n, v);
+    } else if (maps) dmxControl(key, n, v);
+    else loose.push(n);
   }
-  if (most) dmxControl(most[0], most[1], most[2]);
-  if (loose.length && !most && !ch.some(([n]) => project.midi.maps.some(w => w.key === `dmx:${uni}:${n}`))) {
+  if (most && most[0] !== midi.learnt) dmxControl(most[0], most[1], most[2]);
+  if (!learning && loose.length && !mappedMoved) {
     midiLog({ time: (performance.now() - midi.t0) / 1000, port: CTL_PORTS.dmx, key: '', val: '', to: [], note: 'not mapped',
       text: loose.length === 1 ? `DMX ch ${loose[0]}` : `DMX ${loose.length} channels` });
   }

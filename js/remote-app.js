@@ -33,23 +33,27 @@
     // a zone that plays Paint: the Paint pad (paint.js), its strokes painted here as they go to the computer
     const z = state && state.zones.find(x => x.id === zone);
     if (z && z.paint && typeof paintPad === 'function') {
-      const P = paintPad(document, { name, aspect: z.paint.aspect, map: () => (pad ? pad.map : []),
+      const P = paintPad(document, { name, aspect: z.paint.aspect, turnable: true, map: () => (pad ? pad.map : []),
         send: m => send(Object.assign({ op: 'paint', zone }, m)), done: closePad });
       document.body.append(P.el);
       pad = { zone, box: P.el, keep: 0, fingers: new Map(), map: [], paint: P, aspect: z.paint.aspect };
       send({ op: 'map', zone });
       return;
     }
+    // the zone in its own shape, as big as the screen allows, upright or turned a quarter (kept on this phone)
     const cv = el('canvas'), fingers = new Map();
+    let turn = padTurned(window), F = padFit(1, 1, 1, 0, false);
+    const turnBtn = el('button', { class: 'tturn', type: 'button', title: 'Turn the zone a quarter', 'aria-label': 'Turn the zone', 'aria-pressed': String(turn), html: PAD_TURN_ICON,
+      onclick: () => { turn = !turn; padSetTurned(window, turn); turnBtn.setAttribute('aria-pressed', String(turn)); } });
     const box = el('div', { class: 'tpadr', role: 'dialog', 'aria-label': 'Interact with ' + name }, cv,
       el('div', { class: 'tlabel' }, el('b', null, name), el('span', null, 'Drag your finger')),
-      el('button', { class: 'tdone', type: 'button', onclick: closePad }, 'Done'));
+      el('div', { class: 'tbtns' }, turnBtn, el('button', { class: 'tdone', type: 'button', onclick: closePad }, 'Done')));
     document.body.append(box);
     let last = 0, pending = 0;
     const out = () => {
       pending = 0; last = Date.now();
-      const r = cv.getBoundingClientRect();
-      send({ op: 'touch', zone, pts: [...fingers].map(([id, f]) => [id, Math.min(1, Math.max(0, f.x / r.width)), Math.min(1, Math.max(0, f.y / r.height))]) });
+      const c01 = v => Math.min(1, Math.max(0, v));
+      send({ op: 'touch', zone, pts: [...fingers].map(([id, f]) => { const p = F.from(f.x, f.y); return [id, c01(p[0]), c01(p[1])]; }) });
     };
     const soon = () => { if (Date.now() - last > 33) out(); else if (!pending) pending = setTimeout(out, 33); };
     const at = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -65,9 +69,10 @@
       if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(0, 0, r.width, r.height);
-      const M = pad.map, dot = Math.max(1.5, Math.min(3, Math.sqrt(r.width * r.height / Math.max(1, M.length / 2)) * 0.25));
-      g.fillStyle = 'rgba(255,255,255,0.28)';
-      for (let i = 0; i < M.length; i += 2) g.fillRect(M[i] * r.width - dot / 2, M[i + 1] * r.height - dot / 2, dot, dot);
+      // fitted again every frame: the phone turned, the zone reshaped, the button
+      const z = state && state.zones.find(x => x.id === zone);
+      F = padFit(r.width, r.height, (z && z.aspect) || 1.6, Math.min(r.width, r.height) > 420 ? 28 : 4, turn);
+      padDraw(g, F, pad.map, 'rgba(255,255,255,0.28)');
       g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 1.5;
       for (const f of fingers.values()) { g.beginPath(); g.arc(f.x, f.y, 26, 0, Math.PI * 2); g.stroke(); }
       requestAnimationFrame(paint);

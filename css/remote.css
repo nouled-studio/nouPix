@@ -90,7 +90,12 @@ button { cursor: pointer; }
 .tpadr .tlabel { position: absolute; left: 16px; top: calc(14px + env(safe-area-inset-top)); display: grid; gap: 2px; pointer-events: none; color: var(--muted); transition: opacity .6s; }
 .tpadr .tlabel b { font: 600 12px var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--text2); }
 .tpadr.on .tlabel { opacity: .25; }
-.tpadr .tdone { position: absolute; right: 14px; top: calc(10px + env(safe-area-inset-top)); height: 36px; padding: 0 16px; border: 1px solid var(--line3); background: var(--bg2); font: 600 12px var(--label); letter-spacing: .1em; text-transform: uppercase; }
+/* Turn and Done, over the pad's top right corner */
+.tpadr .tbtns { position: absolute; right: 14px; top: calc(10px + env(safe-area-inset-top)); display: flex; gap: 8px; }
+.tpadr .tturn { width: 40px; height: 36px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line3); background: var(--bg2); color: var(--text2); }
+.tpadr .tturn svg { width: 22px; height: 22px; }
+.tpadr .tturn[aria-pressed=true] { color: var(--text); border-color: var(--text2); }
+.tpadr .tdone { height: 36px; padding: 0 16px; border: 1px solid var(--line3); background: var(--bg2); font: 600 12px var(--label); letter-spacing: .1em; text-transform: uppercase; }
 .now { color: var(--text2); font-size: 13.5px; overflow-wrap: anywhere; }
 .now em { font-style: normal; color: var(--text); font-weight: 500; }
 /* its level: a thin aluminium track filled up to the value (--p), and a bar to hold */

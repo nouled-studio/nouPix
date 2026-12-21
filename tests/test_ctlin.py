@@ -69,13 +69,13 @@ try:
     with pg.expect_popup() as pi: pg.click("#btnMidi")
     W = pi.value; W.set_viewport_size({"width": 1280, "height": 800}); settle(0.6)
     W.on("pageerror", lambda e: errs.append(str(e)))
-    ev("setMidiOn(false)"); settle(0.4)
+    ev("setMidiOn(false); ui.ctlUsed = {}; updateMidiUI()"); settle(0.4)
     offb = W.locator(".midipanel.off button").all_inner_texts()
-    check("off, the Control window offers MIDI, OSC and DMX in", [t.strip().lower() for t in offb] == ["turn midi on", "turn osc on", "turn dmx in on"], offb)
+    check("nothing used yet, the Control window offers MIDI, OSC and DMX in", [t.strip().lower() for t in offb] == ["turn midi on", "turn osc on", "turn dmx in on"], offb)
     check("its title says Control", W.inner_text(".mwtitle").strip() == "Control")
     W.locator(".midipanel.off button", has_text="Turn OSC on").click(); settle(0.5)
     check("Turn OSC on: the window opens on its inputs, MIDI off, OSC on", ev("ui.oscOn && !ui.midiOn") and W.locator(".cin.p-osc").count() == 1
-          and "turn midi on" in W.inner_text(".mports").lower())
+          and W.locator(".cin.p-midi.dis").count() == 1 and "MIDI controls do nothing" in W.inner_text(".mports"))
     ev(f"setCtlIn({{ oscPort: {OSC} }})"); pg.wait_for_function(f"ctlin.osc.on && ctlin.osc.port === {OSC}", timeout=5000); settle(0.3)
     check("the bridge listens on the port set, and the window says where to send", f"port {OSC}" in W.inner_text(".cin.p-osc"), W.inner_text(".cin.p-osc"))
 
@@ -305,7 +305,11 @@ try:
     modes = W.locator(".vchead .vcmode button").all_inner_texts()
     check("the virtual controller sends MIDI, OSC or DMX in", [m.strip() for m in modes] == ["MIDI", "OSC", "DMX in"], modes)
     def vfader(i, frac):
-        t = W.locator(".vtrack").nth(i); t.wait_for(state="visible", timeout=3000); b = t.bounding_box(); x = b["x"] + b["width"] / 2
+        for _ in range(20):   # drawn again just now: measured once it is there
+            t = W.locator(".vtrack").nth(i); t.wait_for(state="visible", timeout=3000); b = t.bounding_box()
+            if b: break
+            settle(0.1)
+        x = b["x"] + b["width"] / 2
         W.mouse.move(x, b["y"] + b["height"] / 2); W.mouse.down(); W.mouse.move(x, b["y"] + 8 + (1 - frac) * (b["height"] - 16), steps=4); W.mouse.up(); settle(0.2)
     def vpad(i):
         p = W.locator(".vpad").nth(i); p.wait_for(state="visible", timeout=3000); b = p.bounding_box(); W.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2); W.mouse.down(); settle(0.05); W.mouse.up(); settle(0.25)
@@ -341,9 +345,89 @@ try:
     check("keys 1–8 still play the pads, whatever they send", ev("midi.log[0].text") == "DMX ch 10" or "DMX" in ev("midi.log[0].text"), ev("midi.log[0].text"))
     ev("setVc({ vcMode: 'midi' })")
 
-    # ---------- off
-    W.click(".mwhead button:text('Turn off')"); settle(0.6)
-    check("Turn off stops MIDI, OSC and DMX in", not ev("ui.midiOn || ui.oscOn || ui.dmxInOn") and ev("ctlin.osc.on") is False and ev("ctlin.dmx.on") is False)
+    # ---------- the debugging pass: what moved, what learnt too much, what didn't show
+    box = lambda sel: W.evaluate(f"(() => {{ const r = document.querySelector('{sel}').getBoundingClientRect(); return [Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }})()")
+    sizes = []
+    for mode in ["midi", "osc", "dmx"]:
+        ev(f"setVc({{ vcMode: '{mode}' }})"); settle(0.35)
+        sizes.append(box(".vc"))
+        W.locator(".vf .nm.vced").first.click(); settle(0.25)
+        sizes.append(box(".vc")); W.keyboard.press("Escape"); settle(0.25)
+    wide = W.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    check("the virtual controller keeps its size in every mode and while a name is typed in, and never widens the window", len(set(map(tuple, sizes))) == 1 and wide, sizes)
+    ev("setVc({ vcMode: 'osc' })"); settle(0.3)
+    W.locator(".vf .nm.vced").first.click(); settle(0.2); W.locator(".vf .vcin").fill("/a/very/long/osc/address/fader/7"); W.locator(".vf .vcin").press("Enter"); settle(0.3)
+    nm = W.locator(".vf .nm.vced").first
+    check("a long OSC address shows its end under the fader, and all of it on pointing at it", nm.inner_text().startswith("…") and nm.inner_text().endswith("/fader/7") and "/a/very/long/osc/address/fader/7" in nm.get_attribute("title"), nm.inner_text())
+    ev("ui.vcSet.osc.f[0] = '/vc/fader/1'; setVc({ vcMode: 'midi' })"); settle(0.3)
+    t = W.locator(".vtrack").first; b = t.bounding_box(); x = b["x"] + b["width"] / 2
+    W.mouse.move(x, b["y"] + b["height"] - 9); W.mouse.down(); W.mouse.move(x + 220, b["y"] + b["height"] / 2, steps=5); settle(0.1)
+    mid = ev("vcVals.get(0)"); W.mouse.move(x + 220, b["y"] + 9, steps=5); settle(0.1); top = ev("vcVals.get(0)"); W.mouse.up(); settle(0.2)
+    sel = W.evaluate("String(getSelection())")
+    check("a fader dragged keeps following the mouse away from it, selecting no text", 50 < mid < 80 and top >= 124 and sel == "", (mid, top, sel))
+    U = ev("ui.dmxInUni")
+    ev(f"midiAddMap('dmx:{U}:30', 'sv:' + {Z}.id)"); ev("ui.midiView = 'list'; ui.ctlShow = 'all'; updateMidiUI()"); settle(0.4)
+    row = W.locator(".mmap", has_text=f"ch 30")
+    row.locator(".seg button", has_text="Steps of 5").click(); settle(0.4)
+    check("Steps of 5 clicked: kept and shown as chosen", ev(f"project.midi.maps.find(w => w.key === 'dmx:{U}:30').step") == 5
+          and W.locator(".mmap", has_text="ch 30").locator(".seg button.on").inner_text().strip() == "Steps of 5")
+    n0 = ev("project.midi.maps.length")
+    ev("midiSetLearn(true); midiLearnTarget('tap')")
+    ev(f"ctlInMessage({{ t: 'dmxin', uni: {U}, from: '10.0.0.9', ch: [[40, 90], [41, 200], [42, 30], [30, 60]] }})"); settle(0.3)
+    learnt = ev("project.midi.maps.filter(w => w.to === 'tap').map(w => w.key)")
+    moved = ev(f"project.midi.maps.filter(w => ['dmx:{U}:40', 'dmx:{U}:41', 'dmx:{U}:42'].includes(w.key)).map(w => w.key)")
+    check("learning onto a target, a desk moving several channels at once learns one: the one moved most", learnt == [f"dmx:{U}:41"] and moved == [f"dmx:{U}:41"], (learnt, moved))
+    ev("midiSetLearn(false)")
+    ev(f"midiAddMap('osc:/q/next', 'nx:' + {Z}.id); goScene({Z}, {Z}.scenes[0])"); s0 = ev(f"{Z}.scene")
+    ev("midiSetLearn(true); oscIn('/q/next', [], '10.0.0.9')"); settle(0.2)
+    check("learning, an OSC press with no value learns and plays nothing it is mapped to", ev(f"{Z}.scene") == s0 and ev("midi.learn.pending") == "osc:/q/next")
+    ev("midiSetLearn(false)")
+    nets = ev("(bridge.hello.nets || []).filter(n => !n.ip.startsWith('127.')).length")
+    shown = ev("thisComputer()")
+    check("the addresses to send to: every network card's, with its name", nets == 0 or (shown.count(" or ") == nets - 1 and "(" in shown), shown)
+
+    # ---------- each input on or off, with the switch in its section
+    ev("ui.midiView = 'list'; ui.ctlShow = 'all'; updateMidiUI()"); settle(0.3)
+    W.locator(".cin.p-osc .cswitch input").uncheck(); settle(0.6)
+    nosc = W.locator(".mmap.p-osc").count()
+    check("OSC off: its port let go, its mappings, filter button and section faded, the others not",
+          not ev("ui.oscOn") and ev("ctlin.osc.on") is False and nosc > 0 and W.locator(".mmap.p-osc.dis").count() == nosc and W.locator(".mmap.p-dmx").count() > 0
+          and W.locator(".mmap.p-dmx.dis").count() == 0 and W.locator(".ctlshow button.p-osc.dis").count() == 1 and W.locator(".cin.p-osc.dis").count() == 1)
+    ev("ui.midiView = 'bay'; updateMidiUI()"); settle(0.6)
+    check("in the patch bay too: OSC's controls and wires faded, DMX in's not",
+          W.locator(".bctl.p-osc").count() > 0 and W.locator(".bctl.p-osc.dis").count() == W.locator(".bctl.p-osc").count() and W.locator(".bwires .wire.p-osc.dis").count() > 0
+          and W.locator(".bctl.p-dmx.dis").count() == 0 and W.locator(".bwires .wire.p-dmx.dis").count() == 0)
+    ev("ui.midiView = 'list'; ui.midiVc = true; setVc({ vcMode: 'osc' })"); settle(0.3)
+    check("the virtual controller says OSC is off, with Turn OSC on", W.locator(".vchead .vcoff").count() == 1 and "Turn OSC on" in W.inner_text(".vchead .vcoff"))
+    ev("setVc({ vcMode: 'midi' })")
+    s0 = ev("project.settings.master"); osc("/noupix/master", 0.9); settle(0.3)
+    check("off, OSC does nothing", ev("project.settings.master") == s0)
+    ev("midiSetLearn(true)"); pg.wait_for_function("ctlin.osc.on", timeout=5000); settle(0.2)
+    check("learning, OSC that is off is listened to", ev("ctlin.osc.on") is True)
+    osc("/learn/me", 0.7); settle(0.4)
+    check("an OSC control sent while learning with OSC off: the Control window asks whether to turn it on, nothing learnt",
+          W.locator(".modal-bg.ctloff").count() == 1 and "OSC is off" in W.inner_text(".modal-bg.ctloff") and "/learn/me" in W.inner_text(".modal-bg.ctloff")
+          and not ev("midi.learn.pending") and ev("project.settings.master") == s0)
+    ev("midiAddMap('osc:/q/never', 'master')"); settle(0.3)
+    check("the question stays open while the window is drawn again", W.locator(".modal-bg.ctloff").count() == 1)
+    W.click(".modal-bg.ctloff button:text('Turn OSC on')"); settle(0.4)
+    check("Turn OSC on: on, and what was sent goes on being learnt", ev("ui.oscOn") and ev("midi.learn.pending") == "osc:/learn/me" and W.locator(".mmap.new", has_text="/learn/me").count() == 1)
+    ev("midiSetLearn(false)"); settle(0.2)
+    check("OSC on stays listening after learning", ev("ctlin.osc.on") is True)
+    ev("setCtlEnabled('dmx', false)"); settle(0.5)
+    check("DMX in off: the bridge stops listening", ev("ctlin.dmx.on") is False and W.locator(".mmap.p-dmx.dis").count() == W.locator(".mmap.p-dmx").count())
+    ev("midiSetLearn(true)"); pg.wait_for_function("ctlin.dmx.on", timeout=5000)
+    ev(f"ctlInMessage({{ t: 'dmxin', uni: {U}, from: '10.0.0.9', ch: [[60, 30], [61, 220]] }})"); settle(0.4)
+    check("a desk's channel moved while learning with DMX in off: asked, for the channel moved most", W.locator(".modal-bg.ctloff").count() == 1
+          and "DMX in is off" in W.inner_text(".modal-bg.ctloff") and "61" in W.inner_text(".modal-bg.ctloff"), W.inner_text(".modal-bg.ctloff") if W.locator(".modal-bg.ctloff").count() else "")
+    W.keyboard.press("Escape"); settle(0.3)
+    check("Esc is Not now: still off, still learning", W.locator(".modal-bg.ctloff").count() == 0 and not ev("ui.dmxInOn") and ev("midi.learn.on"))
+    ev("midiSetLearn(false)"); settle(0.4)
+    check("learning stopped, DMX in that is off is let go", ev("ctlin.dmx.on") is False)
+    for sel in [".cin.p-midi", ".cin.p-osc", ".cin.p-dmx"]:
+        if W.locator(sel + " .cswitch input").is_checked(): W.locator(sel + " .cswitch input").uncheck(); settle(0.4)
+    check("all three off: MIDI, OSC and DMX in stop, the window still showing them", not ev("ui.midiOn || ui.oscOn || ui.dmxInOn") and ev("ctlin.osc.on") is False and ev("ctlin.dmx.on") is False
+          and W.locator(".midipanel.off").count() == 0 and W.locator(".mmap").count() > 0 and W.locator(".mmap.dis").count() == W.locator(".mmap").count())
     s0 = ev("project.settings.master"); osc("/noupix/master", 0.9); settle(0.3)
     check("off, OSC does nothing", ev("project.settings.master") == s0)
     # a port taken

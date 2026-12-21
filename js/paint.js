@@ -89,11 +89,35 @@ function paintStep(P, now) {
   x.globalCompositeOperation = 'source-over';
 }
 
+// ---------- where a zone shows on a pad: the Paint pad, and the Interact pads on a phone and on this computer
+// As big as the pad allows in the zone's own shape, never stretched; upright as on the stage, or turned a quarter
+// clockwise (turn: its top along the pad's right edge), so a wide zone fills a phone held upright. to() takes a point
+// of the zone (0..1 across and down it) to the pad, from() a point of the pad back to the zone; zw is the zone's width
+// on the pad.
+function padFit(W, H, aspect, margin, turn) {
+  const a = turn ? 1 / aspect : aspect, m = Math.max(0, Math.min(margin, W / 4, H / 4));
+  const w = Math.max(1, Math.min(W - 2 * m, (H - 2 * m) * a)), h = w / a, x = (W - w) / 2, y = (H - h) / 2;
+  return { x, y, w, h, turn: !!turn, zw: turn ? h : w,
+    to: (u, v) => (turn ? [x + (1 - v) * w, y + u * h] : [x + u * w, y + v * h]),
+    from: (px, py) => (turn ? [(py - y) / h, 1 - (px - x) / w] : [(px - x) / w, (py - y) / h]) };
+}
+// The zone's edge and its fixtures, faint, on a pad
+function padDraw(g, F, M, ink) {
+  g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1; g.strokeRect(F.x - 0.5, F.y - 0.5, F.w + 1, F.h + 1);
+  g.fillStyle = ink;
+  const d = Math.max(1.2, Math.min(3, Math.sqrt(F.w * F.h / Math.max(1, M.length / 2)) * 0.25));
+  for (let i = 0; i + 1 < M.length; i += 2) { const p = F.to(M[i], M[i + 1]); g.fillRect(p[0] - d / 2, p[1] - d / 2, d, d); }
+}
+// A phone's pads upright or turned: its own choice, kept on it
+function padTurned(win) { try { return win.localStorage.getItem('noupix.padTurn') === '1'; } catch (e) { return false; } }
+function padSetTurned(win, on) { try { win.localStorage.setItem('noupix.padTurn', on ? '1' : '0'); } catch (e) { /* not kept: fine */ } }
+const PAD_TURN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="10" height="12"/><path d="M4 15V9a5 5 0 0 1 5-5h6"/><path d="M12.5 1.5L15 4l-2.5 2.5"/></svg>';
+
 // ---------- the pad: a black area where the zone is, its fixtures faint on it; Done and a Clear held half a second.
 // Its tools (Color, Brush, Size, Erase) are a dock in the thumb's reach on a phone, each opening a sheet over the pad
 // (along the right edge when the phone is turned), and all at once in a panel beside the pad on a wide screen.
 // o: { name, aspect, map (0..1 pairs, or a function giving them), painting (the one to show, or a function giving it;
-// none on a phone: the pad keeps its own copy), send(m) with m: { b, f: [[finger, fresh, [x, y…]]], up: [fingers] } or
+// none on a phone: the pad keeps its own copy), turnable (a phone: a button turns the zone a quarter), send(m) with m: { b, f: [[finger, fresh, [x, y…]]], up: [fingers] } or
 // { clear: 1 }, done() }. Returns { el, destroy }.
 function paintPad(doc, o) {
   const win = doc.defaultView;
@@ -130,6 +154,10 @@ function paintPad(doc, o) {
   const holdBar = mk('span', { class: 'pp-hold' });
   const clearBtn = mk('button', { class: 'pp-tb pp-clear', type: 'button', 'aria-label': 'Clear: hold to wipe the painting' }, 'Clear', holdBar);
   const doneBtn = mk('button', { class: 'pp-tb', type: 'button' }, 'Done');
+  // on a phone: the zone turned a quarter, so a wide one fills the screen held upright (or upright again)
+  let turn = !!o.turnable && padTurned(win);
+  const turnBtn = o.turnable ? mk('button', { class: 'pp-tb pp-turn', type: 'button', 'aria-label': 'Turn the zone', title: 'Turn the zone a quarter', 'aria-pressed': String(turn), html: PAD_TURN_ICON }) : null;
+  if (turnBtn) turnBtn.addEventListener('click', () => { turn = !turn; padSetTurned(win, turn); turnBtn.setAttribute('aria-pressed', String(turn)); fit(); });
   const area = mk('div', { class: 'pp-area' }, cv, hint, sheet);
   const dockBtn = (k, label, inner) => mk('button', { class: 'pp-db', type: 'button', 'data-k': k, 'aria-label': label, html: inner + `<span>${label}</span>` });
   const dock = mk('nav', { class: 'pp-dock', 'aria-label': 'Paint tools' },
@@ -145,7 +173,7 @@ function paintPad(doc, o) {
   });
   const side = mk('aside', { class: 'pp-side', 'aria-label': 'Paint tools' });
   const el = mk('div', { class: 'ppad' },
-    mk('div', { class: 'pp-top' }, doneBtn, mk('span', { class: 'pp-name' }, mk('b', null, o.name || 'Zone'), ' · Paint'), clearBtn),
+    mk('div', { class: 'pp-top' }, doneBtn, mk('span', { class: 'pp-name' }, mk('b', null, o.name || 'Zone'), ' · Paint'), mk('span', { class: 'pp-tr' }, turnBtn, clearBtn)),
     area, dock, side);
   const say = (t, ms = 1300) => { hint.textContent = t; hint.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => hint.classList.remove('on'), ms); };
 
@@ -286,16 +314,14 @@ function paintPad(doc, o) {
   doc.addEventListener('keydown', onKey);
 
   // ---------- fingers: each its own stroke, sent about 30 times a second with every point since the last time
-  let box = { x: 0, y: 0, w: 1, h: 1 }, dpr = 1, hover = null;
+  let box = padFit(1, 1, 1, 0, false), dpr = 1, hover = null;
   const fit = () => {
     dpr = Math.min(2, win.devicePixelRatio || 1);
-    const r = area.getBoundingClientRect(), a = o.aspect || 1.6;
+    const r = area.getBoundingClientRect();
     if (!r.width || !r.height) return;
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-    // room round the zone on a large screen, none to spare on a phone
-    const m = Math.min(r.width, r.height) > 420 ? 28 : 4;
-    const w = Math.min(r.width - 2 * m, (r.height - 2 * m) * a), hh = w / a;
-    box = { x: (r.width - w) / 2, y: (r.height - hh) / 2, w, h: hh };
+    // room round the zone on a large screen, none to spare on a phone (turned, held sideways: fitted again)
+    box = padFit(r.width, r.height, o.aspect || 1.6, Math.min(r.width, r.height) > 420 ? 28 : 4, turn);
   };
   const ro = new win.ResizeObserver(fit); ro.observe(area);
   const fingers = new Map(), ups = [];
@@ -308,7 +334,7 @@ function paintPad(doc, o) {
     o.send({ b: brush(), f, up: ups.splice(0) });
   };
   const soon = () => { if (win.performance.now() - lastSend > 33) flush(); else if (!pending) pending = win.setTimeout(flush, 33); };
-  const at = e => { const r = area.getBoundingClientRect(); return [(e.clientX - r.left - box.x) / box.w, (e.clientY - r.top - box.y) / box.h]; };
+  const at = e => { const r = area.getBoundingClientRect(); return box.from(e.clientX - r.left, e.clientY - r.top); };
   const add = (id, p, fresh) => {
     const F = fingers.get(id);
     F.pts.push(Math.round(p[0] * 1e4) / 1e4, Math.round(p[1] * 1e4) / 1e4);
@@ -359,17 +385,15 @@ function paintPad(doc, o) {
     if (mine) paintStep(mine, now);
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (P) g.drawImage(P.cv, box.x, box.y, box.w, box.h);
-    g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1; g.strokeRect(box.x - 0.5, box.y - 0.5, box.w + 1, box.h + 1);
-    const M = typeof o.map === 'function' ? o.map() : o.map || [];
-    g.fillStyle = 'rgba(255,255,255,0.22)';
-    const d = Math.max(1.2, Math.min(2.6, Math.sqrt(box.w * box.h / Math.max(1, M.length / 2)) * 0.22));
-    for (let i = 0; i + 1 < M.length; i += 2) g.fillRect(box.x + M[i] * box.w - d / 2, box.y + M[i + 1] * box.h - d / 2, d, d);
+    if (P && box.turn) {   // turned a quarter: the painting's top along the right edge
+      g.save(); g.translate(box.x + box.w, box.y); g.rotate(Math.PI / 2); g.drawImage(P.cv, 0, 0, box.h, box.w); g.restore();
+    } else if (P) g.drawImage(P.cv, box.x, box.y, box.w, box.h);
+    padDraw(g, box, typeof o.map === 'function' ? o.map() : o.map || [], 'rgba(255,255,255,0.22)');
     if (hover && !fingers.size) {
-      const r = PAINT_SIZES[S.s - 1] * box.w / PAINT_W * (S.e ? 1.5 : 1);
+      const r = PAINT_SIZES[S.s - 1] * box.zw / PAINT_W * (S.e ? 1.5 : 1), p = box.to(hover[0], hover[1]);
       g.lineWidth = 1; g.strokeStyle = S.e ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.45)';
       if (S.e) g.setLineDash([3, 3]);
-      g.beginPath(); g.arc(box.x + hover[0] * box.w, box.y + hover[1] * box.h, Math.max(2, r), 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.arc(p[0], p[1], Math.max(2, r), 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
     }
     win.requestAnimationFrame(frame);
   };

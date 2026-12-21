@@ -14,8 +14,22 @@ const midi = {
   learn: { on: false, target: null, pending: null },
   log: [],                 // the monitor: the latest messages first
   learnt: null,            // the control learnt last
+  offAsk: null,            // a control of an input that is off moved while learning: { proto, key }, asked once (ui-midi.js)
+  offNo: new Set(),        // the inputs not to ask about again while this learning lasts
   t0: performance.now(),
 };
+// Each input (MIDI, OSC, DMX in) is on or off. Off, it does nothing and its mappings stay; it isn't listened to, so its
+// port is free for other programs, but while learning one that is used here (on once, or with mappings) is: a control
+// of it moved asks whether to turn it on, instead of nothing happening.
+const ctlEnabled = p => !!(p === 'midi' ? ui.midiOn : p === 'osc' ? ui.oscOn : ui.dmxInOn);
+const ctlUsed = p => ctlEnabled(p) || !!(isObj(ui.ctlUsed) && ui.ctlUsed[p]) || project.midi.maps.some(w => ctlProto(w.key) === p);
+const ctlListens = p => ctlEnabled(p) || (midi.learn.on && ctlUsed(p));
+function ctlMarkUsed(p) { if (!isObj(ui.ctlUsed)) ui.ctlUsed = {}; ui.ctlUsed[p] = true; }
+// A control of an input that is off moved: while learning, the Control window asks once whether to enable it (start: a
+// press or a move up, not a release; key: what goes on being learnt once it is, none for OSC's own addresses)
+function ctlOffAsk(proto, key, start) {
+  if (start && midi.learn.on && !midi.offAsk && !midi.offNo.has(proto)) midi.offAsk = { proto, key };
+}
 // A control's key in parts. MIDI's: its port, channel, cc or note and number; OSC's and DMX in's have a port of their own
 // (the protocol's name, so they list together), OSC its address, DMX its universe and channel (num).
 const CTL_PORTS = { osc: 'OSC', dmx: 'DMX in' };
@@ -203,7 +217,7 @@ function startMidi() {
   let asked;
   try { asked = navigator.requestMIDIAccess({ sysex: false }); } catch (e) { asked = Promise.reject(e); }
   asked.then(access => {
-    if (!ui.midiOn) return;   // switched off while the browser asked
+    if (!ctlListens('midi')) return;   // switched off while the browser asked
     midi.access = access; midi.status = 'ok';
     const list = () => {
       const ins = [...access.inputs.values()];
@@ -218,11 +232,16 @@ function startMidi() {
 function stopMidi() {
   if (midi.access) { for (const p of midi.access.inputs.values()) p.onmidimessage = null; midi.access.onstatechange = null; }
   midi.access = null; midi.status = 'off'; midi.ports = [];
-  midiSetLearn(false);
+}
+// MIDI is asked for while it is listened to (enabled, or learning with it used here), and let go otherwise
+function midiListen() {
+  if (REMOTE_CLIENT) return;
+  if (ctlListens('midi')) startMidi(); else if (midi.status !== 'off') stopMidi();
 }
 function setMidiOn(on) {
-  ui.midiOn = !!on; savePrefs();
-  if (on) startMidi(); else stopMidi();
+  ui.midiOn = !!on;
+  if (on) ctlMarkUsed('midi');
+  savePrefs(); midiListen();
   updateMidiUI();
 }
 // Control change, note on and note off; everything else (clock, sysex…) is left alone
@@ -246,6 +265,7 @@ function midiIn(m) {
   const key = `midi:${m.port}:${m.ch}:${m.type === 'cc' ? 'cc' : 'note'}:${m.num}`, c = clamp(m.val / 127, 0, 1);
   const entry = { time: (performance.now() - midi.t0) / 1000, port: m.port, key, val: m.val, to: [], note: '',
     text: m.type === 'cc' ? `CC ${m.num} · ch${m.ch}` : `Note ${m.type === 'off' ? 'off' : 'on'} ${m.num} · ch${m.ch}` };
+  if (!ui.midiOn) { entry.note = 'MIDI off'; ctlOffAsk('midi', key, m.type !== 'off' && m.val > 0); midiLog(entry); return; }
   if (!midiPortOn(m.port)) { entry.note = 'port off'; midiLog(entry); return; }
   ctlIn(key, c, m.type, entry, m.type === 'cc' && m.val > 0 && m.val < 127);
 }
@@ -350,9 +370,26 @@ function midiPicked(w) {
 
 /* ---------- learn and mappings ---------- */
 function midiSetLearn(on) {
+  const was = midi.learn.on;
   midi.learn = { on: !!on && !REMOTE_CLIENT, target: null, pending: null };
-  midi.learnt = null;
+  midi.learnt = null; midi.offAsk = null; midi.offNo.clear();
+  // the inputs that are off but used here listen while learning, and stop when it ends (ctlInConfigure, ctlin.js)
+  if (midi.learn.on !== was && project) { midiListen(); ctlInConfigure(); }
   updateMidiUI();
+}
+// An input turned on from the question asked while learning: what was moved goes on being learnt
+function ctlOffEnable() {
+  const a = midi.offAsk;
+  midi.offAsk = null;
+  if (!a) return;
+  setCtlEnabled(a.proto, true);
+  if (!midi.learn.on || !a.key) return updateMidiUI();
+  if (midi.learn.target) midiConnect(a.key, midi.learn.target, midi.learn.only);
+  else { midi.learn.pending = a.key; ctlReveal(a.key); updateMidiUI(); }
+}
+function ctlOffDecline() {
+  if (midi.offAsk) midi.offNo.add(midi.offAsk.proto);
+  midi.offAsk = null; updateMidiUI();
 }
 // Something touched while learning: the control moved last goes to it, or it waits for a control. With Alt held, the
 // control drives only that from now on (its other mappings go); without, as well as what it drives already.

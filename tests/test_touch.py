@@ -13,6 +13,13 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + ("  " + " ".join(str(detail).split())[:300] if detail != "" else ""), flush=True); ok or fails.append(name)
 
 IDS = ["touchblobs", "touchclouds", "touchparticles", "touchripples", "touchsmoke"]
+# Where a point of a pad falls on the zone, which the pad shows as big as it can in its own shape (padFit in paint.js)
+def fitted(W, H, a, px, py, turn=False):
+    m = min(28 if min(W, H) > 420 else 4, W / 4, H / 4); A = 1 / a if turn else a
+    w = min(W - 2 * m, (H - 2 * m) * A); h = w / A; x = (W - w) / 2; y = (H - h) / 2
+    u, v = ((py - y) / h, 1 - (px - x) / w) if turn else ((px - x) / w, (py - y) / h)
+    return [min(1, max(0, u)), min(1, max(0, v))]
+
 bridge = start_bridge(PORT)
 try:
   with sync_playwright() as pw:
@@ -86,7 +93,9 @@ try:
     for k in range(10): win.mouse.move(box["x"] + box["width"] * (0.25 + k * 0.05), box["y"] + box["height"] * 0.25, steps=2); time.sleep(0.03)
     time.sleep(0.15)
     r = ev(f"(() => {{ const T = touches.get('{zid}'); return T ? [...T.fingers.values()].map(f => [Math.round(f.x * 100) / 100, Math.round(f.y * 100) / 100]) : null; }})()")
-    check("dragging the mouse on it is a finger on the zone, where it is on the pad", r and len(r) == 1 and abs(r[0][0] - 0.7) < 0.05 and abs(r[0][1] - 0.25) < 0.05, r)
+    asp = ev("Math.max(1, olm.project.zones[0].w) / Math.max(1, olm.project.zones[0].h)")
+    want = fitted(box["width"], box["height"], asp, box["width"] * 0.7, box["height"] * 0.25)
+    check("dragging the mouse on it is a finger on the zone, where it is on the zone drawn in its own shape", r and len(r) == 1 and abs(r[0][0] - want[0]) < 0.05 and abs(r[0][1] - want[1]) < 0.05, (r, want))
     win.mouse.up(); time.sleep(0.15)
     check("letting go lifts it", ev(f"touches.get('{zid}').fingers.size") == 0)
     win.mouse.move(box["x"] + 50, box["y"] + 50); win.mouse.down(); time.sleep(0.1)
@@ -116,11 +125,22 @@ try:
     try: pg.wait_for_function(f"touches.get('{zid}') && touches.get('{zid}').fingers.size === 1", timeout=4000)
     except Exception: ok = False
     r = ev(f"(() => {{ const T = touches.get('{zid}'); return T ? [...T.fingers.values()].map(f => [Math.round(f.x * 100) / 100, Math.round(f.y * 100) / 100]) : null; }})()")
-    check("a finger on the phone's pad is a finger on the zone, on the computer", ok and r and abs(r[0][0] - 0.71) < 0.06 and abs(r[0][1] - 0.6) < 0.06, r)
+    want = fitted(vb["width"], vb["height"], asp, vb["width"] * 0.71, vb["height"] * 0.6)
+    check("a finger on the phone's pad is a finger on the zone, on the computer, the zone in its own shape", ok and r and abs(r[0][0] - want[0]) < 0.06 and abs(r[0][1] - want[1]) < 0.06, (r, want))
     time.sleep(1.8)
     check("held still, it stays (the phone says so now and then)", ev(f"touches.get('{zid}').fingers.size") == 1)
     ph.mouse.up(); time.sleep(0.4)
     check("lifting it lifts it on the computer", ev(f"touches.get('{zid}').fingers.size") == 0)
+    # Turn: the zone a quarter clockwise, so a wide one fills the phone held upright; kept on the phone
+    ph.click(".tpadr .tturn"); time.sleep(0.3)
+    ph.mouse.move(vb["width"] * 0.3, vb["height"] * 0.45); ph.mouse.down(); ph.mouse.move(vb["width"] * 0.32, vb["height"] * 0.46, steps=2); time.sleep(0.4)
+    r = ev(f"(() => {{ const T = touches.get('{zid}'); return T ? [...T.fingers.values()].map(f => [Math.round(f.x * 100) / 100, Math.round(f.y * 100) / 100]) : null; }})()")
+    want = fitted(vb["width"], vb["height"], asp, vb["width"] * 0.32, vb["height"] * 0.46, True)
+    check("Turn: the zone turned a quarter, a finger still where it is on the zone", ph.locator(".tpadr .tturn[aria-pressed=true]").count() == 1 and r and abs(r[0][0] - want[0]) < 0.06 and abs(r[0][1] - want[1]) < 0.06, (r, want))
+    ph.mouse.up(); time.sleep(0.3)
+    check("turned is kept on the phone", ph.evaluate("localStorage.getItem('noupix.padTurn')") == "1")
+    ph.click(".tpadr .tturn"); time.sleep(0.2)
+    check("and upright again", ph.evaluate("localStorage.getItem('noupix.padTurn')") == "0")
     ph.mouse.move(100, 300); ph.mouse.down(); time.sleep(0.3)
     ph.evaluate("document.querySelector('.tpadr .tdone').click()"); time.sleep(0.4)   # another finger taps Done
     check("Done closes the pad, letting go of the zone", ph.locator(".tpadr").count() == 0 and ev(f"touches.get('{zid}').fingers.size") == 0)
