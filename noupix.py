@@ -910,8 +910,10 @@ def wled_node(ip, info, cfg):
     port = int(live.get("port") or 5568)
     proto = WLED_PROTOS.get(port, "sacn" if port == 5568 else "artnet")
     leds = int(((info.get("leds") or {}).get("count")) or 0)
-    uni, addr, mode = int(dmx.get("uni") or 1), int(dmx.get("addr") or 1), int(dmx.get("mode") if dmx.get("mode") is not None else 4)
-    first = uni - 1 if proto == "sacn" else uni   # nouPix counts universes from 0 as Art-Net does
+    # its universe as WLED shows it: Art-Net's can be 0 (and is at first), so 0 is a universe, not a missing one
+    uni = int(dmx["uni"]) if dmx.get("uni") is not None else 1
+    addr, mode = int(dmx.get("addr") or 1), int(dmx.get("mode") if dmx.get("mode") is not None else 4)
+    first = max(0, uni - 1) if proto == "sacn" else uni   # nouPix counts universes from 0 as Art-Net does
     cpl, per = WLED_PIXEL_MODES.get(mode, (3, 170))
     if proto == "ddp":   # DDP says what the pixels are itself: WLED's DMX mode doesn't apply, its LEDs do
         cpl, per, mode, addr = (4 if (info.get("leds") or {}).get("rgbw") else 3), 0, 4, 1
