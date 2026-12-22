@@ -89,7 +89,7 @@ try:
 
     # a zone hidden under another (not drawn for the output) is drawn for its picture
     ev(f"""(() => {{ const low = newZone({{ name: 'Low', x: 0, y: 0, w: project.settings.compW, h: project.settings.compH }}); low.layers = [newLayer('b-rainbow')];
-      project.zones.unshift(low); {Z.replace('[0]', '[1]')}.layers = [newLayer('b-bars')]; {Z.replace('[0]', '[1]')}.opacity = 1; commit(); }})()"""); time.sleep(0.6)
+      project.zones.unshift(low); {Z.replace('[0]', '[1]')}.layers = [newLayer('b-bars')]; {Z.replace('[0]', '[1]')}.opacity = 1; {Z.replace('[0]', '[1]')}.through = false; commit(); }})()"""); time.sleep(0.6)   # solid over it: Black
     check("the lower zone is hidden under the other", ev("hiddenZone(0)"))
     ev("storeScene(olm.project.zones[0])"); time.sleep(0.3)
     check("a hidden zone's scene gets a lit picture all the same", bright("olm.project.zones[0].scenes[0].thumb") > 40, bright("olm.project.zones[0].scenes[0].thumb"))

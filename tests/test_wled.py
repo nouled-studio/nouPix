@@ -75,6 +75,12 @@ check("its name, version, MAC and what it says", n["shortName"] == "Kitchen" and
 cfg = lambda **k: {"if": {"live": dict({"en": True, "port": 5568, "dmx": {"uni": 1, "addr": 1, "mode": 4}}, **k)}}
 n = noupix.wled_node("x", {"leds": {"count": 200}}, cfg(port=6454, dmx={"uni": 3, "addr": 1, "mode": 6}))
 check("on Art-Net universe 3, RGBW: Art-Net, universes 3 and 4 (128 LEDs each)", not n["sacn"] and n["outUniverses"] == [3, 4] and n["wled"]["chPx"] == 4, n["outUniverses"])
+n = noupix.wled_node("x", {"leds": {"count": 300}}, cfg(port=6454, dmx={"uni": 0, "addr": 1, "mode": 4}))
+check("on Art-Net universe 0 (WLED's first): universes 0 and 1, not 1 and 2", not n["sacn"] and n["outUniverses"] == [0, 1] and n["wled"]["universe"] == 0 and "universe 0" in n["report"], (n["outUniverses"], n["report"]))
+n = noupix.wled_node("x", {"leds": {"count": 10}}, cfg(dmx={"uni": 0, "addr": 1, "mode": 4}))
+check("on sACN with universe 0 (not one sACN has): never below 0", n["sacn"] and n["outUniverses"] == [0], n["outUniverses"])
+n = noupix.wled_node("x", {"leds": {"count": 10}}, cfg(port=6454, dmx={"addr": 1, "mode": 4}))
+check("no universe given: 1, as WLED starts", n["outUniverses"] == [1], n["outUniverses"])
 n = noupix.wled_node("x", {"leds": {"count": 170}}, cfg(dmx={"uni": 1, "addr": 10, "mode": 4}))
 check("from channel 10, 170 LEDs no longer fit one universe", n["outUniverses"] == [0, 1] and n["wled"]["address"] == 10, n["outUniverses"])
 n = noupix.wled_node("x", {"leds": {"count": 10}}, cfg(dmx={"uni": 1, "addr": 1, "mode": 5}))

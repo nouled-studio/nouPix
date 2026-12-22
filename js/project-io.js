@@ -325,6 +325,8 @@ function hydrate(p) {
     let onOpen = false;   // one scene per zone plays when the project opens
     for (const sc of z.scenes) { if (sc.onOpen === true && !onOpen) onOpen = true; else delete sc.onOpen; }
     z.opacity = isFinite(z.opacity) ? clamp(+z.opacity, 0, 1) : 1;
+    // a zone from a file without it shows black where it is see-through, as it always did: the show looks the same
+    z.through = isObj(zn) && zn.through === true;
     if (!z.scenes.some(sc => sc.id === z.scene)) z.scene = null;
     z.playlists = fixPlaylists(z.playlists, z.scenes);
     z.macros = isObj(zn) && isObj(zn.macros) ? zn.macros : null;   // repaired below, with All zones'
