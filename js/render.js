@@ -245,7 +245,8 @@ void main() {
         g.bindBuffer(g.ARRAY_BUFFER, S.buf);
         g.bufferData(g.ARRAY_BUFFER, pts.subarray(0, c), g.STATIC_DRAW);
         g.bindBuffer(g.ARRAY_BUFFER, quad);
-        Object.assign(S, { count: c / 4, rows, n, version, out: new Uint8Array(S.W * rows * 4) });
+        const size4 = S.W * rows * 4;
+        Object.assign(S, { count: c / 4, rows, n, version, order: list.map(f => f.id + ':' + f._n).join(), out: S.out && S.out.length === size4 ? S.out : new Uint8Array(size4) });
         size(S.dst, S.W, rows);
       }
       // copy the area out of the output canvas, then read it at each pixel
@@ -267,9 +268,10 @@ void main() {
       // long finished that frame, so the page doesn't wait for this one. Waiting for this frame meant waiting for all
       // the GPU's work queued with it (the stage, the panels, the previews), and every move in the interface delayed
       // the output. The lights are a frame behind the picture (25 ms at 40 a second). Just after the layout changes the
-      // colours are read at once, so they always belong to the fixtures as they are. (No fences: Chrome updates them
+      // colours are read at once, so they always belong to the fixtures as they are; but not at each step of a drag, where
+      // the same pixels only move: that would wait for the GPU on every one. (No fences: Chrome updates them
       // only now and then for a canvas that isn't on screen.)
-      const layout = version + '|' + n;
+      const layout = (drag ? 'drag|' + S.order : version) + '|' + n;
       if (gl2) {
         if (!S.pbo) S.pbo = g.createBuffer();
         g.bindBuffer(g.PIXEL_PACK_BUFFER, S.pbo);
@@ -396,12 +398,12 @@ function renderContent() {
 // There are two ways, with the same result: draw each pixel as a point into a small target and read that
 // back (little data to transfer), or read back the whole area the fixtures cover. Which is faster depends
 // on the GPU (software rendering draws points slowly), so they are timed against each other after the
-// layout changes, at most every few seconds.
+// layout changes, at most every few seconds, and never during a drag (timing them stalls the output).
 const samplePick = { gpu: true, version: -1, at: -1e9 };
 function sampleMix() {
   const bb = fixtureBB;
   if (!bb) { for (const f of project.fixtures) f._col.fill(0); return; }
-  if (mixer.sampling() && samplePick.version !== geomVersion && performance.now() - samplePick.at > 3000) pickSampling(bb);
+  if (mixer.sampling() && samplePick.version !== geomVersion && !drag && performance.now() - samplePick.at > 3000) pickSampling(bb);
   if (!(samplePick.gpu && sampleGpu(bb))) sampleArea(bb);
 }
 function sampleGpu(bb) {

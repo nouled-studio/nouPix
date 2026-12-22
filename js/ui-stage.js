@@ -159,11 +159,39 @@ function drawDots(f, dispOverride) {
 // left out. What the stage doesn't show (gamma and curves, trims, the white channel) is checked on the real LEDs.
 const MASK_MIN_DOTS = 800;   // fewer pixels on screen than this: each drawn as its own dot, which is exact and cheap then
 const MASK_SETTLE = 200;   // ms the view stays still before its layers are drawn again at the new zoom
-const dotLayers = { base: null, mask: null, tmp: null, baseKey: '', levels: '', view: null, seen: '', movedAt: 0, timer: 0 };
+const LIVE_SETTLE = 400;   // ms the fixtures stay still before the ones that moved go into the layers
+const dotLayers = { base: null, mask: null, tmp: null, liveMask: null, baseKey: '', levels: '', view: null, seen: '', movedAt: 0, timer: 0,
+  live: new Set(), baked: new Map(), version: -1, geomAt: 0, liveTimer: 0 };
+// Fixtures being moved, turned or resized are left out of the layers and drawn over them each time (live), so a step
+// of a drag costs what moves, not every pixel on the stage: drawing all of them for each step stalled the output.
+// They go back into the layers once nothing has moved for a while. `baked`: what the layers hold, each fixture's
+// positions as drawn. When most of the pixels move there is nothing to gain, and the layers are drawn again.
+// Returns whether the layers no longer show the fixtures as they are.
+function liveDots(now) {
+  const D = dotLayers, same = (b, f) => b && b.pitch === f._pitch && (b.P === f._pts || (b.P.length === f._pts.length && b.P.every((v, i) => v === f._pts[i])));
+  if (D.version !== geomVersion) {
+    D.version = geomVersion; D.geomAt = now;
+    const live = new Set();
+    let total = 0, moving = 0, kept = 0;
+    for (const f of project.fixtures) {
+      total += f._n;
+      if (!D.live.has(f.id) && same(D.baked.get(f.id), f)) kept++;
+      else { live.add(f.id); moving += f._n; }
+    }
+    if (moving > total / 2) { D.live = new Set(); return true; }
+    D.live = live;
+    if (kept !== D.baked.size) return true;   // one of theirs moved or is gone
+  }
+  if (!D.live.size) return false;
+  if (!drag && now - D.geomAt >= LIVE_SETTLE) { D.live = new Set(); return true; }
+  clearTimeout(D.liveTimer);
+  D.liveTimer = setTimeout(redrawStage, LIVE_SETTLE + 20);
+  return false;
+}
 function layerCanvas(name) {
   let c = dotLayers[name];
   if (!c) c = dotLayers[name] = document.createElement('canvas');
-  if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; dotLayers.baseKey = ''; }
+  if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; if (name !== 'liveMask') dotLayers.baseKey = ''; }   // (that one is drawn each time)
   return c;
 }
 // Draws the pixels masked when that's the way, and says whether it did
@@ -184,44 +212,60 @@ function dotsMasked() {
   const levels = new Map(project.groups.map(g => [g.id, groupLevel(g)]));
   const lv = f => (f.enabled ? clamp(numOr(f.dimmer, 1), 0, 1) * (f.group != null ? levels.get(f.group) ?? 1 : 1) : 0);
   const rimmed = ui.showContent && ui.contentOp > 0.4;
-  const baseKey = [cv.width, cv.height, DPR, geomVersion, ui.theme, rimmed].join('|'), lvKey = project.fixtures.map(lv).join();
+  const baseKey = [cv.width, cv.height, DPR, ui.theme, rimmed].join('|'), lvKey = project.fixtures.map(lv).join();
   // While the view moves (zoom, pan), the layers drawn for where it was are scaled to where it is, and drawn again
   // once it stays still: drawing them is the slow part, drawing them scaled is as cheap as one picture
   const view = `${z}|${ox}|${oy}`;
   if (view !== dotLayers.seen) { dotLayers.seen = view; dotLayers.movedAt = now; }
   const v0 = dotLayers.view, moving = now - dotLayers.movedAt < MASK_SETTLE;
-  const stale = baseKey !== dotLayers.baseKey || !v0;
+  const stale = liveDots(now) || baseKey !== dotLayers.baseKey || !v0;
   if (stale || (!moving && (v0.z !== z || v0.ox !== ox || v0.oy !== oy))) {
     dotLayers.baseKey = baseKey; dotLayers.levels = ''; dotLayers.view = { z, ox, oy };
-    drawDotLayer(base, false, z, ox, oy, lv, rimmed);
+    const still = project.fixtures.filter(f => !dotLayers.live.has(f.id));
+    dotLayers.baked = new Map(still.map(f => [f.id, { P: f._pts, pitch: f._pitch }]));
+    drawDotLayer(base, still, false, z, ox, oy, lv, rimmed);
   } else if (moving && (v0.z !== z || v0.ox !== ox || v0.oy !== oy)) {
     clearTimeout(dotLayers.timer);
     dotLayers.timer = setTimeout(redrawStage, MASK_SETTLE + 20);
   }
-  const at = dotLayers.view;
-  if (lvKey !== dotLayers.levels) { dotLayers.levels = lvKey; drawDotLayer(mask, true, at.z, at.ox, at.oy, lv, rimmed); }
+  const at = dotLayers.view, live = dotLayers.live.size ? project.fixtures.filter(f => dotLayers.live.has(f.id)) : [];
+  if (lvKey !== dotLayers.levels) { dotLayers.levels = lvKey; drawDotLayer(mask, project.fixtures.filter(f => !dotLayers.live.has(f.id)), true, at.z, at.ox, at.oy, lv, rimmed); }
   // the layers as drawn for `at`, placed for the view now (device pixels)
   const s = z / at.z, place = x => x.setTransform(s, 0, 0, s, DPR * (ox - at.ox * s), DPR * (oy - at.oy * s));
+  let through = mask;
+  if (live.length) {   // the mask with the circles of what moves
+    through = layerCanvas('liveMask');
+    const m = through.getContext('2d');
+    m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, through.width, through.height);
+    place(m); m.drawImage(mask, 0, 0);
+    m.setTransform(DPR, 0, 0, DPR, 0, 0); dotCircles(m, live, true, z, ox, oy, lv, rimmed);
+  }
   // each frame: the content, kept only inside the circles, over the rings and off dots
   const t = tmp.getContext('2d'), W = project.settings.compW, H = project.settings.compH;
   t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, tmp.width, tmp.height);
   t.setTransform(DPR, 0, 0, DPR, 0, 0); t.imageSmoothingEnabled = true;
   t.drawImage(mixer.canvas, ox, oy, W * z, H * z);
-  place(t); t.globalCompositeOperation = 'destination-in'; t.drawImage(mask, 0, 0); t.globalCompositeOperation = 'source-over';
+  if (live.length) t.setTransform(1, 0, 0, 1, 0, 0); else place(t);
+  t.globalCompositeOperation = 'destination-in'; t.drawImage(through, 0, 0); t.globalCompositeOperation = 'source-over';
   ctx.save();
   place(ctx); ctx.shadowBlur = 0;
   ctx.drawImage(base, 0, 0);
+  if (live.length) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); dotCircles(ctx, live, false, z, ox, oy, lv, rimmed); }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = ui.blackout ? 0 : clamp(project.settings.master, 0, 1);
   if (ctx.globalAlpha > 0) ctx.drawImage(tmp, 0, 0);
   ctx.restore();
   return true;
 }
-// One of the two layers, for the view (z, ox, oy): the rings and the dark "off" dot under each pixel, or the mask,
-// each fixture's circles as opaque as its level
-function drawDotLayer(c, isMask, z, ox, oy, lv, rimmed) {
-  const x = c.getContext('2d'), xmax = VW + 10, ymax = VH + 10;
+// One of the two layers, for the view (z, ox, oy), with the fixtures of list
+function drawDotLayer(c, list, isMask, z, ox, oy, lv, rimmed) {
+  const x = c.getContext('2d');
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); x.setTransform(DPR, 0, 0, DPR, 0, 0);
+  dotCircles(x, list, isMask, z, ox, oy, lv, rimmed);
+}
+// The rings and the dark "off" dot under each pixel, or the mask, each fixture's circles as opaque as its level
+function dotCircles(x, list, isMask, z, ox, oy, lv, rimmed) {
+  const xmax = VW + 10, ymax = VH + 10;
   const circles = (f, grow) => {
     const P = f._pts, r0 = dotRadius(f, z), r = r0 + grow, sq = r0 < 0.75;
     for (let i = 0; i < f._n; i++) {
@@ -232,7 +276,7 @@ function drawDotLayer(c, isMask, z, ox, oy, lv, rimmed) {
   };
   if (isMask) {
     let alpha = -1;
-    for (const f of project.fixtures) {
+    for (const f of list) {
       const a = lv(f);
       if (a <= 0) continue;
       if (a !== alpha) { if (alpha >= 0) x.fill(); alpha = a; x.fillStyle = `rgba(255,255,255,${a})`; x.beginPath(); }
@@ -242,9 +286,9 @@ function drawDotLayer(c, isMask, z, ox, oy, lv, rimmed) {
     return;
   }
   const edge = f => clamp(dotRadius(f, z) * 0.3, 0.5, 1.5);
-  if (rimmed) { x.fillStyle = 'rgba(0,0,0,0.8)'; x.beginPath(); for (const f of project.fixtures) circles(f, edge(f) + Math.min(1.5, dotRadius(f, z) * 0.6)); x.fill(); }
-  x.fillStyle = SC.dotEdge; x.beginPath(); for (const f of project.fixtures) circles(f, edge(f)); x.fill();
-  x.fillStyle = SC.dot; x.beginPath(); for (const f of project.fixtures) circles(f, 0); x.fill();
+  if (rimmed) { x.fillStyle = 'rgba(0,0,0,0.8)'; x.beginPath(); for (const f of list) circles(f, edge(f) + Math.min(1.5, dotRadius(f, z) * 0.6)); x.fill(); }
+  x.fillStyle = SC.dotEdge; x.beginPath(); for (const f of list) circles(f, edge(f)); x.fill();
+  x.fillStyle = SC.dot; x.beginPath(); for (const f of list) circles(f, 0); x.fill();
 }
 function drawWiring(f, color) {
   const P = f._pts, n = f._n;

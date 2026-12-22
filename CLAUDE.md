@@ -110,7 +110,10 @@ drawing at a rate of its own beat against the output in its own way. A new size 
 layers drawn once, the rings with the dark "off" dots and a mask of the circles (each fixture's as opaque as its dimmer × its
 group's level, none for a disabled one), and each redraw draws the content through the mask, dimmed by the master and blackout.
 The layers are drawn again when the layout, the look or a level changes, and when the view stays still 200 ms after a zoom or pan
-(meanwhile they're scaled). Fewer pixels, or Highlight, draw each dot in the colour it sends (`drawDots`): gamma, curves and
+(meanwhile they're scaled). Fixtures being moved, turned or resized are left out of the layers and drawn over them on each step
+(`liveDots`, `dotLayers.live`), so a drag costs what moves, not every pixel; they go back in once nothing has moved for 400 ms
+(`LIVE_SETTLE`) and no drag is on. When more than half of the pixels move, the layers are drawn again instead. During a drag the
+sampling isn't timed (`pickSampling`) nor read at once for each new layout, and the lists wait for its end (`schedulePanels`). Fewer pixels, or Highlight, draw each dot in the colour it sends (`drawDots`): gamma, curves and
 trims show on the real lights only. Moving the mouse redraws the stage only
 while dragging, or when the fixture or pixel under it changes (`hoverPixel` looks only through fixtures near it).
 
