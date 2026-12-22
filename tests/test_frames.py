@@ -142,6 +142,46 @@ try:
     ev("ui.outputMode = 'content'; fitView(); zoomAt(VW / 2, VH / 2, 12 / ui.view.zoom); dotLayers.view = null; drawView()")
     check("and so when zoomed in to few pixels", ev("dotLayers.view === null"))
     ev("fitView()")
+    # ---------- moving fixtures: only they are drawn again, the other pixels stay in their layers
+    ev("""(() => { window._full = 0; window._lists = 0; const d = drawDotLayer, r = renderFxList;
+      drawDotLayer = function () { window._full++; return d.apply(this, arguments); };
+      renderFxList = function () { window._lists++; return r.apply(this, arguments); };
+      ui.showContent = false; ui.sel.clear(); fitView(); dotLayers.view = null; dotLayers.movedAt = -1e9; redrawStage(); })()"""); time.sleep(0.8)
+    # the stage as drawn now against every layer drawn afresh: how many pixels differ clearly
+    differs = """(() => { const c = document.querySelector('#view'), x = c.getContext('2d'), shot = () => { drawView(); return x.getImageData(0, 0, c.width, c.height).data; };
+      dotLayers.seen = ui.view.zoom + '|' + ui.view.x + '|' + ui.view.y; dotLayers.movedAt = -1e9;
+      if (geomDirty) rebuildGeometry();
+      const a = shot(), live = dotLayers.live.size; dotLayers.live = new Set(); dotLayers.view = null; const b = shot();
+      let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 40) n++; return [live, n]; })()"""
+    st = pg.locator("#view").bounding_box()
+    grab = lambda expr: ev(f"(() => {{ const f = olm.project.fixtures[5]; return toS({expr}); }})()")
+    def pull(at, dx, dy, steps=25):
+        x, y = st["x"] + at[0], st["y"] + at[1]
+        pg.mouse.move(x, y); pg.mouse.down()
+        for k in range(1, steps + 1): pg.mouse.move(x + dx * k / steps, y + dy * k / steps); time.sleep(0.03)
+    y0 = ev("olm.project.fixtures[5].y1"); ev("window._full = 0")
+    pull(grab("(f.x1 + f.x2) / 2 + 4, f.y1"), 0, 120)
+    full, moved = ev("window._full"), ev("olm.project.fixtures[5].y1") - y0
+    check("dragging a fixture draws the other pixels' layers once, not at each step", moved > 20 and 0 < full <= 2, (round(moved), full))
+    live, off = ev(differs)
+    check("and the stage shows the same as with every pixel drawn again", live == 1 and off == 0, (live, off))
+    pg.mouse.up(); time.sleep(1)
+    check("once it stays still it is back in the layers", ev("dotLayers.live.size") == 0 and ev("dotLayers.baked.size") == 40 and ev(differs)[1] == 0, ev("dotLayers.live.size"))
+    # removed, added (undo) and all moved at once: nothing of the old place stays
+    ev("(() => { const p = olm.project; window._gone = p.fixtures.splice(7, 1)[0]; markGeom(); markPatch(); })()"); time.sleep(0.2)
+    gone = ev(differs)[1]
+    ev("(() => { olm.project.fixtures.splice(7, 0, window._gone); markGeom(); markPatch(); })()"); time.sleep(0.2)
+    back = ev(differs)[1]
+    ev("(() => { for (const f of olm.project.fixtures) { f.x1 += 9; f.x2 += 9; } markGeom(); })()"); time.sleep(0.2)
+    check("fixtures removed, added or all moved show as they are", [gone, back, ev(differs)[1]] == [0, 0, 0], (gone, back))
+    # resized with its pitch locked: its count changes on every step, the lists are drawn at the end
+    ev("(() => { const f = olm.project.fixtures[5]; f.pitchLock = fixturePitch(f); ui.sel = new Set([f.id]); onSelection(); redrawStage(); })()"); time.sleep(0.8)
+    n0 = ev("olm.project.fixtures[5].pixels"); ev("window._lists = 0")
+    pull(grab("f.x2, f.y2"), -250, 0)
+    n1, during = ev("olm.project.fixtures[5].pixels"), ev("window._lists")
+    pg.mouse.up(); time.sleep(0.6)
+    check("resizing with the pitch locked: the lists wait for the end of the drag", n1 < n0 - 10 and during == 0 and ev("window._lists") > 0, (n0, n1, during, ev("window._lists")))
+    check("and the patch has the new count", ev("olm.project.fixtures[5]._out === null || olm.project.fixtures[5]._out.lin.length") in (True, ev("olm.project.fixtures[5].pixels")))
     check("no errors", not errs, errs[:3])
     br.close()
 finally:

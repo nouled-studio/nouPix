@@ -158,6 +158,32 @@ try:
     check("…its background at 0%: red bars over the blue layer, no black", any(p[0] > 200 for p in see) and all(p[0] + p[2] > 200 for p in see) and any(p[2] > 200 for p in see), see[:8])
     half = ev(fx, [solid, "solid", {"color": [1, 0, 0, 0.5]}])
     check("Solid color red at 50% over blue: half and half", all(abs(p[0] - 128) < 4 and abs(p[2] - 127) < 4 for p in half), half[:3])
+    # the colour field works out its own alpha (its glow brightens and darkens the colours): clear shows the layer
+    # below as it is, solid covers it
+    gz = ev(fx, [solid, "ganzfeld", {"colorA": [1, 0, 0, 0], "colorB": [0, 1, 0, 0]}])
+    check("the colour field with both colours clear: the blue layer below as it is", all(p[2] > 250 and p[0] < 5 and p[1] < 5 for p in gz), gz[:4])
+    under = """async ([solid, id, P, U]) => { const z = project.zones[0];
+      z.layers = [Object.assign(newLayer(), { src: solid, params: { [solid]: { color: U } } }), Object.assign(newLayer(), { src: 'b-' + id, params: { ['b-' + id]: Object.assign({ speed: 0 }, P) } })];
+      z._fade = null; await new Promise(r => setTimeout(r, 600));
+      const c = zonePicture(z, 60, 4), d = c.getContext('2d').getImageData(0, 2, 60, 1).data, out = [];
+      for (let i = 0; i < 60; i++) out.push([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]); return out; }"""
+    gb = ev(under, [solid, "ganzfeld", {"colorA": [1, 0, 0, 1], "colorB": [0, 1, 0, 1]}, [0, 0, 1, 1]])
+    gw = ev(under, [solid, "ganzfeld", {"colorA": [1, 0, 0, 1], "colorB": [0, 1, 0, 1]}, [1, 1, 1, 1]])
+    check("…both solid: nothing of the layer below (the same over blue as over white)", all(max(abs(a[k] - b[k]) for k in range(3)) < 3 for a, b in zip(gb, gw)), [(a, b) for a, b in zip(gb, gw) if a != b][:4])
+    # a colour that its other controls hide isn't used, nor its alpha: Plasma's two colours in its Rainbow mode
+    pl = ev(fx, [solid, "plasma", {"palette": 0, "colorA": [1, 0, 0, 0], "colorB": [0, 1, 0, 0]}])
+    check("Plasma in Rainbow with its (hidden) colours clear: the rainbow as it is, nothing of the layer below", all(p != [0, 0, 255] for p in pl) and len({tuple(p) for p in pl}) > 10, pl[:4])
+    pl = ev(fx, [solid, "plasma", {"palette": 1, "colorA": [1, 0, 0, 0], "colorB": [0, 1, 0, 0]}])
+    check("…in Color A to B, clear: the layer below", all(p[2] > 250 and p[0] < 5 for p in pl), pl[:4])
+    # the Content tab's preview of a layer: as see-through as its colours, over a checkerboard
+    ev(f"""(() => {{ const z = project.zones[0]; z.layers = [Object.assign(newLayer(), {{ src: '{solid}', params: {{ '{solid}': {{ color: [1, 1, 1, 1] }} }} }}), Object.assign(newLayer(), {{ src: '{solid}', params: {{ '{solid}': {{ color: [0, 0, 1, 0.2] }} }} }})];
+      z.scene = null; ui.zone = z.id; ui.layer = z.layers[1].id; ui.rightTab = 'content'; commit(); renderRight(); }})()"""); time.sleep(0.8)
+    prev = lambda: ev("""(() => { const c = document.querySelector('#rightBody canvas.lpreview'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let a = 0, b = 0; for (let i = 0; i < d.length; i += 4) { a += d[i + 3]; b += d[i + 2]; } return [Math.round(a / (d.length / 4)), Math.round(b / (d.length / 4)), getComputedStyle(c).backgroundImage.includes('conic')]; })()""")
+    pv = prev()
+    check("a layer's preview: blue at 20% shows as 20% blue over a checkerboard, not solid blue", abs(pv[0] - 51) < 4 and pv[1] > 250 and pv[2], pv)
+    ev(f"(() => {{ const L = project.zones[0].layers[1]; L.params['{solid}'].color = [0, 0, 1, 1]; commit(); }})()"); time.sleep(0.6)
+    pv = prev()
+    check("…solid blue: solid", pv[0] == 255 and pv[1] > 250, pv)
     # the colour picker: Alpha
     ev("""(() => { const z = project.zones[0]; z.layers = [Object.assign(newLayer(), { src: 'b-bars', params: {} })]; ui.zone = z.id; ui.layer = z.layers[0].id; ui.rightTab = 'content'; renderRight(); })()"""); time.sleep(0.3)
     pg.locator("#rightBody .cswatch").first.click(); time.sleep(0.3)

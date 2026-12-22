@@ -74,7 +74,7 @@ function addZone(rect) {
   ui.zone = z.id; ui.layer = null;
   commit(); renderRight(); renderSrcList();
   const over = zoneAbove(0);
-  toast(over ? `${z.name} added under ${over.name}. Lower ${over.name}'s opacity in the Scenes tab to see it, or move ${z.name} up.` : `${z.name} added`);
+  toast(over ? (over.through ? `${z.name} added under ${over.name}: it shows where ${over.name} is see-through, or move ${z.name} up.` : `${z.name} added under ${over.name}. Lower ${over.name}'s opacity in the Scenes tab to see it, or move ${z.name} up.`) : `${z.name} added`);
   return z;
 }
 function fixtureRect(list, pad = 0) {
@@ -115,6 +115,12 @@ function deleteZone(z) {
 }
 // The opacity of a zone is its master. Every slider for it (Content tab, Scenes tab, Inspector) stays in step. On the
 // X-Fader's zones it is the most the zone reaches: the fader mixes within it (zoneLevel).
+// Where a zone's content is see-through: black, or the zones below it (a step of undo)
+function setZoneThrough(z, on) {
+  z.through = !!on;
+  commit({ lists: false });
+  renderRight();
+}
 function setZoneOpacity(z, v, from) {
   z.opacity = v;
   if (REMOTE_CLIENT && from) remoteOp({ op: 'opacity', zone: z.id, value: v });   // live on the main computer while it moves

@@ -93,6 +93,7 @@ try:
 
     # ---------- MIDI: a level mapped to A is ignored while it is on; the crossfader can be mapped, on or off
     ev("""(() => { project.midi.maps = [Object.assign(newMidiMap('midi:P:1:cc:7', 'z:za'), { takeover: 'jump' }), Object.assign(newMidiMap('midi:P:1:cc:8', 'xf'), { takeover: 'jump' })]; })()""")
+    ev("ui.midiOn = true")   # MIDI on (messages come straight in, no controller asked for)
     cc = lambda num, val: ev(f"midiIn({{ port: 'P', ch: 1, type: 'cc', num: {num}, val: {val} }})")
     at(0.5); cc(7, 0)
     check("a MIDI fader on A's level works while the crossfader is on: at 0, A is dark whatever the fader", levels() == [0, 0.5], levels())

@@ -51,7 +51,9 @@ let panelsQueued = false;
 function schedulePanels() {
   if (panelsQueued) return;
   panelsQueued = true;
-  requestAnimationFrame(() => {
+  requestAnimationFrame(function draw() {
+    // while a fixture is resized its pixel count can change on every step: the lists wait for the end of the drag
+    if (drag) { setTimeout(draw, 150); return; }
     panelsQueued = false;
     renderFxList();
     if (!document.activeElement.closest?.('#dockBody')) renderDock();

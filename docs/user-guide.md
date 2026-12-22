@@ -1,6 +1,6 @@
 # nouPix: detailed reference
 
-Everything nouPix 1.7.0 does, in detail (the version shows next to the app name, top left). Up to 0.9 it was called openLedMapper. This is the source text for the PDF guide; the [README](../README.md) has the essentials.
+Everything nouPix 1.7.2 does, in detail (the version shows next to the app name, top left). Up to 0.9 it was called openLedMapper. This is the source text for the PDF guide; the [README](../README.md) has the essentials.
 
 A basic pixel-mapping tool: draw or import LED fixtures (lines, matrices, circles, free paths), split the canvas into zones, layer generators, ISF shaders, images, video or a screen capture in each zone, store looks as scenes to play live or in playlists, follow the music's beat or a finger on a pad, patch the fixtures to controller outputs, and send it out over Art-Net, sACN or DDP.
 
@@ -113,6 +113,7 @@ A group keeps fixtures together, for example the strips of one sign or the rings
 A zone is a rectangle of the canvas with its own layers, its own scenes and one opacity slider, its master. Content is drawn to fit the zone, so a centred effect centres on the zone. Fixture pixels inside a zone take its content; pixels outside every zone stay black.
 
 - Zones higher in the list cover the ones below, as far as their opacity goes. New zones go underneath the others, so a big zone on top can cover everything, and lowering its opacity reveals the zones under it.
+- **See-through**, in the zone's Inspector, sets what shows where the zone's content is see-through (a colour's alpha, a background at 0%): **Zones below**, as new zones start, or **Black**, as zones from older files stay.
 - Drag a zone in the Content tab's list, or a zone's header in the Scenes panel, to change the order.
 - Draw zones with the **Zone tool** (`Z`): drag on the stage to draw one, click to select, drag a zone's label to move it and its handles to resize it, double-click to edit its layers. The Inspector shows its exact position and size, which lights it covers, **Fit to selected fixtures**, and its order.
 - **+ Zone** in the Content tab adds one around the selected fixtures, or over the whole canvas.

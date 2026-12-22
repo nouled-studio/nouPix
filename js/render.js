@@ -32,9 +32,12 @@ void main() {
   vec4 b = texture2D(base, uv * scale), t = texture2D(top, uv * scale);
   // an effect with see-through colours: how see-through each point is, drawn with its colours as their alpha
   float a = useA == 1 ? t.a * texture2D(topA, uv * scale).r : t.a;
-  gl_FragColor = vec4(mix(b.rgb, clamp(blend(b.rgb, t.rgb), 0.0, 1.0), a * opacity), 1.0);
+  // its colour as before (over black: the zone's light, already multiplied by how see-through it is), and how
+  // much of the zone is covered so far, for zones that show the ones below where they are see-through
+  gl_FragColor = vec4(mix(b.rgb, clamp(blend(b.rgb, t.rgb), 0.0, 1.0), a * opacity), b.a + a * opacity * (1.0 - b.a));
 }`;
-  const MIX = 'precision mediump float; varying vec2 uv; uniform sampler2D a, b; uniform vec2 sa, sb; uniform float t;\nvoid main() { gl_FragColor = vec4(mix(texture2D(a, uv * sa).rgb, texture2D(b, uv * sb).rgb, t), 1.0); }';
+  // keepA: the zone's coverage kept (its fades), everything scaled by k (laid over the zones below); else solid
+  const MIX = 'precision mediump float; varying vec2 uv; uniform sampler2D a, b; uniform vec2 sa, sb; uniform float t, k; uniform int keepA;\nvoid main() { vec4 c = mix(texture2D(a, uv * sa), texture2D(b, uv * sb), t); gl_FragColor = keepA == 1 ? c * k : vec4(c.rgb, 1.0); }';
   // Sampling: every fixture pixel is one point of a small target that reads the output at the pixel's position,
   // so only the pixels come back from the GPU, not the whole area the fixtures cover
   const SAMPLE_VS = 'attribute vec4 p; uniform vec2 dsz; varying highp vec2 uv;\nvoid main() { uv = p.zw; gl_Position = vec4((p.xy + 0.5) / dsz * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }';
@@ -45,7 +48,7 @@ void main() {
     g.bindAttribLocation(p, 0, 'p');
     g.linkProgram(p);
     const u = {};
-    for (const n of ['base', 'top', 'topA', 'useA', 'scale', 'opacity', 'mode', 'a', 'b', 'sa', 'sb', 't', 'dsz', 'frame']) u[n] = g.getUniformLocation(p, n);
+    for (const n of ['base', 'top', 'topA', 'useA', 'scale', 'opacity', 'mode', 'a', 'b', 'sa', 'sb', 't', 'k', 'keepA', 'dsz', 'frame']) u[n] = g.getUniformLocation(p, n);
     return { p, u, ok: !!g.getProgramParameter(p, g.LINK_STATUS) };
   };
   const texture = () => {
@@ -71,7 +74,7 @@ void main() {
   function drawSmall(Z, w, hh) {
     if (!small) small = target();
     size(small, w, hh);
-    pass(small.fb, 0, 0, w, hh, mixP, u => { bindTex(0, Z.out.tex, u.a); bindTex(1, Z.out.tex, u.b); g.uniform2f(u.sa, 1, 1); g.uniform2f(u.sb, 1, 1); g.uniform1f(u.t, 1); });
+    pass(small.fb, 0, 0, w, hh, mixP, u => { bindTex(0, Z.out.tex, u.a); bindTex(1, Z.out.tex, u.b); g.uniform2f(u.sa, 1, 1); g.uniform2f(u.sb, 1, 1); g.uniform1f(u.t, 1); g.uniform1i(u.keepA, 0); });
   }
   function init() {
     reads.clear();
@@ -122,7 +125,7 @@ void main() {
     begin(slot, w, h) {
       cur[slot] = 0; area[slot] = [w, h];
       g.bindFramebuffer(g.FRAMEBUFFER, slots[slot][0].fb);
-      g.clearColor(0, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT);
+      g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);   // black, and nothing covered yet
     },
     // alpha: drawing an effect's see-through colours as greys (sources.js, alphaDraw), after its colours are taken
     layer(slot, image, mode, opacity, alpha) {
@@ -141,7 +144,7 @@ void main() {
       size(Z.out, z.w, z.h);
       const b = slots[0][cur[0]].tex, bw = area[0][0] / TW, bh = area[0][1] / TH;
       const [a, aw, ah] = from === 1 ? [slots[1][cur[1]].tex, area[1][0] / TW, area[1][1] / TH] : from === 'frozen' && Z.frozen ? [Z.frozen, 1, 1] : [b, bw, bh];
-      pass(Z.out.fb, 0, 0, z.w, z.h, mixP, u => { bindTex(0, a, u.a); bindTex(1, b, u.b); g.uniform2f(u.sa, aw, ah); g.uniform2f(u.sb, bw, bh); g.uniform1f(u.t, from == null ? 1 : t); });
+      pass(Z.out.fb, 0, 0, z.w, z.h, mixP, u => { bindTex(0, a, u.a); bindTex(1, b, u.b); g.uniform2f(u.sa, aw, ah); g.uniform2f(u.sb, bw, bh); g.uniform1f(u.t, from == null ? 1 : t); g.uniform1i(u.keepA, 1); g.uniform1f(u.k, 1); });
     },
     // Keep a copy of the zone's picture, to fade from when a fade is interrupted by another
     freeze(z) {
@@ -155,12 +158,16 @@ void main() {
     },
     // Lay the zone's picture onto the output at its place, over what is there, by its opacity; only inside r
     // (composition pixels, y down) when given
+    // A zone laid over the output at its level: as a solid picture (black where its content is see-through), or,
+    // set to show the zones below (z.through), as see-through as its content is. The output stays solid.
     composite(z, opacity, r) {
-      const Z = zones.get(z.id);
-      g.enable(g.BLEND); g.blendColor(0, 0, 0, opacity); g.blendFunc(g.CONSTANT_ALPHA, g.ONE_MINUS_CONSTANT_ALPHA);
+      const Z = zones.get(z.id), through = !!z.through;
+      g.enable(g.BLEND); g.colorMask(true, true, true, false);
+      if (through) g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+      else { g.blendColor(0, 0, 0, opacity); g.blendFunc(g.CONSTANT_ALPHA, g.ONE_MINUS_CONSTANT_ALPHA); }
       if (r) { g.enable(g.SCISSOR_TEST); g.scissor(r.x, CH - r.y - r.h, r.w, r.h); }
-      pass(null, z.x, CH - z.y - z.h, z.w, z.h, mixP, u => { bindTex(0, Z.out.tex, u.a); bindTex(1, Z.out.tex, u.b); g.uniform2f(u.sa, 1, 1); g.uniform2f(u.sb, 1, 1); g.uniform1f(u.t, 1); });
-      g.disable(g.BLEND); g.disable(g.SCISSOR_TEST);
+      pass(null, z.x, CH - z.y - z.h, z.w, z.h, mixP, u => { bindTex(0, Z.out.tex, u.a); bindTex(1, Z.out.tex, u.b); g.uniform2f(u.sa, 1, 1); g.uniform2f(u.sb, 1, 1); g.uniform1f(u.t, 1); g.uniform1i(u.keepA, through ? 1 : 0); g.uniform1f(u.k, opacity); });
+      g.disable(g.BLEND); g.disable(g.SCISSOR_TEST); g.colorMask(true, true, true, true);
     },
     // The zone's last picture, small, into a 2D canvas (a preview): drawn at the canvas's size and read back, which
     // is little data. False when the zone has no picture yet.
@@ -245,7 +252,8 @@ void main() {
         g.bindBuffer(g.ARRAY_BUFFER, S.buf);
         g.bufferData(g.ARRAY_BUFFER, pts.subarray(0, c), g.STATIC_DRAW);
         g.bindBuffer(g.ARRAY_BUFFER, quad);
-        Object.assign(S, { count: c / 4, rows, n, version, out: new Uint8Array(S.W * rows * 4) });
+        const size4 = S.W * rows * 4;
+        Object.assign(S, { count: c / 4, rows, n, version, order: list.map(f => f.id + ':' + f._n).join(), out: S.out && S.out.length === size4 ? S.out : new Uint8Array(size4) });
         size(S.dst, S.W, rows);
       }
       // copy the area out of the output canvas, then read it at each pixel
@@ -267,9 +275,10 @@ void main() {
       // long finished that frame, so the page doesn't wait for this one. Waiting for this frame meant waiting for all
       // the GPU's work queued with it (the stage, the panels, the previews), and every move in the interface delayed
       // the output. The lights are a frame behind the picture (25 ms at 40 a second). Just after the layout changes the
-      // colours are read at once, so they always belong to the fixtures as they are. (No fences: Chrome updates them
+      // colours are read at once, so they always belong to the fixtures as they are; but not at each step of a drag, where
+      // the same pixels only move: that would wait for the GPU on every one. (No fences: Chrome updates them
       // only now and then for a canvas that isn't on screen.)
-      const layout = version + '|' + n;
+      const layout = (drag ? 'drag|' + S.order : version) + '|' + n;
       if (gl2) {
         if (!S.pbo) S.pbo = g.createBuffer();
         g.bindBuffer(g.PIXEL_PACK_BUFFER, S.pbo);
@@ -319,7 +328,7 @@ function hiddenZone(i) {
   if (!(zoneLevel(z) > 0)) return true;
   for (let j = i + 1; j < zs.length; j++) {
     const o = zs[j];
-    if (zoneLevel(o) >= 1 && o.x <= z.x && o.y <= z.y && o.x + o.w >= z.x + z.w && o.y + o.h >= z.y + z.h) return true;
+    if (!o.through && zoneLevel(o) >= 1 && o.x <= z.x && o.y <= z.y && o.x + o.w >= z.x + z.w && o.y + o.h >= z.y + z.h) return true;
   }
   return false;
 }
@@ -331,8 +340,11 @@ function renderLook(layers, slot, z) {
     if (!L.on || !(L.opacity > 0)) continue;
     const c = renderSource(srcById(L.src), L, z.w, z.h, z);
     if (!c) continue;
-    if (slot === 0 && preview && preview.layer === L) drawPreview(c, z);
-    mixer.layer(slot, c, BLEND_IDX[L.blend] || 0, L.opacity * level, alphaDraw);
+    // the layer's see-through colours drawn once, for the mixer and for its preview
+    const shows = slot === 0 && preview && preview.layer === L && drawPreview(c, z), A = alphaDraw;
+    let a = null;
+    mixer.layer(slot, c, BLEND_IDX[L.blend] || 0, L.opacity * level, A && (() => (a = A())));
+    if (shows && a) previewAlpha(a, z);
   }
 }
 // Everything that only shows the picture (the stage, a layer's preview, the source under the mouse, the X-Fader's
@@ -343,13 +355,28 @@ const viewEvery = () => Math.max(1, Math.ceil(1000 / tickPeriod / 60));
 const viewFrame = () => frameIndex % viewEvery() === 0;
 function drawPreview(c, z) {
   const p = preview.canvas;
-  if (!p.isConnected) { preview = null; return; }
-  if (!viewFrame()) return;
+  if (!p.isConnected) { preview = null; return false; }
+  if (!viewFrame()) return false;
   // cleared first: where the layer is see-through (a painting wiped, a fixture without a colour) the last picture
   // would stay under it
   const g = p.getContext('2d');
   g.clearRect(0, 0, p.width, p.height);
   g.drawImage(c, 0, c.height - z.h, z.w, z.h, 0, 0, p.width, p.height);
+  return true;
+}
+// The preview of a layer whose colours are see-through: each point as see-through as the mixer takes it (the same
+// moment drawn with each colour as its alpha, a grey), over the preview's checkerboard
+let previewMask = null;
+function previewAlpha(a, z) {
+  const p = preview.canvas, w = p.width, hh = p.height;
+  if (!previewMask) previewMask = document.createElement('canvas');
+  if (previewMask.width !== w || previewMask.height !== hh) { previewMask.width = w; previewMask.height = hh; }
+  const m = previewMask.getContext('2d', { willReadFrequently: true }), g = p.getContext('2d', { willReadFrequently: true });
+  m.clearRect(0, 0, w, hh);
+  m.drawImage(a, 0, a.height - z.h, z.w, z.h, 0, 0, w, hh);
+  const img = g.getImageData(0, 0, w, hh), d = img.data, k = m.getImageData(0, 0, w, hh).data;
+  for (let i = 3; i < d.length; i += 4) d[i] = d[i] * k[i - 3] / 255;
+  g.putImageData(img, 0, 0);
 }
 // A zone's picture now, w × hh, in a 2D canvas (a scene's picture). A zone the output doesn't draw (hidden under
 // another, or at level 0) is drawn first, its layers as they are.
@@ -396,12 +423,12 @@ function renderContent() {
 // There are two ways, with the same result: draw each pixel as a point into a small target and read that
 // back (little data to transfer), or read back the whole area the fixtures cover. Which is faster depends
 // on the GPU (software rendering draws points slowly), so they are timed against each other after the
-// layout changes, at most every few seconds.
+// layout changes, at most every few seconds, and never during a drag (timing them stalls the output).
 const samplePick = { gpu: true, version: -1, at: -1e9 };
 function sampleMix() {
   const bb = fixtureBB;
   if (!bb) { for (const f of project.fixtures) f._col.fill(0); return; }
-  if (mixer.sampling() && samplePick.version !== geomVersion && performance.now() - samplePick.at > 3000) pickSampling(bb);
+  if (mixer.sampling() && samplePick.version !== geomVersion && !drag && performance.now() - samplePick.at > 3000) pickSampling(bb);
   if (!(samplePick.gpu && sampleGpu(bb))) sampleArea(bb);
 }
 function sampleGpu(bb) {

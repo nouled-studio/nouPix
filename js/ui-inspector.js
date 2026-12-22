@@ -390,7 +390,10 @@ function renderZoneInspector(body) {
     h('h3', null, h('span', { class: 'ty', style: { display: 'flex', color: 'var(--text2)' } }, icon('zone')), 'Zone', h('span', { class: 'fill' }), sizeTxt),
     row('Name', textInput(z, 'name', { id: 'zoneName', aria: 'Zone name', onInput: () => refreshScenes(), onCommit: () => { commit(); renderSrcList(); } })),
     row('Colour', sw),
-    row('Opacity', h('div', { class: 'slider' }, zoneOpacityInput(z, 150), h('span', { class: 'mono', 'data-zone-pct': z.id }, pct(z.opacity))))));
+    row('Opacity', h('div', { class: 'slider' }, zoneOpacityInput(z, 150), h('span', { class: 'mono', 'data-zone-pct': z.id }, pct(z.opacity)))),
+    // where its content is see-through (a colour's alpha, a background at 0%, an image not filling it)
+    h('div', { class: 'row zthrough', 'data-tip': 'See-through|Where this zone\'s content is see-through (a colour\'s alpha, a background at 0%), it shows black, or the zones under it.' },
+      h('span', { class: 'lbl' }, 'See-through'), seg([['black', 'Black'], ['below', 'Zones below']], z.through ? 'below' : 'black', v => setZoneThrough(z, v === 'below')))));
   body.append(sec('Area',
     row('Position', numInput(z, 'x', g({ prefix: 'X', min: 0, aria: 'Zone X' })), numInput(z, 'y', g({ prefix: 'Y', min: 0, aria: 'Zone Y' }))),
     row('Size', numInput(z, 'w', g({ prefix: 'W', min: 1, aria: 'Zone width' })), numInput(z, 'h', g({ prefix: 'H', min: 1, aria: 'Zone height' }))),
@@ -400,7 +403,7 @@ function renderZoneInspector(body) {
   const inside = fixturesInZone(z), over = zoneAbove(i);
   body.append(sec('Lights in this zone',
     inside.list.length ? h('div', { class: 'chipsline' }, inside.list.map(f => h('span', { class: 'badge' }, f.name))) : h('p', { class: 'note' }, 'No fixtures inside this zone yet.'),
-    over && inside.px ? h('p', { class: 'note' }, `${over.name} covers it at ${pct(over.opacity)}`) : null));
+    over && inside.px ? h('p', { class: 'note' }, over.through ? `${over.name} is over it: it shows where ${over.name} is see-through.` : `${over.name} covers it at ${pct(over.opacity)}`) : null));
   body.append(sec('Content and order',
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => { ui.rightTab = 'content'; renderRight(); } }, 'Edit layers'),
