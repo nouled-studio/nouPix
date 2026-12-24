@@ -472,56 +472,70 @@ const MAP_ICONS = {
   cylinder: '<ellipse cx="15" cy="7" rx="9" ry="3"/><path d="M6 7v16c0 1.7 4 3 9 3s9-1.3 9-3V7"/>',
   sphere: '<circle cx="15" cy="15" r="11"/><ellipse cx="15" cy="15" rx="5" ry="11"/><path d="M4 15h22"/>',
 };
-// The test picture of the preview: the hue across, light to dark down, a grid every eighth
-// (the LEDs on the rig take the colours only: on the grid's lines they would all read white)
-function testUV(u, v, grid = true) {
-  if (grid && (Math.abs(u * 8 - Math.round(u * 8)) < 0.035 || Math.abs(v * 8 - Math.round(v * 8)) < 0.045)) return [235, 235, 235];
-  const h6 = ((u % 1) + 1) % 1 * 6, k = h6 - Math.floor(h6), val = 255 * (1 - 0.65 * clamp(v, 0, 1)), p = val * 0.12, q = val * (1 - 0.88 * k), t = val * (0.12 + 0.88 * k);
-  return [[val, t, p], [q, val, p], [p, val, t], [p, q, val], [t, p, val], [val, p, q]][Math.floor(h6) % 6].map(Math.round);
+// The preview's test picture, in nouPix's colours: grey getting lighter across the canvas, its rows a little lighter
+// and darker in turn, and its first column red, so where the picture starts (and a cylinder's seam) reads on the rig
+const MAP_COLS = 16;
+function testUV(u, v) {
+  if (u < 1 / MAP_COLS) return [220, 38, 38];
+  const g = 40 + 215 * clamp(u, 0, 1) + (Math.floor(clamp(v, 0, 0.999) * 6) % 2 ? -16 : 0);
+  return [g, g, g].map(Math.round);
 }
-// The mapping shown on this rig: the canvas with where each LED takes its colour, and the rig in space lit by it
+// The mapping on this rig, side by side in one black frame: the canvas, where each LED takes its colour; the rig in
+// space, each LED in that colour
 let mapPrev = null;
 function drawMapPreview() {
-  if (!mapPrev || !mapPrev.a.isConnected) return;
+  if (!mapPrev || !mapPrev.cv.isConnected) return;
   if (geomDirty) rebuildGeometry();
   stageLook();
-  const W = project.settings.compW, H = project.settings.compH, A = mapPrev.a, B = mapPrev.b, aw = A.width, ah = A.height;
-  const ca = A.getContext('2d'), img = ca.createImageData(aw, ah);
-  for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) { const c = testUV(x / aw, y / ah), k = 4 * (y * aw + x); img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255; }
-  ca.putImageData(img, 0, 0);
-  const list = project.fixtures.filter(f => f._smp && f._p3), total = list.reduce((a, f) => a + f._n, 0), step = Math.max(1, Math.ceil(total / 4000));
-  ca.fillStyle = '#000';
-  for (const f of list) for (let i = 0; i < f._n; i += step) ca.fillRect(f._smp[2 * i] / W * aw - 2, f._smp[2 * i + 1] / H * ah - 2, 4, 4);
-  ca.fillStyle = '#fff';
-  for (const f of list) for (let i = 0; i < f._n; i += step) ca.fillRect(f._smp[2 * i] / W * aw - 1, f._smp[2 * i + 1] / H * ah - 1, 2, 2);
-  // the rig, from the 3D view's point of view (or at an angle), fitted, each LED in the colour of the test picture under it
-  const cb = B.getContext('2d'), bw = B.width, bh = B.height, C = ui.cam3 || { yaw: -35, pitch: 25 }, M = camM(C);
-  cb.fillStyle = SC.canvas; cb.fillRect(0, 0, bw, bh);
-  const pts = [];
+  const cv2 = mapPrev.cv, k2 = window.devicePixelRatio || 1, cw = Math.round(cv2.clientWidth * k2), ch = Math.round(cv2.clientHeight * k2);
+  if (!cw || !ch) return;
+  if (cv2.width !== cw || cv2.height !== ch) { cv2.width = cw; cv2.height = ch; }
+  const c = cv2.getContext('2d'), W = project.settings.compW, H = project.settings.compH, gap = Math.round(k2), half = (cw - gap) / 2;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.fillStyle = SC.canvas; c.fillRect(0, 0, cw, ch);
+  const list = project.fixtures.filter(f => f._smp && f._p3), total = list.reduce((x, f) => x + f._n, 0), step = Math.max(1, Math.ceil(total / 3000));
+  // the canvas, its own shape, in the left half
+  const pad = 10 * k2, s = Math.min((half - 2 * pad) / W, (ch - 2 * pad) / H), ax = (half - W * s) / 2, ay = (ch - H * s) / 2;
+  const img = c.createImageData(Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s)));
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) { const t = testUV(x / img.width, y / img.height), o = 4 * (y * img.width + x); img.data[o] = t[0] * 0.55; img.data[o + 1] = t[1] * 0.55; img.data[o + 2] = t[2] * 0.55; img.data[o + 3] = 255; }
+  c.putImageData(img, Math.round(ax), Math.round(ay));
+  // each LED where it takes its colour: a white point with a dark ring, as on the stage
+  const r = Math.max(0.8, 1.1 * k2);
+  c.fillStyle = SC.canvas;
+  for (const f of list) for (let i = 0; i < f._n; i += step) { c.beginPath(); c.arc(ax + f._smp[2 * i] * s, ay + f._smp[2 * i + 1] * s, r + k2, 0, 6.2832); c.fill(); }
+  c.fillStyle = '#fff';
+  for (const f of list) for (let i = 0; i < f._n; i += step) { c.beginPath(); c.arc(ax + f._smp[2 * i] * s, ay + f._smp[2 * i + 1] * s, r, 0, 6.2832); c.fill(); }
+  // the divider, then the rig from the 3D view's point of view (or at an angle), fitted into the right half
+  c.fillStyle = SC.line2; c.fillRect(Math.round(half), 0, gap, ch);
+  const C = ui.cam3 || { yaw: -35, pitch: 25 }, M = camM(C), pts = [];
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const f of list) for (let i = 0; i < f._n; i += step) {
     const v = mulV(M, [f._p3[3 * i], f._p3[3 * i + 1], f._p3[3 * i + 2]]);
     pts.push([v[0], -v[1], v[2], f._smp[2 * i] / W, f._smp[2 * i + 1] / H]);
     x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); y0 = Math.min(y0, -v[1]); y1 = Math.max(y1, -v[1]);
   }
-  if (!pts.length) return;
-  const k = Math.min((bw - 16) / Math.max(1e-6, x1 - x0), (bh - 16) / Math.max(1e-6, y1 - y0)), ox = (bw - (x1 - x0) * k) / 2, oy = (bh - (y1 - y0) * k) / 2;
-  pts.sort((a, b) => a[2] - b[2]);
-  for (const [x, y, , u, v] of pts) { const c = testUV(u, v, false); cb.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; cb.fillRect(ox + (x - x0) * k - 1.5, oy + (y - y0) * k - 1.5, 3, 3); }
+  if (pts.length) {
+    const kk = Math.min((half - 2 * pad) / Math.max(1e-6, x1 - x0), (ch - 2 * pad) / Math.max(1e-6, y1 - y0)), bx = half + gap + (half - (x1 - x0) * kk) / 2, by = (ch - (y1 - y0) * kk) / 2;
+    pts.sort((p, q) => p[2] - q[2]);
+    const rr = Math.max(1.2, 1.8 * k2);
+    for (const [x, y, , u, v] of pts) {
+      const t = testUV(u, v), X = bx + (x - x0) * kk, Y = by + (y - y0) * kk;
+      c.fillStyle = `rgba(${t[0]},${t[1]},${t[2]},0.12)`; c.beginPath(); c.arc(X, Y, rr * 2.2, 0, 6.2832); c.fill();
+      c.fillStyle = `rgb(${t[0]},${t[1]},${t[2]})`; c.beginPath(); c.arc(X, Y, rr, 0, 6.2832); c.fill();
+    }
+  }
 }
 // Shown once the rig is in space (or a mapping is chosen): a flat rig takes the canvas as it is
 const mappingShown = () => project.space.map !== 'layout' || project.fixtures.some(has3);
 function mappingSection() {
   const S = project.space, m = spaceMapOf(S.map), live = () => { markGeom(); redrawStage(); drawMapPreview(); }, hard = () => setSpace({});
   const pick = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), S.map, v => { const x = spaceMapOf(v), p = { map: v }; if (x.axis) p.axis = x.axis; setSpace(p); renderRight(); update3dUI(); }, { aria: 'Mapping onto the rig', id: 'mapping' });
-  // a picture of each mapping, then this rig with it: the canvas with where each LED takes its colour → the rig lit by it
-  const W = project.settings.compW, H = project.settings.compH, pw = 264, ph = clamp(Math.round(pw * H / W), 60, 200);
-  const a = h('canvas', { width: pw, height: ph, 'aria-label': 'The canvas: where each LED takes its colour' }), b = h('canvas', { width: pw, height: ph, 'aria-label': 'The rig in space, lit by it' });
-  mapPrev = { a, b };
+  // a picture of each mapping, then this rig with it: the canvas, where each LED takes its colour, beside the rig lit by it
+  const pv = h('canvas', { 'aria-label': 'The canvas, where each LED takes its colour, and the rig lit by it' });
+  mapPrev = { cv: pv };
   requestAnimationFrame(drawMapPreview);
   const rows = [tipRow(row('Mapping', h('div', { class: 'mapsel' }, svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[m.id]}</svg>`), pick)), `${m.about} ${m.good}`),
-    h('div', { class: 'mapprev' }, h('figure', null, a, h('figcaption', null, 'Canvas')), h('span', { class: 'arr', 'aria-hidden': 'true' }, '→'), h('figure', null, b, h('figcaption', null, 'Rig'))),
-    h('p', { class: 'note mapnote' }, m.short + '.')];
+    h('figure', { class: 'mapprev', title: m.short }, pv, h('span', { class: 'ml' }, 'Canvas'), h('span', { class: 'mr' }, 'Rig'))];
   if (m.axes) rows.push(row(m.id === 'flat' ? 'From' : 'Axis', seg(m.id === 'flat' ? [['z', 'Front'], ['x', 'Side'], ['y', 'Top']] : [['x', 'X'], ['y', 'Y'], ['z', 'Z']], S.axis, v => { setSpace({ axis: v }); drawMapPreview(); })));
   if (m.id === 'frontal') rows.push(row('View', h('button', { class: 'btn', type: 'button', title: 'Project from where the 3D view looks now', onclick: () => {
     const C = cam3(); setSpace({ cam: { yaw: r3(C.yaw), pitch: r3(C.pitch) } }); drawMapPreview(); toast('Frontal now projects from the 3D view’s point of view.');

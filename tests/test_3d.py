@@ -147,8 +147,8 @@ try:
     check("the Y arrow moves it straight up, nothing else", a1[1] > a0[1] and a1[0] == a0[0] and a1[2] == a0[2], (a0, a1))
     ev("undo()"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
-    check("the Content tab's Mapping shows its picture and the canvas and the rig with it", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas').count() == 2
-          and ev("(() => { const c = $$('#rightBody .mapprev canvas')[1], d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
+    check("the Content tab's Mapping shows its picture, then the canvas beside the rig lit by it", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas').count() == 1
+          and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
 
     # ---- 6. the Inspector: typed, turned, laid flat
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection()"); frame()
