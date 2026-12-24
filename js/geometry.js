@@ -244,16 +244,17 @@ function fixtureBounds(f) {
 function rebuildGeometry() {
   // each pixel is also placed in space (f._p3, space.js); where it takes its colour on the canvas (f._smp) is where it
   // is drawn, or, with a mapping from space, where the mapping puts it: the drawing itself (f._pts) never moves
+  const three = need3();
   for (const f of project.fixtures) {
     const n = pixelCount(f);
     f._pts = f._smp = computePoints(f);
-    f._p3 = fx3(f, f._pts);
+    f._p3 = three ? fx3(f, f._pts) : null;
     if (f._n !== n) patchDirty = true;
     f._n = n;
     f._pitch = fixturePitch(f);
     if (!f._col || f._col.length !== n * 3) { f._col = new Uint8ClampedArray(n * 3); f._disp = new Uint8ClampedArray(n * 3); }
   }
-  if (project.space.map !== 'layout') spaceMap(project.fixtures);
+  if (mapped()) spaceMap(project.fixtures);
   geomDirty = false;
   computeBB();
 }

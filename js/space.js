@@ -32,6 +32,9 @@ const SPACE_MAPS = [
 const spaceMapOf = id => SPACE_MAPS.find(m => m.id === id) || SPACE_MAPS[0];
 // A mapping from space: the pixels take their colours elsewhere than where they are drawn
 const mapped = () => !!(project && project.space && project.space.map !== 'layout');
+// Pixels are placed in space only when something uses it: a mapping, the 3D view, a fixture placed there. A project in
+// 2D doesn't pay for it on every drag (what needs it now and then works it out: suggestRuns, jumpBetween)
+const need3 = () => mapped() || ui.view3 === true || project.fixtures.some(has3);
 
 function fixSpace(s) {
   const d = JSON.parse(JSON.stringify(SPACE_DEFAULT));
@@ -245,12 +248,14 @@ function cubeFixtures(size, pixels) {
 }
 
 /* ---------- runs: fixtures end to end on a controller's outputs ---------- */
-// Fixtures joined end to end in space (strips of a cube, a truss) split into as many runs as the controller has
-// outputs, each run continuous, as even as can be. Walks are tried at random from corner to corner, each run no
-// longer than its share; the first that covers everything wins, else the one with the fewest jumps. Each step:
-// { f, flip } (flip: the data comes in at its other end). Ends closer than tol count as one corner.
-function suggestRuns(list, outs, tries = 3000) {
-  const ends = list.map(f => { const P = f._p3, n = P.length / 3; return [[P[0], P[1], P[2]], [P[3 * n - 3], P[3 * n - 2], P[3 * n - 1]]]; });
+// Fixtures joined end to end in space (strips of a cube, a truss) split into runs, one per output, each continuous
+// where they meet, on as few outputs as their pixels need (cap: the pixels an output takes) and as even as can be.
+// Walks are tried at random from corner to corner, a run growing while it stays within its share; with that many
+// outputs the first walk that covers everything continuously wins, else one more output is tried, else the one with
+// the fewest jumps. Each step: { f, flip } (flip: the data comes in at its other end). Ends closer than tol are one corner.
+function suggestRuns(list, outs, cap = Infinity, tries = 3000) {
+  const P3 = list.map(f => f._p3 || fx3(f, f._pts));
+  const ends = P3.map(P => { const n = P.length / 3; return [[P[0], P[1], P[2]], [P[3 * n - 3], P[3 * n - 2], P[3 * n - 1]]]; });
   const lens = ends.map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])).filter(v => v > 0).sort((a, b) => a - b);
   const tol = Math.max(1, (lens[lens.length >> 1] || 10) * 0.05), corners = [];
   const cornerOf = p => {
@@ -258,30 +263,47 @@ function suggestRuns(list, outs, tries = 3000) {
     if (k < 0) { corners.push(p); k = corners.length - 1; }
     return k;
   };
-  const E = ends.map(([a, b]) => [cornerOf(a), cornerOf(b)]);
-  const m = list.length, cap = Math.max(1, Math.ceil(m / Math.max(1, outs))), pick = a => a[Math.floor(Math.random() * a.length)];
-  let best = null;
-  for (let n = 0; n < tries && m; n++) {
+  const E = ends.map(([a, b]) => [cornerOf(a), cornerOf(b)]), adj = corners.map(() => []);
+  E.forEach(([a, b], i) => { adj[a].push(i); if (b !== a) adj[b].push(i); });
+  const m = list.length, px = list.map(f => Math.min(f._n || pixelCount(f), cap)), total = px.reduce((a, v) => a + v, 0);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const walk = limit => {
     const free = new Set(E.map((_, i) => i)), runs = [];
     while (free.size) {
-      const touching = c => [...free].filter(i => E[i][0] === c || E[i][1] === c);
+      const touching = c => adj[c].filter(i => free.has(i));
       // a run starts where fewest free fixtures meet (an open end), else anywhere
-      const cs = [...free].flatMap(i => E[i]), deg = c => touching(c).length, low = Math.min(...cs.map(deg));
-      let c = pick(cs.filter(x => deg(x) === low)), run = [];
-      while (run.length < cap) {
-        const opts = touching(c); if (!opts.length) break;
+      let low = Infinity, starts = [];
+      for (const i of free) for (const c of E[i]) { const d = touching(c).length; if (d < low) { low = d; starts = [c]; } else if (d === low) starts.push(c); }
+      let c = pick(starts), run = [], sum = 0;
+      for (;;) {
+        const opts = touching(c).filter(i => !run.length || sum + px[i] <= limit);
+        if (!opts.length) break;
         const i = pick(opts), flip = E[i][1] === c && E[i][0] !== c;
-        free.delete(i); run.push({ i, flip }); c = E[i][flip ? 0 : 1];
+        free.delete(i); run.push({ i, flip }); sum += px[i]; c = E[i][flip ? 0 : 1];
       }
       runs.push(run);
     }
-    const score = Math.max(0, runs.length - outs) * 1000 + Math.max(...runs.map(r => r.length));
-    if (!best || score < best.score) best = { runs, score };
-    if (runs.length <= outs && Math.max(...runs.map(r => r.length)) <= cap) break;
+    return runs;
+  };
+  let best = null;
+  const first = clamp(Math.ceil(total / cap), 1, Math.max(1, outs)), per = Math.max(200, Math.floor(tries / Math.max(1, outs - first + 1)));
+  for (let k = first; k <= Math.max(1, outs) && m; k++) {
+    // a run's share: as even as the pixels allow, a little over so the walk can find it, never past what an output takes
+    // (a fixture longer than that is a run of its own)
+    const limit = Math.min(cap, Math.ceil(total / k * 1.2));
+    for (let n = 0; n < per; n++) {
+      const runs = walk(limit), score = Math.max(0, runs.length - outs) * 1e6 + Math.max(0, runs.length - k) * 1e3 + k;
+      if (!best || score < best.score) best = { runs, score };
+      if (runs.length <= k) return finish(runs);
+    }
   }
   if (!best) return [];
-  // more runs than outputs: the shortest are joined onto the outputs with least, each join a jump
-  const runs = best.runs.sort((a, b) => b.length - a.length), out = runs.slice(0, outs);
-  for (const r of runs.slice(outs)) out.reduce((a, b) => (b.length < a.length ? b : a)).push(...r);
-  return out.map(r => r.map(s => ({ f: list[s.i], flip: s.flip })));
+  return finish(best.runs);
+  // more runs than outputs: the shortest joined onto the outputs with fewest pixels, each join a jump
+  function finish(runs) {
+    runs = runs.slice().sort((a, b) => b.length - a.length);
+    const out = runs.slice(0, Math.max(1, outs)), load = r => r.reduce((a, s) => a + px[s.i], 0);
+    for (const r of runs.slice(Math.max(1, outs))) out.reduce((a, b) => (load(b) < load(a) ? b : a)).push(...r);
+    return out.map(r => r.map(s => ({ f: list[s.i], flip: s.flip })));
+  }
 }

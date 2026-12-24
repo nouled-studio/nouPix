@@ -28,8 +28,9 @@ try:
     frame()
     check("a project from before: the canvas mapping, nothing placed in space", ev("project.space.map === 'layout' && project.fixtures.every(f => !has3(f))"))
     check("its pixels take their colours where they are drawn", ev("project.fixtures.every(f => f._smp === f._pts)"))
-    check("each pixel is also in space, flat where drawn (X right, Y up, the canvas's middle at 0)",
-          ev("(() => { const f = fxById('L'), W = project.settings.compW, H = project.settings.compH; return Math.abs(f._p3[0] - (100 - W / 2)) < 1e-3 && Math.abs(f._p3[1] - (H / 2 - 100)) < 1e-3 && f._p3[2] === 0; })()"))
+    check("in 2D nothing is worked out in space: a flat project costs nothing more on a drag", ev("project.fixtures.every(f => f._p3 === null)"))
+    check("asked for, each pixel is in space flat where drawn (X right, Y up, the canvas's middle at 0)",
+          ev("(() => { const f = fxById('L'); f._p3 = fx3(f, f._pts); const W = project.settings.compW, H = project.settings.compH; return Math.abs(f._p3[0] - (100 - W / 2)) < 1e-3 && Math.abs(f._p3[1] - (H / 2 - 100)) < 1e-3 && f._p3[2] === 0; })()"))
     check("the stage bar has one 3D toggle and nothing else new; three tabs on the right", ev("$$('.stagebar #v3d').length === 1 && !$('#v3bar') && $$('#rightTabs button[data-tab]').length === 3"))
     check("no Mapping in the Content tab while the rig is flat", not ev("!!$('#mapping')"))
     check("the Inspector has no In space for a flat fixture on the canvas", (ev("ui.sel = new Set(['L']); ui.rightTab = 'inspector'; renderRight(); 0") or 0) == 0 and pg.locator('#rightBody .sec h3', has_text='In space').count() == 0)
@@ -176,6 +177,12 @@ try:
     check("Patch to → In runs: four continuous runs of three strips, one universe each", ev("project.controllers[0].chains.map(c => c.length)") == [3, 3, 3, 3] and ev("countJumps(project.controllers[0])") == 0,
           ev("project.controllers[0].chains.map(c => c.length)"))
     check("every strip turned the way its run goes: each starts where the one before ends", ev("project.controllers[0].chains.every(ch => ch.map(fxById).every((f, k, L) => !k || !jumpBetween(L[k - 1], f)))"))
+    # on a controller of 8 outputs of 680 pixels: only as many outputs as it takes (a cube needs four runs to be continuous)
+    big = ev("(() => { const c = newController({ id: 'C8', mode: 'pixels', outputs: 8, pxOut: 680 }); project.controllers.push(c); for (const f of project.fixtures) unassign(f.id); suggestRunsOn(c); return [c.chains.map(ch => ch.length), countJumps(c)]; })()")
+    check("In runs uses as few outputs as continuous runs need, not all of them", big[0] == [3, 3, 3, 3, 0, 0, 0, 0] or (sorted(big[0], reverse=True)[:4] and sum(1 for n in big[0] if n) == 4 and big[1] == 0), big)
+    ev("(() => { const f = project.fixtures.find(f => f.name === 'Top front'); f.pixels = 900; markGeom(); rebuildGeometry(); suggestRunsOn(ctrlById('C8')); })()"); frame()
+    check("a strip longer than an output takes is said so", 'longer than an output takes' in ev("[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')"), ev("[...document.querySelectorAll('.toast')].map(t => t.textContent).slice(-1)"))
+    ev("(() => { project.fixtures.find(f => f.name === 'Top front').pixels = 30; project.controllers = project.controllers.filter(c => c.id !== 'C8'); markGeom(); markPatch(); rebuildGeometry(); commit(); })()"); frame()
     ev("(() => { const c = project.controllers[0]; c.chains = [[], [], [], []]; markPatch(); commit(); ui.sel.clear(); onSelection(); })()"); frame()
     order = ['Front right post', 'Bottom front']
     # in a group: a double-click picks just the one, Shift-clicks add the next ones inside it
@@ -232,7 +239,7 @@ try:
         pg.set_input_files('#file3d', path); pg.wait_for_selector('.m3imp', timeout=5000); frame()
     load(put('cube.obj', obj))
     parts = pg.locator('.m3part .m3name').all_inner_texts()
-    check("OBJ: its objects as parts, a cube's faces as its 12 edges, a line as one strip, points as dots", len(parts) == 3 and '12 strips' in parts[0] and '1 strip' in parts[1] and 'Strip' not in pg.locator('.m3part').nth(2).inner_text(), parts)
+    check("OBJ: its objects as parts, a cube's faces as its 12 edges, a line as one strip, points as dots", len(parts) == 3 and '12 strips · 720 px' in parts[0] and '1 strip' in parts[1] and '3 dots' in parts[2] and 'Strip' not in pg.locator('.m3part').nth(2).inner_text(), parts)
     check("its size in the file's units (OBJ in metres, Y up)", '3 × 1 × 1 m' in pg.locator('.m3imp .mb p').first.inner_text(), pg.locator('.m3imp .mb p').first.inner_text())
     check("60 pixels a metre: 12 strips of 60, the arc about 188, 3 dots", '911 pixels' in pg.inner_text('.m3imp .note') or '912 pixels' in pg.inner_text('.m3imp .note'), pg.inner_text('.m3imp .note'))
     pg.click('#m3ok'); frame()

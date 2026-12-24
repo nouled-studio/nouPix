@@ -1337,23 +1337,28 @@ function layFlatSel() {
 function suggestRunsOn(c, base = project.fixtures) {
   if (!c) return;
   if (c.mode === 'manual') { toast(`${c.name} is patched by hand (Manual): give it outputs to patch in runs.`); return; }
-  const list = base.filter(f => f.enabled && f._p3 && f._n > 1 && f.type !== 'matrix');
-  if (!list.length) { toast('No strips to suggest runs for: select them, or add some.'); return; }
-  const runs = suggestRuns(list, c.outputs);
+  const list = base.filter(f => f.enabled && f._n > 1 && f.type !== 'matrix');
+  if (!list.length) { toast('No strips to patch in runs: select them, or add some.'); return; }
+  // what an output takes: its pixels, or its universes' worth of these fixtures' pixels
+  const w = BPP(list[0]), cap = c.mode === 'pixels' ? pxOutOf(c, 0) : (c.split ? Math.floor(upoOf(c, 0) * 512 / w) : upoOf(c, 0) * Math.floor(512 / w));
+  const runs = suggestRuns(list, c.outputs, cap);
   for (const f of list) unassign(f.id);
   runs.forEach((run, o) => run.forEach(s => { if (s.flip) s.f.reverse = !s.f.reverse; c.chains[o].push(s.f.id); }));
   markGeom(); markPatch(); rebuildGeometry(); commit(); renderRight();
-  const jumps = countJumps(c);
-  toast(`${list.length} fixtures in ${runs.length} run${runs.length === 1 ? '' : 's'} on ${c.name}: ${runs.map(r => r.length).join(', ')}.` + (jumps ? ` ${jumps} jump${jumps === 1 ? '' : 's'} need a longer cable.` : ' Every run is continuous.'));
+  ensurePatch();
+  const used = runs.filter(r => r.length), jumps = countJumps(c), over = list.filter(f => f._patch && f._patch.overflow).length;
+  toast(`${list.length} fixtures in ${used.length} run${used.length === 1 ? '' : 's'} on ${c.name}: ${used.map(r => r.length).join(', ')}.`
+    + (jumps ? ` ${jumps} jump${jumps === 1 ? '' : 's'} need a longer cable.` : ' Every run is continuous.')
+    + (over ? ` ${over} ${over === 1 ? 'is' : 'are'} longer than an output takes: split ${over === 1 ? 'it' : 'them'}, or give the output more pixels.` : ''), over ? 'warn' : undefined);
 }
 // Where one fixture's data ends far from where the next one on its output begins: a longer cable there
 function countJumps(c) {
   let n = 0;
-  for (const chain of c.chains) chain.map(fxById).filter(f => f && f._p3).forEach((f, k, L) => { if (k && jumpBetween(L[k - 1], f)) n++; });
+  for (const chain of c.chains) chain.map(fxById).filter(f => f && f._n).forEach((f, k, L) => { if (k && jumpBetween(L[k - 1], f)) n++; });
   return n;
 }
 function jumpBetween(a, b) {
-  const P = a._p3, Q = b._p3, n = P.length / 3, d = Math.hypot(P[3 * n - 3] - Q[0], P[3 * n - 2] - Q[1], P[3 * n - 1] - Q[2]);
+  const P = a._p3 || fx3(a, a._pts), Q = b._p3 || fx3(b, b._pts), n = P.length / 3, d = Math.hypot(P[3 * n - 3] - Q[0], P[3 * n - 2] - Q[1], P[3 * n - 1] - Q[2]);
   const step = R => (R.length >= 6 ? Math.hypot(R[3] - R[0], R[4] - R[1], R[5] - R[2]) : 0);   // its pixels' spacing in space
   return d > Math.max(1, Math.max(step(P), step(Q)) * 3);
 }

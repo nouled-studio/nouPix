@@ -80,7 +80,8 @@ function stampEnd() {
 }   // the fixtures as last drawn on screen, for picking: [{ f, sp }]
 function draw3d() {
   const C = cam3();
-  if (C.n !== project.fixtures.length) fit3d();   // fixtures added or removed: all of them in view
+  // fixtures added: all of them in view (removing some leaves the view where it is)
+  if (C.n !== project.fixtures.length) { if (project.fixtures.length > (C.n || 0)) fit3d(); else C.n = project.fixtures.length; }
   const M = camM(C);
   // black in both looks, as the canvas: the LEDs' light reads best on it
   ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
@@ -146,6 +147,7 @@ function drawFixture3(s, where) {
   ctx.save();
   ctx.beginPath();
   for (let i = 0; i < n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, sp[2 * i], sp[2 * i + 1]);
+  if (closed3(f) && n > 2) ctx.closePath();
   if (n === 1) { ctx.moveTo(sp[0] + r + 3, sp[1]); ctx.arc(sp[0], sp[1], r + 3, 0, 6.2832); }
   if (where) {
     ctx.strokeStyle = sel ? SC.canvasSel : at ? at.color : SC.muted;
@@ -188,6 +190,8 @@ function dots3(sp, n, D, r, litOnly) {
   }
   if (open) ctx.fill();
 }
+// a ring or a closed path: its line goes round, back to its first pixel
+const closed3 = f => (f.type === 'path' && f.closed) || (f.type === 'circle' && clamp(f.sweep, 1, 360) >= 359.99);
 function drawStart3(sp, n, r, col) {
   const x0 = sp[0], y0 = sp[1];
   ctx.save();
@@ -327,6 +331,7 @@ function hit3(sx, sy) {
     if (f.locked) continue;
     let d = n === 1 ? Math.hypot(sx - sp[0], sy - sp[1]) - r : Infinity;
     for (let i = 1; i < n && d > 0; i++) d = Math.min(d, distSeg(sx, sy, sp[2 * i - 2], sp[2 * i - 1], sp[2 * i], sp[2 * i + 1]));
+    if (closed3(f) && n > 2) d = Math.min(d, distSeg(sx, sy, sp[2 * n - 2], sp[2 * n - 1], sp[0], sp[1]));
     if (d < bd) { bd = d; best = f; }
   }
   return best;
@@ -446,6 +451,7 @@ function dbl3(sx, sy) {
 // 3D view: the rig in space on the stage, or the canvas (where zones are drawn, and where the mapping puts each LED)
 function set3dView(on) {
   ui.view3 = !!on;
+  markGeom(); rebuildGeometry();   // (places in space worked out now that the view uses them)
   if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
   savePrefs(); update3dUI(); redrawStage();
 }
@@ -576,13 +582,19 @@ function space3Section(sel) {
       return { get x() { return r3(get()[0]); }, set x(v) { set(0, v); }, get y() { return r3(get()[1]); }, set y(v) { set(1, v); }, get z() { return r3(get()[2]); }, set z(v) { set(2, v); } };
     };
     kids.push(xyz(end('a3', false), 'Start'), xyz(end('b3', true), 'End'));
+  } else if (one && one.p3) {
+    // a path from a model: where its middle is; typing moves the whole of it
+    const mid = () => { const B = bounds3([one]); return B ? B.c : [0, 0, 0]; };
+    const M = { get x() { return r3(mid()[0]); }, set x(v) { move3(one, [v - mid()[0], 0, 0]); markGeom(); rebuildGeometry(); }, get y() { return r3(mid()[1]); }, set y(v) { move3(one, [0, v - mid()[1], 0]); markGeom(); rebuildGeometry(); }, get z() { return r3(mid()[2]); }, set z(v) { move3(one, [0, 0, v - mid()[2]]); markGeom(); rebuildGeometry(); } };
+    kids.push(xyz(M, 'Position'));
   } else if (one) {
     // its position (x, y, z) or its rotation (rx, ry, rz) as X, Y, Z; lying flat it reads where it is drawn, unturned
     const T = keys => ({
       get x() { return r3(one.t3 ? one.t3[keys[0]] : keys[0] === 'x' ? toWorld(...center2(one))[0] : 0); }, set x(v) { make3(one); one.t3[keys[0]] = v; },
       get y() { return r3(one.t3 ? one.t3[keys[1]] : keys[1] === 'y' ? toWorld(...center2(one))[1] : 0); }, set y(v) { make3(one); one.t3[keys[1]] = v; },
       get z() { return r3(one.t3 ? one.t3[keys[2]] : 0); }, set z(v) { make3(one); one.t3[keys[2]] = v; } });
-    kids.push(xyz(T(['x', 'y', 'z']), 'Position'), xyz(T(['rx', 'ry', 'rz']), 'Rotation °', { min: -180, max: 180 }));
+    kids.push(xyz(T(['x', 'y', 'z']), 'Position'));
+    if (one.type !== 'dot') kids.push(xyz(T(['rx', 'ry', 'rz']), 'Rotation °', { min: -180, max: 180 }));   // (a dot turned is the same dot)
   }
   const b = (t, fn, title) => h('button', { class: 'btn sm', type: 'button', title, onclick: fn }, t);
   kids.push(row('Turn 90°', h('div', { class: 'turn3' },

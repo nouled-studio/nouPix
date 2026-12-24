@@ -504,6 +504,13 @@ function onKey(e) {
   }
   const step = e.shiftKey ? 10 : 1;
   const arrows = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  if (in3d() && ui.sel.size && (arrows[e.key] || e.key === 'PageUp' || e.key === 'PageDown')) {
+    // in the 3D view: across and up in space, Page Up and Page Down to the front and back
+    e.preventDefault();
+    const [dx, dy] = arrows[e.key] || [0, 0], dz = e.key === 'PageUp' ? step : e.key === 'PageDown' ? -step : 0;
+    move3Sel([dx, -dy, dz]); commitSoft(); syncInspector(); redrawStage();
+    return;
+  }
   if (arrows[e.key] && ui.sel.size) { e.preventDefault(); nudge(...arrows[e.key]); }
 }
 

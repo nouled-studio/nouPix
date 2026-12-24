@@ -8,6 +8,12 @@
 // fitted to the canvas, placed in space (a strip by its ends, `a3`/`b3`, or through its points, `p3`; a dot by `t3`),
 // drawn on the canvas as seen from the front, each part a group; one step of undo (`import3d`).
 
+// The lowest and highest of each axis over many points (spreading a big model's points into Math.min would overflow)
+function boxOf3(pts) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of pts) for (let q = 0; q < 3; q++) { if (p[q] < lo[q]) lo[q] = p[q]; if (p[q] > hi[q]) hi[q] = p[q]; }
+  return { lo, hi };
+}
 const MODEL_UNITS = [['mm', 'mm', 0.001], ['cm', 'cm', 0.01], ['m', 'm', 1], ['in', 'inches', 0.0254], ['ft', 'feet', 0.3048]];
 
 /* ---------- reading ---------- */
@@ -179,7 +185,7 @@ function modelStrips(P) {
   const out = P.lines.map(l => l.slice());
   if (!P.faces.length) return out;
   // points at the same place are one (a mesh repeats them per face)
-  const B = P.pts.reduce((b, p) => [Math.min(b[0], p[0], p[1], p[2]), Math.max(b[1], p[0], p[1], p[2])], [Infinity, -Infinity]), eps = Math.max(1e-9, (B[1] - B[0]) * 1e-6);
+  const bx = boxOf3(P.pts), eps = Math.max(1e-9, Math.max(...bx.hi.map((v, q) => v - bx.lo[q])) * 1e-6);
   const keyOf = p => p.map(v => Math.round(v / eps)).join(','), canon = new Map(), id = P.pts.map(p => { const k = keyOf(p); if (!canon.has(k)) canon.set(k, canon.size === 0 ? 0 : canon.size); return canon.get(k); });
   const first = []; P.pts.forEach((p, i) => { if (first[id[i]] === undefined) first[id[i]] = i; });
   const normal = f => { let x = 0, y = 0, z = 0; for (let i = 0; i < f.length; i++) { const a = P.pts[f[i]], b = P.pts[f[(i + 1) % f.length]]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); } const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
@@ -220,23 +226,29 @@ async function import3dDialog(file) {
   });
   const D = uiDocNow(), close = () => bg.remove();
   const up = p => (opt.up === 'z' ? [p[0], p[2], -p[1]] : p);
-  const all = rows.flatMap(r => r.P.pts.map(up)), lo = [0, 1, 2].map(q => Math.min(...all.map(p => p[q]))), hi = [0, 1, 2].map(q => Math.max(...all.map(p => p[q])));
+  let { lo, hi } = boxOf3(rows.flatMap(r => r.P.pts));
   const unitM = () => MODEL_UNITS.find(u => u[0] === opt.unit)[2];
   const size = h('span', { class: 'mono' }), sum = h('p', { class: 'note' }), pic = h('canvas', { width: 420, height: 180, class: 'm3pic', 'aria-label': 'The model' });
   const lenOf = (P, run) => { let L = 0; for (let i = 1; i < run.length; i++) L += Math.hypot(...[0, 1, 2].map(q => P.pts[run[i]][q] - P.pts[run[i - 1]][q])); return L; };
   const pixelsOf = (r, run) => (r.per === 'm' ? Math.max(1, Math.round(lenOf(r.P, run) * unitM() * r.n)) : Math.max(1, Math.round(r.each)));
   const refresh = () => {
+    ({ lo, hi } = boxOf3(rows.flatMap(r => r.P.pts.map(up))));
     const s = [0, 1, 2].map(q => (hi[q] - lo[q]));
     const fmt = v => (v >= 100 ? Math.round(v) : +v.toPrecision(3));
     const [a, b, c] = opt.up === 'z' ? [s[0], s[2], s[1]] : s;
     size.textContent = `${fmt(a)} × ${fmt(b)} × ${fmt(c)} ${MODEL_UNITS.find(u => u[0] === opt.unit)[1]}`;
     let ns = 0, nd = 0, px = 0;
-    for (const r of rows) { if (r.as === 'strips') { ns += r.strips.length; px += r.strips.reduce((x, run) => x + pixelsOf(r, run), 0); } else if (r.as === 'dots') { nd += r.dots.length; px += r.dots.length; } }
+    for (const r of rows) {
+      // each part says what it becomes, with its pixels
+      const p = r.as === 'strips' ? r.strips.reduce((x, run) => x + pixelsOf(r, run), 0) : r.as === 'dots' ? r.dots.length : 0;
+      if (r.as === 'strips') ns += r.strips.length; else if (r.as === 'dots') nd += r.dots.length;
+      px += p;
+      if (r.cap) r.cap.textContent = r.as === 'skip' ? 'Skipped' : r.as === 'dots' ? `${fmtN(r.dots.length)} dot${r.dots.length === 1 ? '' : 's'}` : `${r.strips.length} strip${r.strips.length === 1 ? '' : 's'} · ${fmtN(p)} px`;
+    }
     sum.textContent = `${ns} strip${ns === 1 ? '' : 's'}${nd ? `, ${nd} dot${nd === 1 ? '' : 's'}` : ''} · ${fmtN(px)} pixels` + (ns + nd > 3000 ? ' · that is a lot of fixtures: skip parts, or use fewer.' : '');
     drawModelPic(pic, rows, up);
   };
   const partRow = r => {
-    const what = [r.strips.length && `${r.strips.length} strip${r.strips.length === 1 ? '' : 's'}`, `${r.dots.length} point${r.dots.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     const nIn = h('input', { type: 'number', min: 1, step: 1, value: r.per === 'm' ? r.n : r.each, 'aria-label': `${r.P.name}: pixels` });
     const perSeg = seg([['m', 'per m'], ['each', 'each']], r.per, v => { r.per = v; nIn.value = v === 'm' ? r.n : r.each; refresh(); });
     nIn.addEventListener('input', () => { const v = Math.max(1, +nIn.value || 1); if (r.per === 'm') r.n = v; else r.each = v; refresh(); });
@@ -244,7 +256,8 @@ async function import3dDialog(file) {
     const show = () => { px.style.visibility = r.as === 'strips' ? '' : 'hidden'; };
     const asSeg = seg([...(r.strips.length ? [['strips', 'Strips']] : []), ['dots', 'Dots'], ['skip', 'Skip']], r.as, v => { r.as = v; show(); refresh(); });
     show();
-    return h('div', { class: 'm3part' }, h('div', { class: 'm3name' }, h('b', null, r.P.name), h('small', null, what)), asSeg, px);
+    r.cap = h('small');
+    return h('div', { class: 'm3part' }, h('div', { class: 'm3name' }, h('b', null, r.P.name), r.cap), asSeg, px);
   };
   const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
     h('div', { class: 'modal m3imp', role: 'dialog', 'aria-label': 'Import 3D model' },
@@ -271,7 +284,8 @@ function drawModelPic(cv2, rows, up) {
   const proj = p => { const v = mulV(M, up(p)); return [v[0], -v[1]]; };
   const pts = rows.flatMap(r => r.P.pts.map(proj));
   if (!pts.length) return;
-  const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   const k = Math.min((W - 20) / Math.max(1e-9, x1 - x0), (H - 20) / Math.max(1e-9, y1 - y0)), at = p => { const [x, y] = proj(p); return [(W - (x1 - x0) * k) / 2 + (x - x0) * k, (H - (y1 - y0) * k) / 2 + (y - y0) * k]; };
   for (const r of rows) {
     c.globalAlpha = r.as === 'skip' ? 0.2 : 1;
@@ -287,7 +301,7 @@ function import3d(name, rows, up, pixelsOf) {
   const W = project.settings.compW, H = project.settings.compH;
   const all = rows.filter(r => r.as !== 'skip').flatMap(r => r.P.pts.map(up));
   if (!all.length) return;
-  const lo = [0, 1, 2].map(q => Math.min(...all.map(p => p[q]))), hi = [0, 1, 2].map(q => Math.max(...all.map(p => p[q]))), mid = lo.map((v, q) => (v + hi[q]) / 2);
+  const { lo, hi } = boxOf3(all), mid = lo.map((v, q) => (v + hi[q]) / 2);
   // fitted to the canvas as seen from the front, keeping its proportions; its depth the same scale
   const k = Math.min(W * 0.8 / Math.max(1e-9, hi[0] - lo[0]), H * 0.8 / Math.max(1e-9, hi[1] - lo[1]));
   const place = p => { const q = up(p); return [0, 1, 2].map(j => r3((q[j] - mid[j]) * k)); };
