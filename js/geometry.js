@@ -242,14 +242,18 @@ function fixtureBounds(f) {
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 function rebuildGeometry() {
+  // each pixel is also placed in space (f._p3, space.js), and a mapping other than the canvas places it on the canvas
+  // from there; the 2D drawing stays in f._lay
   for (const f of project.fixtures) {
     const n = pixelCount(f);
-    f._pts = computePoints(f);
+    f._pts = f._lay = computePoints(f);
+    f._p3 = fx3(f, f._lay);
     if (f._n !== n) patchDirty = true;
     f._n = n;
     f._pitch = fixturePitch(f);
     if (!f._col || f._col.length !== n * 3) { f._col = new Uint8ClampedArray(n * 3); f._disp = new Uint8ClampedArray(n * 3); }
   }
+  if (project.space.map !== 'layout') spaceMap(project.fixtures);
   geomDirty = false;
   computeBB();
 }

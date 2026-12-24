@@ -72,6 +72,7 @@ function fixFixture(f, i, ids) {
   if (!('enabled' in f)) f.enabled = true;
   if (!('locked' in f)) f.locked = false;
   if (!('reverse' in f)) f.reverse = false;
+  fixFixture3(f);   // where it is in space, for 3D mode: absent, it lies flat as drawn
   return f;
 }
 let legacyProtocol = 'artnet';
@@ -240,6 +241,7 @@ function hydrate(p) {
   const chosen = numOr(p.version, 0) >= 4, tagOf = c => (chosen && isTag(c) ? c : '');
   if (out.guide != null && !isObj(out.guide)) out.guide = null;
   out.settings = fixSettings(p.settings);
+  out.space = fixSpace(p.space);
   // up to 0.4 the red, green and blue trims were one setting for all fixtures: each fixture starts from it
   const gt = isObj(p.settings) && Array.isArray(p.settings.trim) ? p.settings.trim : [];
   legacyTrim = [0, 1, 2].map(i => clamp(numOr(gt[i], 1), 0, 1)).concat(1);

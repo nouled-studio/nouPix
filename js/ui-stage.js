@@ -373,6 +373,7 @@ function drawView() {
   stageLook();
   resizeView();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (in3d()) { draw3d(); return; }   // 3D mode's rig in space (ui-3d.js)
   ctx.fillStyle = SC.out; ctx.fillRect(0, 0, VW, VH);
   const W = project.settings.compW, H = project.settings.compH, z = ui.view.zoom;
   const [ox, oy] = [ui.view.x, ui.view.y];
@@ -396,10 +397,12 @@ function drawView() {
   ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(`${W} × ${H}`, ox, oy - 6);
 
   if (!project.fixtures.length || !project.fixtures[0]._pts) { drawOverlays(); ctx.shadowBlur = 0; return; }
+  const frozen = mapFrozen();   // a map made from space: each fixture drawn through where its pixels landed
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;   // its group's colour, or grey
     ctx.save();
-    outlinePath(f, ctx);
+    if (frozen) { ctx.beginPath(); for (let i = 0; i < f._n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, ...toS(f._pts[2 * i], f._pts[2 * i + 1])); }
+    else outlinePath(f, ctx);
     ctx.strokeStyle = col;
     ctx.globalAlpha = isSel ? 0.95 : hov ? 0.8 : f.enabled ? 0.35 : 0.2;
     ctx.lineWidth = isSel ? 1.5 : 1;
@@ -414,7 +417,7 @@ function drawView() {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;
     if (((isSel && ui.sel.size <= 6) || ui.showWiring) && f._n > 1) drawWiring(f, col);
     if (ui.showLabels && (z > 0.35 || isSel) && (!isSel || ui.sel.size <= 6 || hov)) {
-      const b = fixtureBounds(f);
+      const b = frozen ? { x0: f._pts[0], y0: f._pts[1] } : fixtureBounds(f);
       const [lx, ly] = toS(b.x0, b.y0);
       // over the black canvas a name is light, as in the black look; outside it, in the white look, dark
       const onCanvas = lx >= ox && lx <= ox + W * z && ly - 7 >= oy && ly - 7 <= oy + H * z;
@@ -429,7 +432,7 @@ function drawView() {
   drawGroups();
   drawSelRotate();
   const sel = selected();
-  if (sel.length === 1 && !sel[0].locked && ui.tool === 'select') {
+  if (sel.length === 1 && !sel[0].locked && ui.tool === 'select' && !frozen) {
     const f = sel[0];
     for (const hd of handlesOf(f)) {
       const [sx, sy] = toS(hd.x, hd.y);
@@ -484,7 +487,7 @@ function drawSelRotate() {
 // A selected group gets a frame around its fixtures with its name under it. A group with only some of its
 // fixtures selected, or with one under the pointer, gets a fainter dashed frame.
 function drawGroups() {
-  if (!project.groups.length || ui.tool !== 'select') return;
+  if (!project.groups.length || ui.tool !== 'select' || mapFrozen()) return;
   const hov = ui.hoverFx != null ? fxById(ui.hoverFx) : null, hovG = ui.hoverGroup != null ? ui.hoverGroup : hov && hov.group;
   if (!ui.sel.size && hovG == null) return;
   const info = new Map();   // group id → its fixtures and how many of them are selected
@@ -653,21 +656,29 @@ const rectOf = (x0, y0, x1, y1) => ({ x: Math.min(x0, x1), y: Math.min(y0, y1), 
 
 /* ---------- hit testing ---------- */
 function hitFixture(x, y) {
-  const tol = 7 / ui.view.zoom;
+  const tol = 7 / ui.view.zoom, frozen = mapFrozen();
   let best = null, bd = Infinity;
   for (let i = project.fixtures.length - 1; i >= 0; i--) {
     const f = project.fixtures[i];
     if (f.locked) continue;
-    const d = distFixture(f, x, y, tol);
+    const d = frozen ? distPts(f, x, y) : distFixture(f, x, y, tol);
     if (d < tol && d < bd) { best = f; bd = d; }
   }
   return best;
+}
+// On a map made from space a fixture is where its pixels landed: the distance to the line through them
+function distPts(f, x, y) {
+  const P = f._pts, n = f._n;
+  if (!P || !n) return Infinity;
+  let d = n === 1 ? Math.hypot(x - P[0], y - P[1]) : Infinity;
+  for (let i = 1; i < n; i++) d = Math.min(d, distSeg(x, y, P[2 * i - 2], P[2 * i - 1], P[2 * i], P[2 * i + 1]));
+  return d;
 }
 // Handles of the frame around the selection: eight on the frame to resize and a round one above it to turn, all
 // turning with the frame. Several fixtures (or a whole group) get them, and so does one circle, oval or path
 // (a path keeps its point handles too). A matrix has its own; a line resizes and turns by its ends.
 function selHandles() {
-  if (ui.tool !== 'select') return [];
+  if (ui.tool !== 'select' || mapFrozen()) return [];
   const list = rotatable();
   if (!list.length || (list.length === 1 && (list[0].type === 'matrix' || list[0].type === 'line' || list[0].type === 'dot'))) return [];
   const F = selFrame(list), z = ui.view.zoom, pad = 10 / z, hw = F.w / 2 + pad, hh = F.h / 2 + pad, hs = [];
@@ -686,6 +697,7 @@ function selCursor(hd) {
   return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][k];
 }
 function hitHandle(sx, sy) {
+  if (mapFrozen()) return null;
   if (!drag) for (const hd of selHandles().reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
   const sel = selected();
   if (sel.length !== 1 || sel[0].locked) return null;
@@ -776,10 +788,12 @@ cv.addEventListener('pointerdown', e => {
   cv.focus({ preventScroll: true });
   const [sx, sy] = evPos(e), [x, y] = toC(sx, sy);
   cv.setPointerCapture(e.pointerId);
+  if (in3d()) { down3(e, sx, sy); return; }
   if (e.button === 1 || e.button === 2 || spaceHeld) { drag = { kind: 'pan', sx, sy, vx: ui.view.x, vy: ui.view.y, button: e.button, space: spaceHeld }; cv.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return;
   if (ui.outputMode === 'pixel' && !spaceHeld) { const hp = hoverPixel(x, y); if (hp) { pickPixel(hp.f, hp.i); return; } }
-  if (mappingLocked()) {   // an operator selects to look; nothing moves
+  // an operator selects to look, and nothing moves; nor on a map made from space (3D), where zones still can
+  if (mappingLocked() || (mapFrozen() && ui.tool !== 'zone')) {
     const f = hitFixture(x, y);
     if (f) ui.sel = new Set(stagePick(f)); else ui.sel.clear();
     onSelection();
@@ -849,6 +863,7 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => {
   const [sx, sy] = evPos(e), [x, y] = toC(sx, sy);
+  if (in3d()) { move3d(e, sx, sy); return; }
   ui.cursor = [x, y];
   if (!drag) {
     const was = [ui.hoverFx, ui.hoverPx && ui.hoverPx.f, ui.hoverPx && ui.hoverPx.i];
@@ -928,6 +943,7 @@ cv.addEventListener('pointermove', e => {
   }
 });
 function endDrag(e) {
+  if (drag3) { up3(e, ...evPos(e)); return; }
   if (!drag) return;
   const d = drag; drag = null;
   cv.style.cursor = '';
@@ -971,6 +987,7 @@ cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 cv.addEventListener('pointerleave', () => { if (!drag) { ui.hoverFx = null; ui.hoverPx = null; ui.cursor = null; redrawStage(); } });
 cv.addEventListener('dblclick', e => {
+  if (in3d()) { dbl3(...evPos(e)); return; }
   if (ui.tool === 'zone') {
     const [sx, sy] = evPos(e), [x, y] = toC(sx, sy), z = hitZoneLabel(sx, sy) || hitZone(x, y);
     if (z) { selectZone(z); ui.rightTab = 'content'; renderRight(); }
@@ -987,6 +1004,7 @@ cv.addEventListener('dblclick', e => {
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault();
+  if (in3d()) { wheel3(e); return; }
   const [sx, sy] = evPos(e);
   if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(sx, sy, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
   else { ui.view.x -= e.deltaX; }
@@ -1022,6 +1040,10 @@ function finishPath() {
 }
 function setTool(t) {
   if (mappingLocked()) t = 'select';
+  // fixtures and zones are drawn on the canvas: a tool for them leaves the 3D view; on a canvas the mapping fills from
+  // space, fixtures aren't drawn
+  if (t !== 'select' && t !== 'zone' && mapFrozen()) { toast('The mapping places the LEDs from space: set it to Canvas in the Content tab to draw fixtures here.'); t = 'select'; }
+  if (t !== 'select' && in3d()) { ui.view3 = false; savePrefs(); update3dUI(); redrawStage(); }
   if (pathDraft && t !== ui.tool) { if (pathDraft.pts.length >= 4) pathFromDraft(); else pathDraft = null; }
   ui.tool = t;
   $$('#rail button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));

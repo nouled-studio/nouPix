@@ -1911,3 +1911,10 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 .palwin .paltheory { display: grid; gap: 8px; }
 .palwin .paltheory .cpchip { height: 26px; }
 @media (max-width: 560px) { .palwin .palc { grid-template-columns: 110px minmax(0, 1fr) 24px; } .palwin .palc .uses { display: none; } }
+
+/* ---------- 3D (ui-3d.js) ---------- */
+.rail.in3d { display: none; }
+.rail.frozen button:not([data-tool="select"]):not([data-tool="zone"]) { opacity: .35; }
+.turn3 { display: flex; gap: 4px; }
+/* a place in space: X, Y and Z on one line */
+.pair:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }

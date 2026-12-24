@@ -348,6 +348,7 @@ function initUI() {
   $('#btnMon').addEventListener('click', () => openMonitor());
   $('#beatDot').addEventListener('click', showTempoSettings);
   initMidiUI();
+  init3dUI();
   $('#projName').addEventListener('change', e => { project.name = e.target.value.trim() || 'Untitled'; commit(); });
   $('#btnFile').addEventListener('click', e => projectMenu(e.currentTarget));
   $('#btnUndo').addEventListener('click', undo);
@@ -485,12 +486,12 @@ function onKey(e) {
     if (e.key === 'Backspace') { pathDraft.pts.splice(-2); pathDraft.ctl.splice(-4); e.preventDefault(); return; }
     if (e.key === 'Escape') { pathDraft = null; setTool('select'); return; }
   }
-  if (k === 'r' && ui.sel.size) { rotateSel(e.shiftKey ? -90 : 90); return; }
+  if (k === 'r' && ui.sel.size) { if (in3d()) turn3Sel('y', e.shiftKey ? -90 : 90); else rotateSel(e.shiftKey ? -90 : 90); return; }
   const tools = { v: 'select', l: 'line', m: 'matrix', c: 'circle', d: 'dot', p: 'path', n: 'pen', z: 'zone' };
   if (tools[k]) { setTool(tools[k]); return; }
   if (e.key === 'Escape') { if (ui.tool !== 'select') setTool('select'); else if (ui.sel.size) { ui.sel.clear(); onSelection(); } return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (ui.tool === 'zone') deleteZone(selZone()); else deleteSel(); return; }
-  if (k === 'f') { fitView(); return; }
+  if (k === 'f') { if (in3d()) fit3d(); else fitView(); return; }
   if (k === 'h') { if (e.shiftKey) showLeft(ui.leftHidden); else showRight(ui.rightHidden); return; }
   if (k === 'g') { ui.snap = !ui.snap; $('#vSnap').checked = ui.snap; savePrefs(); toast('Snap ' + (ui.snap ? 'on' : 'off')); return; }
   if (k === 'b') { toggleBlackout(); return; }

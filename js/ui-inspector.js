@@ -5,6 +5,7 @@
 /* ---------- right panel ---------- */
 function renderRight() {
   binders = []; preview = null;
+  update3dUI();
   // (none of its own lit while a tab moved there is open)
   $$('#rightTabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.rightTab && !sideOpen('right')));
   const body = $('#rightBody');
@@ -39,6 +40,7 @@ function renderInspector(body) {
     project.groups.length ? row('Group', selectEl([['', 'None'], ...project.groups.map(g => [g.id, groupName(g)])], f.group ?? '', v => setFixtureGroup(f, v), { aria: 'Group' })) : null,
     h('div', { style: { display: 'flex', gap: '16px' } }, checkRow('Enabled', f, 'enabled', () => { commit(); }), checkRow('Locked', f, 'locked', () => { commit(); renderRight(); }))));
   body.append(arrangeSection([f]));
+  body.append(space3Section([f]));
 
   const G = [];
   if (f.type === 'line') {
@@ -362,6 +364,7 @@ function renderMulti(body, sel) {
         h('button', { class: 'btn', type: 'button', onclick: () => { sel.forEach(f => { if (strung(f)) f.reverse = !f.reverse; }); markGeom(); commit(); } }, 'Flip direction'),
         h('button', { class: 'btn', type: 'button', title: `${MOD}L, or the lock button above the fixture list`, onclick: toggleLockSel }, lockAction(sel) === 'unlock' ? (g ? 'Unlock group' : 'Unlock all') : (g ? 'Lock group' : 'Lock all')))),
     arrangeSection(sel),
+    space3Section(sel),
     outputSection(sel),
     sec(null, selectionActions())].filter(Boolean));
 }
@@ -461,6 +464,7 @@ function layersSection(z) {
 function renderContentTab(body) {
   if (!mixer.ok) body.append(sec('Content', h('div', { class: 'errbox' }, 'WebGL is off or unavailable in this browser, so content cannot be rendered. Use Chrome or Edge with hardware acceleration on.')));
   body.append(zonesSection());
+  if (mappingShown()) body.append(mappingSection());   // how the canvas reaches a rig in space
   const z = selZone();
   if (!z) return;
   body.append(layersSection(z));

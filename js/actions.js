@@ -304,6 +304,7 @@ function duplicateSel() {
       g.id = uid(); g.name = nextCopyName(f.name, names); names.add(g.name); g.locked = false; delete g.addr;
       if (ng) g.group = ng.id;
       moveFixture(g, JSON.parse(JSON.stringify(g)), off, off);
+      if (has3(g)) move3(g, [off, -off, 0]);   // a copy placed in space moves as far there, the same way as on the canvas
       project.fixtures.push(g); out.push(g.id); pairs.push([f._patch, g]);
     }
   }
@@ -1121,7 +1122,7 @@ function pasteFixtures(d, point) {
     const off = Math.max(project.settings.grid, 10) * 2;
     for (let k = 0; k < 50 && taken(at(list[0], dx, dy)); k++) { dx += off; dy += off; }
   }
-  for (const f of list) shiftFixture(f, dx, dy);
+  for (const f of list) { shiftFixture(f, dx, dy); if (has3(f)) move3(f, [dx, -dy, 0]); }
   project.groups.push(...[...gmap.values()].filter(g => list.some(f => f.group === g.id)));
   project.fixtures.push(...list);
   ui.sel = new Set(list.map(f => f.id));
@@ -1291,4 +1292,68 @@ function stopRow(k) {
   for (const z of project.zones) if (z._by === k) zoneFadeStop(z, project.settings.fade);
   if (k === 'tl') tlStop(tlOf(tl.id));
   refreshScenes();
+}
+
+/* ---------- 3D ---------- */
+// The mapping onto the rig and its settings (a step of undo when asked, else soon, as a slider moves)
+function setSpace(patch, soft) {
+  Object.assign(project.space, patch);
+  markGeom();
+  if (soft) commitSoft(); else commit({ lists: false });
+  redrawStage();
+}
+// A cube of twelve strips, as a group, placed in space and sketched on the canvas
+function addCube(size, pixels) {
+  const list = cubeFixtures(size, pixels), g = { id: uid(), name: nextGroupName(), tag: '', open: false };
+  g.name = 'Cube' + (project.groups.some(x => x.name === 'Cube') ? ' ' + (project.groups.filter(x => /^Cube( \d+)?$/.test(x.name)).length + 1) : '');
+  for (const f of list) { f.group = g.id; project.fixtures.push(f); }
+  project.groups.push(g);
+  ui.sel = new Set(list.map(f => f.id));
+  markGeom(); rebuildGeometry(); commit(); renderRight(); redrawStage();
+  toast(`${g.name} added: 12 strips of ${pixels} pixels.` + (in3d() ? '' : ' The 3D view on the stage bar shows it in space.'));
+}
+function move3Sel(d) {
+  const list = selected().filter(f => !f.locked);
+  if (!list.length) return;
+  for (const f of list) move3(f, d);
+  markGeom();
+}
+// The selection turned by deg about an axis through its middle in space
+function turn3Sel(axis, deg) {
+  const list = selected().filter(f => !f.locked), B = bounds3(list);
+  if (!B) return;
+  for (const f of list) turn3(f, axis, deg, B.c);
+  markGeom(); commit({ lists: false }); renderRight();
+}
+function layFlatSel() {
+  const list = selected().filter(f => has3(f));
+  if (!list.length) return;
+  list.forEach(layFlat);
+  markGeom(); commit({ lists: false }); renderRight();
+  toast(list.length === 1 ? `${list[0].name} lies flat again, as drawn.` : `${list.length} fixtures lie flat again, as drawn.`);
+}
+// In runs: the fixtures given (or every one that can be turned round) split into one continuous run per output of
+// the controller, each fixture turned the way its run goes
+function suggestRunsOn(c, base = project.fixtures) {
+  if (!c) return;
+  if (c.mode === 'manual') { toast(`${c.name} is patched by hand (Manual): give it outputs to patch in runs.`); return; }
+  const list = base.filter(f => f.enabled && f._p3 && f._n > 1 && f.type !== 'matrix');
+  if (!list.length) { toast('No strips to suggest runs for: select them, or add some.'); return; }
+  const runs = suggestRuns(list, c.outputs);
+  for (const f of list) unassign(f.id);
+  runs.forEach((run, o) => run.forEach(s => { if (s.flip) s.f.reverse = !s.f.reverse; c.chains[o].push(s.f.id); }));
+  markGeom(); markPatch(); rebuildGeometry(); commit(); renderRight();
+  const jumps = countJumps(c);
+  toast(`${list.length} fixtures in ${runs.length} run${runs.length === 1 ? '' : 's'} on ${c.name}: ${runs.map(r => r.length).join(', ')}.` + (jumps ? ` ${jumps} jump${jumps === 1 ? '' : 's'} need a longer cable.` : ' Every run is continuous.'));
+}
+// Where one fixture's data ends far from where the next one on its output begins: a longer cable there
+function countJumps(c) {
+  let n = 0;
+  for (const chain of c.chains) chain.map(fxById).filter(f => f && f._p3).forEach((f, k, L) => { if (k && jumpBetween(L[k - 1], f)) n++; });
+  return n;
+}
+function jumpBetween(a, b) {
+  const P = a._p3, Q = b._p3, n = P.length / 3, d = Math.hypot(P[3 * n - 3] - Q[0], P[3 * n - 2] - Q[1], P[3 * n - 1] - Q[2]);
+  const step = R => (R.length >= 6 ? Math.hypot(R[3] - R[0], R[4] - R[1], R[5] - R[2]) : 0);   // its pixels' spacing in space
+  return d > Math.max(1, Math.max(step(P), step(Q)) * 3);
 }

@@ -68,6 +68,8 @@
         <div class="stagebar">
           <button class="btn sm icon" id="btnLeft" type="button" data-tip="Fixtures and sources · Shift H|Shows or hides the left panel, for more room on the stage." aria-label="Show or hide the left panel"></button>
           <span class="vsep"></span>
+          <label class="vt" data-tip="3D view|The rig in space instead of the canvas: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them."><input type="checkbox" id="v3d" aria-label="3D view"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9 2.5l6 3.4v6.2L9 15.5l-6-3.4V5.9z"/><path d="M3 5.9l6 3.4 6-3.4M9 9.3v6.2"/></svg></label>
+          <span class="vsep"></span>
           <label class="vt" data-tip="Content|What plays, shown behind the fixtures. Off: only the LEDs’ light. The slider mixes between the two."><input type="checkbox" id="vContent" aria-label="Content"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13"/><path d="M9 2.5v13"/><path d="M2.5 12.5l2.5-3 2 2 2-2.5"/><circle cx="5.6" cy="5.8" r="1" fill="currentColor" stroke="none"/><g fill="currentColor" stroke="none"><circle cx="12.25" cy="5.5" r="1.25"/><circle cx="12.25" cy="9" r="1.25"/><circle cx="12.25" cy="12.5" r="1.25"/></g></svg></label>
           <input type="range" id="vContentOp" min="0" max="1" step="0.05" aria-label="Content opacity" data-tip="Content opacity|How strongly the content shows behind the fixtures.">
           <span class="vsep"></span>
@@ -143,6 +145,7 @@
 <script src="js/model.js"></script>
 <script src="js/macros.js"></script>
 <script src="js/geometry.js"></script>
+  <script src="js/space.js"></script>
 <script src="js/patch.js"></script>
 <script src="js/sources.js"></script>
 <script src="js/render.js"></script>
@@ -163,6 +166,7 @@
 <script src="js/ui-forms.js"></script>
 <script src="js/ui-color.js"></script>
 <script src="js/ui-stage.js"></script>
+<script src="js/ui-3d.js"></script>
 <script src="js/ui-lists.js"></script>
 <script src="js/ui-inspector.js"></script>
 <script src="js/ui-dock.js"></script>

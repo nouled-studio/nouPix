@@ -110,6 +110,7 @@ SUITES = [   # name, function, part of --quick
     ("values", simple("test_values.py", 8178, 300), True),
     ("pitch", simple("test_pitch.py", 8224, 300), True),
     ("dot", simple("test_dot.py", 8228, 300), True),
+    ("3d", simple("test_3d.py", 8293, 300), True),
     ("patchmodes", simple("test_patchmodes.py", 8270, 300), True),
     ("madmapper", simple("test_madmapper.py", 8272, 200), True),
     ("paint", simple("test_paint.py", 8276, 200), True),

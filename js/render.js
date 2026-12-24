@@ -468,6 +468,7 @@ function pickSampling(bb) {
 // selected fixtures, or all of them when none is selected.
 const HL_MODES = [
   ['trace', 'Trace', 'wiring: first red, last blue, a green runner'],
+  ['run', 'Output run', 'a dot runs along each output, fixture after fixture'],
   ['flood', 'Flood', 'full white'],
   ['color', 'Color check', 'red, green, blue, white in turn'],
   ['spot', 'Spotlight', 'selected yellow, the rest blue'],
@@ -479,6 +480,7 @@ function testPattern(mode) {
   const all = !ui.sel.size, phase = Math.floor(clockT) % 4;
   const rgbw = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]][phase];
   const pick = ui.pickPx && fxById(ui.pickPx.fid) ? ui.pickPx : null;
+  if (mode === 'run') { outputRun(); return; }
   for (const f of project.fixtures) {
     const c = f._col, n = f._n;
     if (mode === 'spot') { const k = ui.sel.has(f.id) ? [255, 190, 0] : [0, 40, 255]; for (let i = 0; i < n; i++) c.set(k, 3 * i); continue; }
@@ -492,6 +494,22 @@ function testPattern(mode) {
     c.set([0, 255, 0], 3 * run);
     c.set([0, 0, 255], 3 * (n - 1));
     c.set([255, 0, 0], 0);
+  }
+}
+// Output run: along each controller output, a white dot with a red tail runs from its first pixel through every
+// fixture on it in order, once every 4 s, so the order on the real rig can be checked against the patch
+function outputRun() {
+  for (const f of project.fixtures) f._col.fill(0);
+  const t = (clockT / 4) % 1;
+  for (const c of project.controllers) for (const chain of c.chains) {
+    const list = chain.map(fxById).filter(f => f && f._col), total = list.reduce((a, f) => a + f._n, 0);
+    if (!total) continue;
+    const at = Math.floor(t * total);
+    for (let k = 0; k < 6; k++) {
+      let p = at - k;
+      if (p < 0) continue;
+      for (const f of list) { if (p < f._n) { f._col.set(k ? [Math.round(255 * (1 - k / 6)), 0, 0] : [255, 255, 255], 3 * p); break; } p -= f._n; }
+    }
   }
 }
 function setHighlight(on, mode = ui.hlMode) {

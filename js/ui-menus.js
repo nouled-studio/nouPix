@@ -226,7 +226,12 @@ function patchToItems(list) {
   if (!project.controllers.length) return [['No controllers yet: add one…', () => { ui.dockTab = 'patch'; ui.dockCollapsed = false; renderDock(); }]];
   if (geomDirty) rebuildGeometry();
   ensurePatch();
-  const ids = list.map(f => f.id);
+  // in the 3D view, in the order they were picked (clicked in cable order); on the canvas in the list's order
+  const ids = in3d() ? [...ui.sel].filter(id => list.some(f => f.id === id)) : list.map(f => f.id);
+  if (ids.length < list.length) ids.push(...list.map(f => f.id).filter(id => !ids.includes(id)));
+  // several strips: or in runs, one per output, each continuous where they meet end to end, turned the way it runs
+  const strips = list.filter(f => f.type !== 'matrix' && f._n > 1);
+  const runs = c => (strips.length > 1 && c.mode !== 'manual' && c.outputs > 1 ? ['-', [`In runs over its ${c.outputs} outputs`, () => suggestRunsOn(c, strips), { key: 'continuous where they meet' }]] : []);
   const outs = c => c.chains.map((chain, o) => {
     const L = ctrlOuts(c)[o];
     const here = ids.every(id => chain.includes(id));
@@ -236,8 +241,8 @@ function patchToItems(list) {
     return [`${here ? '✓ ' : ''}OUT ${o + 1}  ·  ${uniRange(c, L)}`, () => patchTo(ids, c, o),
       { key: fits ? (used ? `${fmtN(used)} px on it` : 'empty') : "won't fit" }];
   });
-  if (project.controllers.length === 1) { const c = project.controllers[0]; return [{ head: `${c.name} · ${c.ip}` }, ...outs(c)]; }
-  return project.controllers.map(c => [`${ctrlLetter(c)} · ${c.name}`, null, { sub: [{ head: c.ip }, ...outs(c)] }]);
+  if (project.controllers.length === 1) { const c = project.controllers[0]; return [{ head: `${c.name} · ${c.ip}` }, ...outs(c), ...runs(c)]; }
+  return project.controllers.map(c => [`${ctrlLetter(c)} · ${c.name}`, null, { sub: [{ head: c.ip }, ...outs(c), ...runs(c)] }]);
 }
 function patchTo(ids, c, o) {
   for (const id of ids) assign(id, c, o, -1);
@@ -408,7 +413,7 @@ function addFixtureMenu(anchor) {
     f.name = nextName(type);
     addFixture(f);
   };
-  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()]]);
+  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], ['Cube of strips…', cubeDialog], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()]]);
 }
 function addSourceMenu(anchor) {
   // files: the live inputs (screen, streams, camera, video input) are tiles among the sources (INPUT_TILES); files play

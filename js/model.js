@@ -60,6 +60,8 @@ const BLEND_NOTES = {
 let project = null;
 const ui = {
   sel: new Set(), tool: 'select', view: { zoom: 1, x: 0, y: 0 }, fitted: false,
+  // the 3D view (the stage showing the rig in space instead of the canvas), its camera, and its hint seen once
+  view3: false, cam3: null, seen3: false,
   outputOn: false, blackout: false, outputMode: 'content', hlMode: 'trace', pickPx: null, zone: null, layer: null, hoverSrc: null,
   showContent: true, contentOp: 0.35, showGuide: true, guideOp: 0.5, showGrid: true, snap: true, showLabels: true, showWiring: false, showZones: true,
   dockTab: 'patch', rightTab: 'inspector', rightHidden: false, leftHidden: false, scanOff: [], selCtrl: null, monitorKey: null, dockH: 250, dockCollapsed: false,
@@ -90,11 +92,14 @@ const ui = {
   autosave: false,   // every change written to the project's file too (project-io.js)
   updates: true, updateAt: 0, updateSkip: '',   // looking for a new version once a day; when it last looked; a version not to tell of (app.js)
 };
-const UI_PREFS = ['patchHelped', 'tapSpace', 'hlMode', 'contentOp', 'showContent', 'guideOp', 'showGuide', 'showGrid', 'snap', 'showLabels', 'showWiring', 'showZones', 'dockTab', 'rightTab', 'dockH', 'dockCollapsed', 'places', 'sideOpen', 'sideW', 'sceneSize', 'tlZoom', 'tlRowH', 'tlAudioFold', 'tlZFold', 'srcH', 'rightHidden', 'leftHidden', 'scanOff', 'discFilter', 'colorMode', 'midiOn', 'midiOff', 'midiMon', 'midiVc', 'midiView', 'vcMode', 'vcSet', 'oscOn', 'oscPort', 'dmxInOn', 'dmxInProto', 'dmxInUni', 'ctlUsed', 'bayOpen', 'macroOpen', 'theme', 'autosave', 'updates', 'updateAt', 'updateSkip', 'supportFirst', 'supportDays', 'supportLast', 'supportNext', 'supportNever',
+const UI_PREFS = ['view3', 'seen3', 'patchHelped', 'tapSpace', 'hlMode', 'contentOp', 'showContent', 'guideOp', 'showGuide', 'showGrid', 'snap', 'showLabels', 'showWiring', 'showZones', 'dockTab', 'rightTab', 'dockH', 'dockCollapsed', 'places', 'sideOpen', 'sideW', 'sceneSize', 'tlZoom', 'tlRowH', 'tlAudioFold', 'tlZFold', 'srcH', 'rightHidden', 'leftHidden', 'scanOff', 'discFilter', 'colorMode', 'midiOn', 'midiOff', 'midiMon', 'midiVc', 'midiView', 'vcMode', 'vcSet', 'oscOn', 'oscPort', 'dmxInOn', 'dmxInProto', 'dmxInUni', 'ctlUsed', 'bayOpen', 'macroOpen', 'theme', 'autosave', 'updates', 'updateAt', 'updateSkip', 'supportFirst', 'supportDays', 'supportLast', 'supportNext', 'supportNever',
   'tempoSrc', 'tempoIn', 'tempoTrim', 'tempoBpb', 'tempoOn', 'tempoBpm', 'tempoLo', 'tempoHi'];
 let geomDirty = true, patchDirty = true;
 const markGeom = () => { geomDirty = true; };
 const markPatch = () => { patchDirty = true; };
+// The mapping onto the rig in space (space.js): the canvas as drawn at first; else its axis, turn (degrees), scale and
+// offset (a share of the canvas), and the point of view Frontal projects from
+const SPACE_DEFAULT = { map: 'layout', axis: 'z', turn: 0, scale: 1, ox: 0, oy: 0, cam: { yaw: -30, pitch: 20 } };
 function blankProject(name = 'Untitled') {
   // a new project gives RGBW fixtures their white from the colour (W = min(RGB), taken off RGB); a file without the
   // setting keeps it off (DEFAULT_SETTINGS), as it was made
@@ -105,6 +110,7 @@ function blankProject(name = 'Untitled') {
     midi: { maps: [], order: [] }, macros: defaultMacros(), macroLinks: {},
     xfade: { on: false, a: '', b: '', x: 0, mode: 'mix', phone: false, own: true },
     cueLists: [], timelines: [], palettes: [], masters: { cues: 1, tl: 1 },
+    space: JSON.parse(JSON.stringify(SPACE_DEFAULT)),
   };
 }
 // A MIDI mapping (midi.js): a control (key: midi:<port>:<channel>:cc|note:<number>) drives a target (to: master,
