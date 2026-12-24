@@ -732,6 +732,8 @@ function renderSettings(body) {
   body.append(remoteSection());
   // this computer's: not in the project
   const parts = [row('Look', seg([['dark', 'Black'], ['light', 'White']], ui.theme === 'light' ? 'light' : 'dark', v => setTheme(v)))];
+  parts.push(tipRow(h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', id: 'perfMode', checked: ui.perf, onchange: e => setPerf(e.target.checked) }), 'Performance mode'),
+    'For small computers and big rigs. ' + PERF_ABOUT));
   const box = h('input', { type: 'checkbox', checked: isStartupProject(), disabled: !bridge.connected, onchange: e => { setStartupProject(e.target.checked); renderRight(); } });
   const other = bridge.hello && bridge.hello.startup && !isStartupProject() ? bridge.hello.startup.name : '';
   parts.push(tipRow(h('label', { class: 'checkrow' }, box, 'Open this project when nouPix starts'),

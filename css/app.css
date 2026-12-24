@@ -1041,6 +1041,9 @@ input[type=range].grad:focus-visible { outline: 1px solid var(--accent); outline
 .statusbar b { color: var(--text2); font-weight: 500; }
 .statusbar .hov { color: var(--accent); }
 .statusbar .fill { flex: 1; }
+.statusbar .slowbtn { flex: none; padding: 0; background: none; border: 0; border-bottom: 1px solid currentColor; color: var(--warn); font: inherit; cursor: pointer; }
+.statusbar .slowbtn:hover { color: var(--text); }
+.slowmsg { display: flex; align-items: center; gap: 10px; }
 /* its parts sit in the bar's own row; Art-Net's pill at the right end, as wide for any rate, so nothing moves */
 #status { display: contents; }
 .statusbar .pill { height: 18px; padding: 0 8px; font-size: 10.5px; flex: none; }

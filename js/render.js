@@ -351,7 +351,8 @@ function renderLook(layers, slot, z) {
 // previews) is drawn on the same output frames, the view frames: every one up to 60 a second (as many as a screen
 // shows), every second one above that. So a strobe or a fast line looks the same in all of them and as the LEDs get
 // it, frame for frame, where each drawing at a rate of its own beat against the output in its own way.
-const viewEvery = () => Math.max(1, Math.ceil(1000 / tickPeriod / 60));
+// Performance mode (ui.perf) draws them 20 times a second.
+const viewEvery = () => Math.max(1, Math.ceil(1000 / tickPeriod / (ui.perf ? 20 : 60) - 1e-6));
 const viewFrame = () => frameIndex % viewEvery() === 0;
 function drawPreview(c, z) {
   const p = preview.canvas;

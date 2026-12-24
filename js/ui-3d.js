@@ -51,33 +51,42 @@ function onPlane(r, p0, n) {
 }
 
 /* ---------- drawing ---------- */
-let pick3 = null, glow3 = true, stamp3 = null, stampCv = null;
-function stampStart() {
-  const w = Math.max(1, Math.round(VW * DPR)), hh = Math.max(1, Math.round(VH * DPR));
-  if (!stampCv) stampCv = document.createElement('canvas');
-  if (stampCv.width !== w || stampCv.height !== hh) { stampCv.width = w; stampCv.height = hh; }
-  ctx.fillStyle = SC.dot;   // read back as #rrggbb, whatever way the look writes it
-  const img = new ImageData(w, hh), m = /^#([0-9a-f]{6})$/i.exec(ctx.fillStyle), v = m ? parseInt(m[1], 16) : 0x1a1a1a;
-  return { img, buf: new Uint32Array(img.data.buffer), w, h: hh, off: (255 << 24) | ((v & 255) << 16) | (v & 0xff00) | (v >> 16) };
-}
-function stampDots(sp, n, D, r) {
-  const { buf, w, h, off } = stamp3, R = Math.max(0.5, r * DPR), ri = Math.ceil(R), r2 = R * R;
-  for (let i = 0, j = 0; i < n; i++, j += 3) {
-    const cx = sp[2 * i] * DPR, cy = sp[2 * i + 1] * DPR;
-    if (cx < -ri || cy < -ri || cx > w + ri || cy > h + ri) continue;
-    const lit = D && D[j] + D[j + 1] + D[j + 2] > 6, c = lit ? (255 << 24) | (D[j + 2] << 16) | (D[j + 1] << 8) | D[j] : off;
-    const x0 = Math.max(0, Math.floor(cx - R)), x1 = Math.min(w - 1, Math.ceil(cx + R)), y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(h - 1, Math.ceil(cy + R));
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-      if (R < 1.2 || dx * dx + dy * dy <= r2) buf[y * w + x] = c;
+let pick3 = null;   // the fixtures as last drawn on screen, for picking: [{ f, sp, r }]
+// Each fixture on screen, the farthest first: where its LEDs are and its line. Kept while the view and the rig stay
+// still, so a frame of content only costs its colours
+let shown3 = null;
+function project3(C, M) {
+  const key = [C.yaw, C.pitch, C.dist, ...C.t, VW, VH, geomVersion].join('|');
+  if (shown3 && shown3.key === key && shown3.of === project.fixtures) return shown3;
+  const list = project.fixtures.filter(f => f._p3 && f._n), F = focal(), [tx, ty, tz] = C.t, out = [];
+  for (const f of list) {
+    const P = f._p3, n = f._n, sp = new Float32Array(n * 2);
+    let depth = 0, scale = 0;
+    for (let i = 0, j = 0; i < n; i++, j += 3) {   // proj3, without an array for each LED
+      const x = P[j] - tx, y = P[j + 1] - ty, z = P[j + 2] - tz, d = C.dist - (M[6] * x + M[7] * y + M[8] * z), s = F / Math.max(d, 1e-3);
+      sp[2 * i] = VW / 2 + (M[0] * x + M[1] * y + M[2] * z) * s; sp[2 * i + 1] = VH / 2 - (M[3] * x + M[4] * y + M[5] * z) * s;
+      depth += d; scale += s;
     }
+    const gap = (n > 1 ? Math.hypot(P[3] - P[0], P[4] - P[1], P[5] - P[2]) : (f._pitch || 10)) * scale / n, r = clamp(gap * 0.36, 1.2, 9);
+    out.push({ f, sp, n, r, gap: Math.max(gap, 0.1), depth: depth / n, line: linePath3(f, sp, n, r) });
   }
+  out.sort((a, b) => b.depth - a.depth);
+  return (shown3 = { key, of: project.fixtures, list: out, B: bounds3(list) });
 }
-function stampEnd() {
-  const S = stamp3;
-  stampCv.getContext('2d').putImageData(S.img, 0, 0);
-  ctx.drawImage(stampCv, 0, 0, VW, VH);
-}   // the fixtures as last drawn on screen, for picking: [{ f, sp }]
+// A fixture's line on screen, through its LEDs but for the ones along a straight stretch
+function linePath3(f, sp, n, r) {
+  const p = new Path2D();
+  if (n === 1) { p.arc(sp[0], sp[1], r + 3, 0, 6.2832); return p; }
+  p.moveTo(sp[0], sp[1]);
+  let ax = sp[0], ay = sp[1];
+  for (let i = 1; i < n - 1; i++) {
+    const x = sp[2 * i], y = sp[2 * i + 1], ux = sp[2 * i + 2] - ax, uy = sp[2 * i + 3] - ay;
+    if (Math.abs((x - ax) * uy - (y - ay) * ux) > 0.15 * Math.hypot(ux, uy) || (x - ax) * ux + (y - ay) * uy < 0) { p.lineTo(x, y); ax = x; ay = y; }
+  }
+  p.lineTo(sp[2 * n - 2], sp[2 * n - 1]);
+  if (closed3(f) && n > 2) p.closePath();
+  return p;
+}
 function draw3d() {
   const C = cam3();
   // fixtures added: all of them in view (removing some leaves the view where it is)
@@ -85,31 +94,16 @@ function draw3d() {
   const M = camM(C);
   // black in both looks, as the canvas: the LEDs' light reads best on it
   ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
-  const list = project.fixtures.filter(f => f._p3 && f._n);
-  const B = bounds3(list);
+  const { list: shown, B } = project3(C, M);
+  pick3 = shown;
   if (B) drawFloor(C, M, B);
   drawAxes(M);
-  // each fixture on screen, the farthest first
-  const shown = [];
-  for (const f of list) {
-    const P = f._p3, n = f._n, sp = new Float32Array(n * 2);
-    let depth = 0, scale = 0;
-    for (let i = 0; i < n; i++) {
-      const [x, y, d, s] = proj3(C, M, [P[3 * i], P[3 * i + 1], P[3 * i + 2]]);
-      sp[2 * i] = x; sp[2 * i + 1] = y; depth += d; scale += s;
-    }
-    const step = n > 1 ? Math.hypot(P[3] - P[0], P[4] - P[1], P[5] - P[2]) : (f._pitch || 10);
-    shown.push({ f, sp, depth: depth / n, r: clamp(step * (scale / n) * 0.36, 1.2, 9) });
-  }
-  shown.sort((a, b) => b.depth - a.depth);
-  pick3 = shown;
-  const total = list.reduce((a, f) => a + f._n, 0);
-  glow3 = total <= 6000;
-  // a big rig: every LED written into one picture, then drawn at once (a fill per colour costs too much there)
-  stamp3 = total > 4000 ? stampStart() : null;
   const patching = ui.showWiring, where = patching ? patchPlaces() : null;
-  for (const s of shown) drawFixture3(s, where);
-  if (stamp3) stampEnd();
+  for (const s of shown) drawLine3(s, where);
+  // the LEDs in the colours they send, with a soft glow round the lit ones (none in performance mode)
+  for (const s of shown) s.D = s.f._disp;
+  drawDotPicture(shown, { glow: !ui.perf, off: true });
+  for (const s of shown) drawOver3(s, where);
   if (patching) drawCables(shown, where);
   drawLabels3(shown, where);
   drawHandles3(C, M);
@@ -141,14 +135,10 @@ function drawAxes(M) {
   ctx.beginPath(); ctx.arc(ox, oy, 2.5, 0, 6.2832); ctx.fillStyle = SC.canvasInk; ctx.fill();
   ctx.restore();
 }
-function drawFixture3(s, where) {
-  const { f, sp, r } = s, n = f._n, D = f._disp, sel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, at = where && where.get(f.id);
-  // its line: the output's colour while patching, white when selected, else its group's or grey
+// A fixture's line, under the LEDs: the output's colour while patching, white when selected, else its group's or grey
+function drawLine3({ f, line }, where) {
+  const sel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, at = where && where.get(f.id);
   ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i < n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, sp[2 * i], sp[2 * i + 1]);
-  if (closed3(f) && n > 2) ctx.closePath();
-  if (n === 1) { ctx.moveTo(sp[0] + r + 3, sp[1]); ctx.arc(sp[0], sp[1], r + 3, 0, 6.2832); }
   if (where) {
     ctx.strokeStyle = sel ? SC.canvasSel : at ? at.color : SC.muted;
     ctx.globalAlpha = at || sel ? 0.95 : 0.5; ctx.lineWidth = 1;
@@ -158,37 +148,15 @@ function drawFixture3(s, where) {
     ctx.globalAlpha = sel ? 0.95 : hov ? 0.8 : f.enabled ? 0.35 : 0.2; ctx.lineWidth = sel ? 1.5 : 1;
     if (!f.enabled) ctx.setLineDash([4, 4]);
   }
-  ctx.stroke();
+  ctx.stroke(line);
   ctx.restore();
-  // its LEDs, in the colours they send; dots of one colour in a row go in one path, as on the 2D stage. A soft glow
-  // round the lit ones while the rig is small enough for it to cost little
-  if (glow3) {
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.16;
-    dots3(sp, n, D, r * 2.6, true);
-    ctx.restore();
-  }
-  if (stamp3) stampDots(sp, n, D, r); else dots3(sp, n, D, r, false);
-  // while patching, the output's colour along it, over its LEDs, thin enough to see them either side
-  if (at && n > 1) {
-    ctx.save(); ctx.strokeStyle = sel ? SC.canvasSel : at.color; ctx.lineWidth = 2; ctx.globalAlpha = 0.95;
-    ctx.beginPath(); for (let i = 0; i < n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, sp[2 * i], sp[2 * i + 1]); ctx.stroke();
-    ctx.restore();
-  }
-  // where its data comes in, and which way it runs: always while patching, else when selected (a few)
-  if ((where && at) || (sel && ui.sel.size <= 6) || (ui.showWiring && !where)) drawStart3(sp, n, r, where && at ? at.color : SC.first);
 }
-function dots3(sp, n, D, r, litOnly) {
-  let key = -2, open = false;
-  for (let i = 0, j = 0; i < n; i++, j += 3) {
-    const R = D ? D[j] : 0, G = D ? D[j + 1] : 0, B = D ? D[j + 2] : 0, lit = R + G + B > 6;
-    if (litOnly && !lit) continue;
-    const k = lit ? (R << 16) | (G << 8) | B : -1;
-    if (k !== key) { if (open) { ctx.fill(); open = false; } key = k; ctx.fillStyle = lit ? `rgb(${R},${G},${B})` : SC.dot; }
-    if (!open) { ctx.beginPath(); open = true; }
-    const x = sp[2 * i], y = sp[2 * i + 1];
-    if (r < 1.5) ctx.rect(x - r, y - r, 2 * r, 2 * r); else { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 6.2832); }
-  }
-  if (open) ctx.fill();
+// Over the LEDs: while patching, the output's colour along the fixture, thin enough to see them either side; where its
+// data comes in and which way it runs, always while patching, else when selected (a few)
+function drawOver3({ f, sp, n, r, line }, where) {
+  const sel = ui.sel.has(f.id), at = where && where.get(f.id);
+  if (at && n > 1) { ctx.save(); ctx.strokeStyle = sel ? SC.canvasSel : at.color; ctx.lineWidth = 2; ctx.globalAlpha = 0.95; ctx.stroke(line); ctx.restore(); }
+  if (at || (sel && ui.sel.size <= 6)) drawStart3(sp, n, r, at ? at.color : SC.first);
 }
 // a ring or a closed path: its line goes round, back to its first pixel
 const closed3 = f => (f.type === 'path' && f.closed) || (f.type === 'circle' && clamp(f.sweep, 1, 360) >= 359.99);

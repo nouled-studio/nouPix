@@ -1295,6 +1295,36 @@ function stopRow(k) {
 }
 
 /* ---------- 3D ---------- */
+// The canvas smaller, with everything on it: fixtures (their drawing and their place in space), zones and the grid keep
+// their places, so the lights show the same picture from content drawn with fewer pixels. The stage looks the same
+function scaleCanvas(k) {
+  const s = project.settings, W = s.compW, H = s.compH, F = { cx: 0, cy: 0, angle: 0 };
+  s.compW = clamp(Math.round(W * k), 16, 8192); s.compH = clamp(Math.round(H * k), 16, 8192);
+  for (const f of project.fixtures) {
+    const lock = f.pitchLock;
+    delete f.pitchLock;   // its pixels stay as many as they are
+    scaleFixture(f, JSON.parse(JSON.stringify(f, replacer)), F, 0, 0, k, k);
+    if (lock) f.pitchLock = r3(lock * k);
+    if (f.type === 'dot') f.size = r3(f.size * k);
+    for (const key of ['a3', 'b3', 'p3']) if (f[key]) f[key] = f[key].map(v => r3(v * k));
+    if (f.t3) for (const q of ['x', 'y', 'z']) f.t3[q] = r3(f.t3[q] * k);
+  }
+  for (const z of project.zones) {
+    const x1 = z.x + z.w >= W ? s.compW : Math.round((z.x + z.w) * k), y1 = z.y + z.h >= H ? s.compH : Math.round((z.y + z.h) * k);
+    z.x = Math.round(z.x * k); z.y = Math.round(z.y * k); z.w = Math.max(1, x1 - z.x); z.h = Math.max(1, y1 - z.y);
+    clampZone(z);
+  }
+  s.grid = Math.max(1, r3(s.grid * k));
+  ui.view.zoom = clamp(ui.view.zoom / k, 0.05, 40);
+  if (ui.cam3) { ui.cam3.dist *= k; ui.cam3.t = ui.cam3.t.map(v => v * k); }
+  markGeom(); markPatch(); commit(); renderRight(); redrawStage();
+}
+// Half the canvas, where it still has a point of its own for each LED: its new size, or null
+function halfCanvas() {
+  const s = project.settings, W = Math.round(s.compW / 2), H = Math.round(s.compH / 2);
+  if (Math.max(W, H) < 160 || project.fixtures.some(f => f.type !== 'dot' && f._n > 1 && f._pitch / 2 < 1)) return null;
+  return [W, H];
+}
 // The mapping onto the rig and its settings (a step of undo when asked, else soon, as a slider moves)
 function setSpace(patch, soft) {
   Object.assign(project.space, patch);

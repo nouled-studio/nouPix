@@ -307,6 +307,54 @@ function keepAwake(on) {
   if (on && !releaseLock && navigator.locks) navigator.locks.request('noupix-output-' + uid(), () => ui.outputOn ? new Promise(r => { releaseLock = r; }) : null).catch(() => {});
   else if (!on && releaseLock) { releaseLock(); releaseLock = null; }
 }
+/* ---------- the frame rate, when it can't be kept ---------- */
+// nouPix goes well below the frame rate set, for a while (a small computer, a big rig): the status bar says so with a
+// button to the window below, and once, a message offers performance mode. Never a window by itself: a show may be on
+const slow = { since: 0, on: false, told: false };
+const SLOW_SHARE = 0.75, SLOW_MS = 10000;
+function setPerf(on) {
+  ui.perf = !!on; savePrefs(); slow.since = 0;
+  redrawStage(); if (ui.rightTab === 'settings') renderRight();
+}
+function slowWatch(now, rate = outStats.rate) {
+  // a drag, or the page just back from being hidden, says nothing about the show
+  const low = !document.hidden && !drag && rate > 0 && rate < project.settings.fps * SLOW_SHARE;
+  if (!low) { slow.since = 0; if (rate >= project.settings.fps * 0.9) slow.on = false; }
+  else if (!slow.since) slow.since = now;
+  else if (now - slow.since > SLOW_MS) slow.on = true;
+  $('#slowBtn').hidden = !slow.on;
+  if (slow.el && slow.el.isConnected) slow.el.textContent = slowText();
+  if (slow.on && !slow.told && !ui.perf) {
+    slow.told = true;
+    const t = toast(h('span', { class: 'slowmsg' }, slowText() + ' ', h('button', { class: 'btn', type: 'button', onclick: () => { setPerf(true); t.remove(); } }, 'Performance mode')), 'warn', 12000);
+  }
+}
+const slowText = () => `Running at ${Math.round(outStats.rate)} of ${project.settings.fps} fps.`;
+const PERF_ABOUT = 'Draws the stage and the previews 20 times a second and 3D without glow. The lights still get every frame.';
+// What helps, best first: performance mode, then half the canvas
+function slowDialog() {
+  const close = () => { bg.remove(); document.removeEventListener('keydown', key, true); };
+  const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  const body = h('div', { class: 'mb' });
+  const fill = () => {
+    const half = mappingLocked() || REMOTE_CLIENT ? null : halfCanvas(), s = project.settings;
+    body.replaceChildren(...[
+      h('p', null, slow.el = h('b', null, slowText()), ' This computer can’t keep up. What helps:'),
+      h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', id: 'slowPerf', checked: ui.perf, onchange: e => setPerf(e.target.checked) }), 'Performance mode'),
+      h('p', { class: 'note' }, PERF_ABOUT),
+      half && h('div', { class: 'actions' }, h('button', { class: 'btn', id: 'slowHalf', type: 'button', onclick: () => { scaleCanvas(0.5); toast(`Canvas ${s.compW} × ${s.compH}, the layout with it. ${MOD}Z undoes.`); fill(); } }, `Canvas ${s.compW} × ${s.compH} → ${half[0]} × ${half[1]}`)),
+      half && h('p', { class: 'note' }, 'Content is drawn with fewer pixels, the layout scaled with it. Fine detail gets coarser.'),
+      !half && ui.perf && h('p', { class: 'note' }, 'Still slow? Lower the frame rate in Output settings, or use fewer layers.'),
+    ].filter(Boolean));
+  };
+  fill();
+  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
+    h('div', { class: 'modal note', role: 'dialog', 'aria-label': 'Running slow' },
+      h('header', null, 'Running slow'), body, h('footer', null, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'OK'))));
+  document.body.append(bg);
+  document.addEventListener('keydown', key, true);
+  bg.querySelector('.btn.primary').focus();
+}
 function updateStatus() {
   const px = project.fixtures.reduce((a, f) => a + (f._n || 0), 0);
   const unp = project.fixtures.filter(f => !f._patch).length;
@@ -344,6 +392,7 @@ function initUI() {
   applyTheme();
   $('#btnTheme').addEventListener('click', () => setTheme(ui.theme === 'light' ? 'dark' : 'light'));
   $('#btnRemote').addEventListener('click', e => remoteMenu(e.currentTarget));
+  $('#slowBtn').addEventListener('click', slowDialog);
   $('#btnOutSet').addEventListener('click', () => openOutputSettings());
   $('#btnMon').addEventListener('click', () => openMonitor());
   $('#beatDot').addEventListener('click', showTempoSettings);
@@ -550,7 +599,7 @@ function frameLoop(now) {
     drawCueProgress();
     drawTimelineHead();
     if (project.xfade.on && !document.hidden) drawXfPreviews();
-    if (now - (frameLoop.last || 0) > 200) { frameLoop.last = now; updateStatus(); }
+    if (now - (frameLoop.last || 0) > 200) { frameLoop.last = now; updateStatus(); if (!navigator.webdriver) slowWatch(now); }   // (a test calls it itself)
   } catch (e) { report('panels', e); }
 }
 const redrawStage = () => { stageDirty = true; };

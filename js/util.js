@@ -61,10 +61,11 @@ let uiDoc = document;
 function watchDoc(d) { for (const t of ['pointerdown', 'keydown', 'focusin']) d.addEventListener(t, () => { uiDoc = d; }, true); }
 const uiDocNow = () => (uiDoc !== document && uiDoc.defaultView && !uiDoc.defaultView.closed ? uiDoc : document);
 watchDoc(document);
-function toast(msg, kind = '') {
+function toast(msg, kind = '', ms = kind === 'err' ? 6000 : 3200) {
   const t = h('div', { class: 'toast ' + kind, role: 'status' }, msg);
   ($('#toasts', uiDocNow()) || $('#toasts')).append(t);
-  setTimeout(() => t.remove(), kind === 'err' ? 6000 : 3200);
+  setTimeout(() => t.remove(), ms);
+  return t;
 }
 function debounce(fn, ms) { let id; return (...a) => { clearTimeout(id); id = setTimeout(() => fn(...a), ms); }; }
 // An error in one part of a frame (a shader, the stage) must not stop the output or the stage: it is logged once

@@ -1,0 +1,100 @@
+# Performance: the LEDs written into one picture (the 3D view, the canvas with a mapping) in the colours they send, their
+# glow, what is kept while the view stays still; performance mode; told when the frame rate can't be kept; half the canvas
+# with the layout on it.
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness import CHROME_ARGS, start_bridge, app_error
+from playwright.sync_api import sync_playwright
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8303
+fails = []
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + ("  " + " ".join(str(detail).split())[:300] if detail != "" else ""), flush=True); ok or fails.append(name)
+
+bridge = start_bridge(PORT)
+try:
+  with sync_playwright() as pw:
+    br = pw.chromium.launch(args=CHROME_ARGS); pg = br.new_page(viewport={"width": 1440, "height": 900})
+    errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if app_error(m) else None)
+    pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_function("window.olm && olm.bridge.connected")
+    ev = pg.evaluate
+    frame = lambda ms=250: pg.wait_for_timeout(ms)
+    # the colour on the stage at a point (css pixels), drawn now with every LED as given
+    helpers = lambda: ev("""() => { window.tAt = (x, y) => Array.from(ctx.getImageData(Math.round(x * DPR), Math.round(y * DPR), 1, 1).data).slice(0, 3);
+      window.tNear = (a, b, d = 12) => a.every((v, i) => Math.abs(v - b[i]) <= d);
+      window.tLight = (r, g, b) => { for (const f of project.fixtures) for (let i = 0; i < f._n; i++) { f._disp[3 * i] = r; f._disp[3 * i + 1] = g; f._disp[3 * i + 2] = b; } }; }""")
+    helpers()
+
+    # ---- 1. the 3D view's picture
+    ev("""() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('P'), replacer))); ui.seen3 = true; ui.showLabels = false;
+      addCube(300, 100); ui.sel.clear(); onSelection(); set3dView(true); }"""); frame()
+    mid = "(() => { const s = shown3.list[0]; return [s.sp[2 * 50], s.sp[2 * 50 + 1]]; })()"
+    check("3D: an LED shows in the colour it sends", ev(f"() => {{ tLight(200, 40, 10); drawView(); const p = {mid}; return tNear(tAt(...p), [200, 40, 10]); }}"))
+    dark = ev(f"() => {{ tLight(0, 0, 0); drawView(); return [tAt(...{mid}), SC.dot]; }}")
+    check("3D: one that is off shows black, as the look has it", dark[0] == [0, 0, 0] and dark[1] == "#000000", dark)
+    check("3D: it follows the next frame's colour", ev(f"() => {{ tLight(10, 60, 220); drawView(); return tNear(tAt(...{mid}), [10, 60, 220]); }}"))
+    check("the view and the rig still: where the LEDs are is kept", ev("() => { drawView(); const a = shown3; drawView(); return a === shown3; }"))
+    check("the view turned: worked out again, the same as each LED by itself", ev("""() => { const a = shown3; ui.cam3.yaw += 20; drawView();
+      const C = cam3(), M = camM(C), s = shown3.list[3], P = s.f._p3, q = proj3(C, M, [P[30], P[31], P[32]]); return a !== shown3 && Math.hypot(q[0] - s.sp[20], q[1] - s.sp[21]) < 0.05; }"""))
+    check("a fixture moved: worked out again", ev("() => { const a = shown3; ui.sel = new Set([project.fixtures[0].id]); move3Sel([50, 0, 0]); rebuildGeometry(); drawView(); ui.sel.clear(); return a !== shown3; }"))
+    beside = "(() => { const s = shown3.list[0], a = [s.sp[0], s.sp[1]], b = [s.sp[2 * 99], s.sp[2 * 99 + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [s.sp[100] - (b[1] - a[1]) / L * (s.r + 2.5), s.sp[101] + (b[0] - a[0]) / L * (s.r + 2.5)]; })()"
+    glow = ev(f"() => {{ tLight(255, 0, 0); drawView(); return tAt(...{beside}); }}")
+    check("a soft glow beside a lit strip", glow[0] >= 15 and glow[1] < 12, glow)
+
+    # ---- 2. performance mode
+    ev("() => { ui.rightTab = 'settings'; renderRight(); }"); frame()
+    check("Settings has Performance mode, off at first", ev("$('#perfMode').checked === false"))
+    pg.click('#perfMode'); frame()
+    plain = ev(f"() => {{ tLight(255, 0, 0); drawView(); return [tAt(...{beside}), tAt(...{mid})]; }}")
+    check("ticked: no glow, the LEDs as bright", ev("ui.perf") is True and plain[0][0] < 12 and plain[1][0] > 200, [glow, plain])
+    check("the stage and previews 20 times a second at most: at 60 fps every third frame, at 40 every second", ev("() => { const p = tickPeriod; tickPeriod = 1000 / 60; const a = viewEvery(); tickPeriod = 25; const b = viewEvery(); tickPeriod = p; return a === 3 && b === 2; }"))
+    check("it isn't the project's", '"perf"' not in ev("JSON.stringify(serialize())"))
+    pg.reload(); pg.wait_for_function("window.olm && olm.bridge.connected"); frame()
+    check("kept on this computer", ev("ui.perf") is True)
+    ev("() => setPerf(false)")
+    check("off again: every frame up to 60", ev("() => { const p = tickPeriod; tickPeriod = 1000 / 60; const a = viewEvery(); tickPeriod = p; return a === 1; }"))
+    helpers()
+
+    # ---- 3. the canvas with a mapping: many LEDs in the colours they send
+    ev("() => { ui.sel.clear(); onSelection(); setSpace({ map: 'cubic' }); set3dView(false); fitView(); }"); frame(700)
+    ev("() => { ui.view.zoom *= 1.4; const f = project.fixtures[0], p = toS(f._pts[100], f._pts[101]); ui.view.x += VW / 2 - p[0]; ui.view.y += VH / 2 - p[1]; }"); frame(600)
+    got = ev("""() => { drawView(); const out = [];
+      for (const f of project.fixtures) for (const i of [20, 35, 50, 65, 80]) { const p = toS(f._pts[2 * i], f._pts[2 * i + 1]); if (p[0] < 5 || p[1] < 5 || p[0] > VW - 5 || p[1] > VH - 5) continue;
+        const c = tAt(...p), D = Array.from(f._disp.slice(3 * i, 3 * i + 3)), m = Math.max(...D), k = Math.max(...c); out.push(m < 30 ? k < 90 : D.indexOf(m) === c.indexOf(k) || tNear(c, D, 60)); } return [out.filter(Boolean).length, out.length, MASK_MIN_DOTS]; }""")
+    check("the canvas with a mapping, many LEDs: each in the colour it sends", got[1] >= 20 and got[0] >= 0.85 * got[1], got)
+    check("no mapping: back to the content through the mask", ev("() => { fitView(); setSpace({ map: 'layout' }); rebuildGeometry(); drawView(); return dotsMasked() && dotLayers.levels !== ''; }"))
+
+    # ---- 4. told when the frame rate can't be kept
+    fps = ev("project.settings.fps")
+    check("nothing said at the frame rate set", ev("() => { slowWatch(1000, project.settings.fps); slowWatch(30000, project.settings.fps); return $('#slowBtn').hidden; }"))
+    check("nor for a short dip", ev("() => { slowWatch(31000, 10); slowWatch(36000, 10); slowWatch(37000, project.settings.fps); slowWatch(45000, 10); return $('#slowBtn').hidden; }"))
+    ev("() => slowWatch(56000, 10)"); frame()
+    check("ten seconds well below it: the status bar says so, a message offers performance mode, no window opens", pg.is_visible('#slowBtn') and pg.locator('.toast .slowmsg button').count() == 1 and pg.locator('.modal').count() == 0)
+    pg.click('.toast .slowmsg button'); frame()
+    check("its button turns it on, the message gone", ev("ui.perf") is True and pg.locator('.toast .slowmsg').count() == 0)
+    ev("() => { setPerf(false); slowWatch(60000, 10); slowWatch(80000, 10); }"); frame()
+    check("said once", pg.locator('.toast .slowmsg').count() == 0 and pg.is_visible('#slowBtn'))
+
+    # ---- 5. the window, and half the canvas with the layout on it
+    ev("""() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('H'), replacer))); addCube(300, 12); addFixture(newFixture('line', { id: 'LK', x1: 100, y1: 100, x2: 400, y2: 100, pixels: 31, pitchLock: 10 })); addFixture(newFixture('circle', { id: 'CI', cx: 700, cy: 300, r: 80, pixels: 40 }));
+      addFixture(newFixture('dot', { id: 'DO', cx: 900, cy: 500, size: 40 })); addFixture(newFixture('matrix', { id: 'MA', cx: 300, cy: 400, w: 100, h: 60, cols: 10, rows: 6 }));
+      addZone({ x: 500, y: 0, w: 500, h: 320 }); ui.sel.clear(); onSelection(); commit(); }"""); frame()
+    snap = "() => { rebuildGeometry(); return { pts: project.fixtures.map(f => Array.from(f._pts)), p3: project.fixtures.map(f => Array.from(fx3(f, f._pts))), n: project.fixtures.map(f => f._n), z: project.zones.map(z => [z.x, z.y, z.w, z.h]), s: [project.settings.compW, project.settings.compH, project.settings.grid] }; }"
+    a = ev(snap); pg.click('#slowBtn'); frame()
+    check("the window offers performance mode and half the canvas", pg.locator('#slowPerf').count() == 1 and '500 × 320' in pg.inner_text('#slowHalf'), pg.inner_text('.modal .mb'))
+    pg.click('#slowHalf'); frame(); b = ev(snap)
+    half = lambda k, tol: all(abs(x / 2 - y) < tol for p, q in zip(a[k], b[k]) for x, y in zip(p, q))
+    check("every LED at half its place, on the canvas and in space, none added or lost", b['n'] == a['n'] and half('pts', 0.02) and half('p3', 0.02), [a['n'], b['n']])
+    check("the zones and the grid with it", b['z'] == [[v // 2 for v in z] for z in a['z']] and b['s'] == [500, 320, a['s'][2] / 2], [a['z'], b['z'], b['s']])
+    check("a pitch locked is half as long, still locked", ev("fxById('LK').pitchLock") == 5)
+    pg.keyboard.press('Escape'); frame()
+    ev("undo()"); frame(); c = ev(snap)
+    check("one step of undo gives it all back", c['z'] == a['z'] and c['s'] == a['s'] and c['pts'] == a['pts'], c['s'])
+    check("not offered where LEDs would share a point of the canvas", ev("() => { addFixture(newFixture('line', { x1: 0, y1: 5, x2: 150, y2: 5, pixels: 101 })); rebuildGeometry(); return halfCanvas() === null; }"))
+    ev("() => slowWatch(90000, project.settings.fps)"); frame()
+    check("back at the frame rate: the button gone", ev("$('#slowBtn').hidden"))
+    check("no errors on the page", not errs, errs[:3])
+    br.close()
+finally:
+    bridge.terminate()
+print("FAILED:", ", ".join(fails) if fails else "none")
+sys.exit(1 if fails else 0)

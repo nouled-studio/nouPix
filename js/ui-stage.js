@@ -26,7 +26,7 @@ const toC = (sx, sy) => [(sx - ui.view.x) / ui.view.zoom, (sy - ui.view.y) / ui.
 function snapV(v, e) { const g = project.settings.grid; return ui.snap && !(e && e.altKey) && g > 0 ? Math.round(v / g) * g : v; }
 function resizeView() {
   const r = stageEl.getBoundingClientRect();
-  DPR = window.devicePixelRatio || 1;
+  DPR = ui.perf ? Math.min(1, window.devicePixelRatio || 1) : window.devicePixelRatio || 1;   // performance mode: no finer than the screen's points
   VW = Math.max(1, r.width); VH = Math.max(1, r.height);
   let w = Math.round(VW * DPR), hh = Math.round(VH * DPR);
   // While a panel is dragged the canvas keeps its size, as large as the stage has been (the part past the stage is
@@ -150,6 +150,100 @@ function drawDots(f, dispOverride) {
   ctx.shadowBlur = blur;
   return r;
 }
+/* ---------- the LEDs written into one picture ---------- */
+// Where each LED is drawn in the colour it sends (the 3D view; the canvas with a mapping from space), a circle filled
+// for each costs thousands of fills a frame. Here they are written into one picture, only as large as they reach, and
+// drawn at once. Their glow is a second, very small picture (a cell about as wide as an LED's glow) drawn large and
+// smooth over the stage, so it costs next to nothing however many there are.
+const dotPic = { cv: null, img: null, buf: null, gcv: null, gimg: null };
+// list: { sp: each LED's place on screen, n, D: its colours, r: its radius, gap: the space between two }; off: draw the
+// ones that are off too
+function drawDotPicture(list, { glow = false, off = false } = {}) {
+  const W = cv.width, H = cv.height;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, sum = 0, count = 0;
+  for (const { sp, n, r } of list) {
+    const m = r * DPR + 2;
+    for (let i = 0; i < n; i++) {
+      const x = sp[2 * i] * DPR, y = sp[2 * i + 1] * DPR;
+      if (!(x > -m && y > -m && x < W + m && y < H + m)) continue;
+      if (x - m < x0) x0 = x - m; if (x + m > x1) x1 = x + m; if (y - m < y0) y0 = y - m; if (y + m > y1) y1 = y + m;
+      sum += r; count++;
+    }
+  }
+  if (!count) return;
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(W, Math.ceil(x1)); y1 = Math.min(H, Math.ceil(y1));
+  const w = x1 - x0, hh = y1 - y0;
+  if (w < 1 || hh < 1) return;
+  ctx.save(); ctx.shadowBlur = 0; ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (glow) drawDotGlow(list, x0, y0, w, hh, clamp(Math.round(sum / count * 2.6 * DPR), 4, 48));
+  // kept from frame to frame: a new one only when they reach further, or much less far
+  const P = dotPic, up = v => Math.ceil(v / 128) * 128;
+  if (!P.cv) P.cv = document.createElement('canvas');
+  if (!P.img || P.img.width < w || P.img.height < hh || P.img.width * P.img.height > 4 * up(w) * up(hh)) {
+    P.cv.width = up(w); P.cv.height = up(hh);
+    P.img = new ImageData(up(w), up(hh)); P.buf = new Uint32Array(P.img.data.buffer);
+  }
+  const buf = P.buf, S = P.img.width, dark = off ? packed(SC.dot) : 0;
+  buf.fill(0, 0, S * hh);
+  for (const { sp, n, D, r } of list) {
+    const R = Math.max(0.5, r * DPR), round = R >= 1, full = (R - 0.5) * (R - 0.5), edge = (R + 0.5) * (R + 0.5);
+    for (let i = 0, j = 0; i < n; i++, j += 3) {
+      const lit = D && D[j] + D[j + 1] + D[j + 2] > 6;
+      if (!lit && !off) continue;
+      const cx = sp[2 * i] * DPR - x0, cy = sp[2 * i + 1] * DPR - y0;
+      const ax = Math.max(0, Math.floor(cx - R)), bx = Math.min(w - 1, Math.ceil(cx + R) - 1), ay = Math.max(0, Math.floor(cy - R)), by = Math.min(hh - 1, Math.ceil(cy + R) - 1);
+      const rgb = lit ? (D[j + 2] << 16) | (D[j + 1] << 8) | D[j] : dark, solid = (255 << 24) | rgb;
+      for (let y = ay; y <= by; y++) {
+        const dy = y + 0.5 - cy;
+        for (let x = ax, k = y * S + ax; x <= bx; x++, k++) {
+          const dx = x + 0.5 - cx, d = dx * dx + dy * dy;
+          if (!round || d <= full) buf[k] = solid;
+          else if (d < edge) {   // the circle's edge, as smooth as a filled one
+            const a = Math.round((R + 0.5 - Math.sqrt(d)) * 255);
+            if (buf[k] >>> 24 < a) buf[k] = (a << 24) | rgb;
+          }
+        }
+      }
+    }
+  }
+  P.cv.getContext('2d').putImageData(P.img, 0, 0, 0, 0, w, hh);
+  ctx.drawImage(P.cv, 0, 0, w, hh, x0, y0, w, hh);
+  ctx.restore();
+}
+function drawDotGlow(list, x0, y0, w, hh, cell) {
+  const P = dotPic, gw = Math.ceil(w / cell) + 4, gh = Math.ceil(hh / cell) + 4, X = x0 - 2 * cell, Y = y0 - 2 * cell;
+  if (!P.gcv) P.gcv = document.createElement('canvas');
+  if (!P.gimg || P.gimg.width !== gw || P.gimg.height !== gh) { P.gcv.width = gw; P.gcv.height = gh; P.gimg = new ImageData(gw, gh); }
+  const G = P.gimg.data;   // adding past 255 stays at 255
+  for (let k = 0; k < G.length; k += 4) { G[k] = G[k + 1] = G[k + 2] = 0; G[k + 3] = 255; }
+  for (const { sp, n, D, gap } of list) {
+    if (!D) continue;
+    const gain = 0.34 * Math.min(1, gap * DPR / cell);   // LEDs closer together than a cell share it
+    for (let i = 0, j = 0; i < n; i++, j += 3) {
+      if (D[j] + D[j + 1] + D[j + 2] <= 6) continue;
+      const u = (sp[2 * i] * DPR - X) / cell - 0.5, v = (sp[2 * i + 1] * DPR - Y) / cell - 0.5, cx = Math.floor(u), cy = Math.floor(v);
+      if (!(cx >= 0 && cy >= 0 && cx < gw - 1 && cy < gh - 1)) continue;
+      const fx = u - cx, fy = v - cy, k = 4 * (cy * gw + cx);
+      for (let q = 0; q < 4; q++) {
+        const a = gain * (q & 1 ? fx : 1 - fx) * (q & 2 ? fy : 1 - fy), o = k + (q & 1 ? 4 : 0) + (q & 2 ? 4 * gw : 0);
+        G[o] += D[j] * a; G[o + 1] += D[j + 1] * a; G[o + 2] += D[j + 2] * a;
+      }
+    }
+  }
+  P.gcv.getContext('2d').putImageData(P.gimg, 0, 0);
+  ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(P.gcv, X, Y, gw * cell, gh * cell);
+  ctx.globalCompositeOperation = 'source-over';
+}
+// A colour of the look as the picture holds it (blue, green, red)
+function packed(col) {
+  if (packed.of !== col) {
+    ctx.save(); ctx.fillStyle = col; const m = /^#([0-9a-f]{6})$/i.exec(ctx.fillStyle); ctx.restore();   // read back as #rrggbb, whatever way the look writes it
+    const v = m ? parseInt(m[1], 16) : 0x1a1a1a;
+    packed.of = col; packed.v = ((v & 255) << 16) | (v & 0xff00) | (v >> 16);
+  }
+  return packed.v;
+}
 /* ---------- the pixels as a mask over the content ---------- */
 // Drawing every pixel as its own circle in its own colour (drawDots) costs a separate fill per colour: thousands for
 // moving content, and the browser draws them all on one thread, which also delays the output. Here the pixels'
@@ -228,10 +322,22 @@ function dotsMasked() {
     clearTimeout(dotLayers.timer);
     dotLayers.timer = setTimeout(redrawStage, MASK_SETTLE + 20);
   }
-  const at = dotLayers.view, live = dotLayers.live.size ? project.fixtures.filter(f => dotLayers.live.has(f.id)) : [];
-  if (lvKey !== dotLayers.levels) { dotLayers.levels = lvKey; drawDotLayer(mask, project.fixtures.filter(f => !dotLayers.live.has(f.id)), true, at.z, at.ox, at.oy, lv, rimmed); }
   // the layers as drawn for `at`, placed for the view now (device pixels)
+  const at = dotLayers.view, live = dotLayers.live.size ? project.fixtures.filter(f => dotLayers.live.has(f.id)) : [];
   const s = z / at.z, place = x => x.setTransform(s, 0, 0, s, DPR * (ox - at.ox * s), DPR * (oy - at.oy * s));
+  // With a mapping from space the content under a pixel isn't what it shows: over the same rings, each in the colour it
+  // sends, all in one picture
+  if (mapped()) {
+    ctx.save(); ctx.shadowBlur = 0; place(ctx); ctx.drawImage(base, 0, 0); ctx.restore();
+    if (live.length) { ctx.save(); ctx.shadowBlur = 0; dotCircles(ctx, live, false, z, ox, oy, lv, rimmed); ctx.restore(); }
+    drawDotPicture(project.fixtures.map(f => {
+      const P = f._pts, n = f._n, sp = f._sp && f._sp.length === 2 * n ? f._sp : (f._sp = new Float32Array(2 * n));
+      for (let i = 0; i < 2 * n; i += 2) { sp[i] = P[i] * z + ox; sp[i + 1] = P[i + 1] * z + oy; }
+      return { sp, n, D: f._disp, r: dotRadius(f) };
+    }));
+    return true;
+  }
+  if (lvKey !== dotLayers.levels) { dotLayers.levels = lvKey; drawDotLayer(mask, project.fixtures.filter(f => !dotLayers.live.has(f.id)), true, at.z, at.ox, at.oy, lv, rimmed); }
   let through = mask;
   if (live.length) {   // the mask with the circles of what moves
     through = layerCanvas('liveMask');
@@ -410,8 +516,7 @@ function drawView() {
   }
   // The pixels: with many on screen, the content seen through their circles (dotsMasked); with few (zoomed in), or
   // while Highlight shows its patterns, each dot in the colour it sends
-  // (with a mapping from space the content under a dot isn't what it shows: each dot in the colour it sends)
-  if (mapped() || !dotsMasked()) for (const f of project.fixtures) drawDots(f);
+  if (!dotsMasked()) for (const f of project.fixtures) drawDots(f);
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;
     if (((isSel && ui.sel.size <= 6) || ui.showWiring) && f._n > 1) drawWiring(f, col);
