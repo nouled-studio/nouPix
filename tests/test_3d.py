@@ -35,6 +35,8 @@ try:
     check("no Mapping in the Content tab while the rig is flat", not ev("!!$('#mapping')"))
     check("the Inspector has no In space for a flat fixture on the canvas", (ev("ui.sel = new Set(['L']); ui.rightTab = 'inspector'; renderRight(); 0") or 0) == 0 and pg.locator('#rightBody .sec h3', has_text='In space').count() == 0)
 
+    check("nor anything written in its place", ev("[...$('#rightBody').childNodes].every(n => n.nodeType === 1)"))
+
     # ---- 2. the 3D view
     pg.click('.stagebar label:has(#v3d)'); frame()
     check("the toggle shows the rig in space, the drawing tools hidden", ev("in3d() && $('#v3d').checked && $('#rail').classList.contains('in3d')"))

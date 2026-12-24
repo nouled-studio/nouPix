@@ -40,7 +40,8 @@ function renderInspector(body) {
     project.groups.length ? row('Group', selectEl([['', 'None'], ...project.groups.map(g => [g.id, groupName(g)])], f.group ?? '', v => setFixtureGroup(f, v), { aria: 'Group' })) : null,
     h('div', { style: { display: 'flex', gap: '16px' } }, checkRow('Enabled', f, 'enabled', () => { commit(); }), checkRow('Locked', f, 'locked', () => { commit(); renderRight(); }))));
   body.append(arrangeSection([f]));
-  body.append(space3Section([f]));
+  const space = space3Section([f]);   // none for a flat fixture on the canvas
+  if (space) body.append(space);
 
   const G = [];
   if (f.type === 'line') {
