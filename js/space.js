@@ -1,7 +1,8 @@
 // nouPix · js/space.js
 // 3D: where each pixel is in space, and how the 2D picture is mapped onto the rig there. Every fixture keeps its 2D
 // drawing (as before) and has a place in space: a strip by its two ends (f.a3, f.b3), any other fixture by where its
-// drawing is placed and turned (f.t3: x, y, z, rx, ry, rz in degrees). A fixture without them lies flat, as drawn, so a
+// drawing is placed and turned (f.t3: x, y, z, rx, ry, rz in degrees); a path from a 3D model may run through points in
+// space of its own (f.p3: x, y, z, x, y, z…), its pixels spaced evenly along it. A fixture without them lies flat, as drawn, so a
 // project from before is a flat rig. The mapping (project.space.map) gives every pixel its place on the canvas (f._pts)
 // from where it is in space, so zones, layers, sampling, the stage and the output need nothing new: Layout (the canvas
 // as drawn, the default) keeps the 2D drawing, the others project the rig as a projector would. Space is in canvas
@@ -29,9 +30,8 @@ const SPACE_MAPS = [
     good: 'Good for domes, balls, anything round.' },
 ];
 const spaceMapOf = id => SPACE_MAPS.find(m => m.id === id) || SPACE_MAPS[0];
-// The canvas shows where each LED takes its colour; with a mapping from space that is not the drawing, which can't be
-// edited there then
-const mapFrozen = () => !!(project && project.space && project.space.map !== 'layout');
+// A mapping from space: the pixels take their colours elsewhere than where they are drawn
+const mapped = () => !!(project && project.space && project.space.map !== 'layout');
 
 function fixSpace(s) {
   const d = JSON.parse(JSON.stringify(SPACE_DEFAULT));
@@ -48,11 +48,13 @@ const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(x => typeof x ===
 // A fixture's place in space as read from a file: kept only where it makes sense, rounded, never half there
 function fixFixture3(f) {
   if (f.type === 'line' && ok3(f.a3) && ok3(f.b3)) { f.a3 = f.a3.map(r3); f.b3 = f.b3.map(r3); } else { delete f.a3; delete f.b3; }
-  if (f.type !== 'line' && isObj(f.t3) && ['x', 'y', 'z', 'rx', 'ry', 'rz'].every(k => typeof f.t3[k] === 'number' && isFinite(f.t3[k]))) {
+  if (f.type === 'path' && Array.isArray(f.p3) && f.p3.length >= 6 && f.p3.length % 3 === 0 && f.p3.every(v => typeof v === 'number' && isFinite(v))) f.p3 = f.p3.map(r3);
+  else delete f.p3;
+  if (f.type !== 'line' && !f.p3 && isObj(f.t3) && ['x', 'y', 'z', 'rx', 'ry', 'rz'].every(k => typeof f.t3[k] === 'number' && isFinite(f.t3[k]))) {
     const t = f.t3; f.t3 = { x: r3(t.x), y: r3(t.y), z: r3(t.z), rx: r3(wrap180(t.rx)), ry: r3(wrap180(t.ry)), rz: r3(wrap180(t.rz)) };
   } else delete f.t3;
 }
-const has3 = f => (f.type === 'line' ? !!f.a3 : !!f.t3);
+const has3 = f => (f.type === 'line' ? !!f.a3 : !!f.t3 || !!f.p3);
 
 /* ---------- canvas and space ---------- */
 const toWorld = (x, y, z = 0) => [x - project.settings.compW / 2, project.settings.compH / 2 - y, z];
@@ -92,6 +94,7 @@ function fx3(f, lay) {
     }
     return out;
   }
+  if (f.p3) return resample3(f.p3, f.closed, n, f.reverse);
   if (f.type !== 'line' && f.t3) {
     const T = f.t3, M = rotM(T.rx, T.ry, T.rz), [cx, cy] = center2(f);
     for (let i = 0; i < n; i++) {
@@ -104,6 +107,19 @@ function fx3(f, lay) {
   for (let i = 0; i < n; i++) { out[3 * i] = lay[2 * i] - W2; out[3 * i + 1] = H2 - lay[2 * i + 1]; }
   return out;
 }
+// n points evenly along a polyline in space (closed: back to its first point), from its end when reversed
+function resample3(P, closed, n, rev) {
+  const Q = closed ? P.concat(P.slice(0, 3)) : P, m = Q.length / 3, cum = [0], out = new Float32Array(n * 3);
+  for (let k = 1; k < m; k++) cum.push(cum[k - 1] + Math.hypot(Q[3 * k] - Q[3 * k - 3], Q[3 * k + 1] - Q[3 * k - 2], Q[3 * k + 2] - Q[3 * k - 1]));
+  const L = cum[m - 1];
+  for (let i = 0, k = 0; i < n; i++) {
+    const j = rev ? n - 1 - i : i, d = closed ? j * L / n : (n > 1 ? j * L / (n - 1) : L / 2);
+    k = 0; while (k < m - 2 && cum[k + 1] < d) k++;
+    const t = clamp((d - cum[k]) / (cum[k + 1] - cum[k] || 1), 0, 1);
+    for (let q = 0; q < 3; q++) out[3 * i + q] = Q[3 * k + q] + (Q[3 * k + 3 + q] - Q[3 * k + q]) * t;
+  }
+  return out;
+}
 // A fixture lying flat gets its place in space written down, as it is, before it is moved or turned there
 function make3(f) {
   if (has3(f)) return;
@@ -111,10 +127,11 @@ function make3(f) {
   const [x, y, z] = toWorld(...center2(f));
   f.t3 = { x: r3(x), y: r3(y), z: r3(z), rx: 0, ry: 0, rz: 0 };
 }
-function layFlat(f) { delete f.a3; delete f.b3; delete f.t3; }
+function layFlat(f) { delete f.a3; delete f.b3; delete f.t3; delete f.p3; }
 function move3(f, d) {
   make3(f);
   if (f.type === 'line') { f.a3 = f.a3.map((v, q) => r3(v + d[q])); f.b3 = f.b3.map((v, q) => r3(v + d[q])); return; }
+  if (f.p3) { f.p3 = f.p3.map((v, i) => r3(v + d[i % 3])); return; }
   f.t3.x = r3(f.t3.x + d[0]); f.t3.y = r3(f.t3.y + d[1]); f.t3.z = r3(f.t3.z + d[2]);
 }
 // Turns a fixture by deg degrees about an axis through the point c (right-handed: about Y, X turns towards -Z)
@@ -122,6 +139,7 @@ function turn3(f, axis, deg, c) {
   make3(f);
   const M = axisM(axis, deg), around = p => mulV(M, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]).map((v, q) => r3(v + c[q]));
   if (f.type === 'line') { f.a3 = around(f.a3); f.b3 = around(f.b3); return; }
+  if (f.p3) { const out = []; for (let i = 0; i < f.p3.length; i += 3) out.push(...around(f.p3.slice(i, i + 3))); f.p3 = out; return; }
   const T = f.t3, [x, y, z] = around([T.x, T.y, T.z]), [rx, ry, rz] = eulerOf(mulM(M, rotM(T.rx, T.ry, T.rz)));
   Object.assign(T, { x, y, z, rx, ry, rz });
 }
@@ -146,7 +164,8 @@ const CUBE_FACES = [   // facing, across, down, and its square in the unfolded c
   { n: [0, -1, 0], a: [1, 0, 0], b: [0, 0, -1], at: [1, 2] },
 ];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-// Writes every fixture's place on the canvas (f._pts) from its pixels in space (f._p3), by the project's map
+// Writes where every pixel takes its colour on the canvas (f._smp) from where it is in space (f._p3), by the mapping;
+// the drawing (f._pts) stays as it is
 function spaceMap(list) {
   const S = project.space, W = project.settings.compW, H = project.settings.compH, B = bounds3(list);
   if (!B) return;
@@ -201,7 +220,7 @@ function spaceMap(list) {
       if (wrapped) U -= Math.floor(U);
       out[2 * i] = 1 + U * IW; out[2 * i + 1] = 1 + V * IH;
     }
-    f._pts = out;
+    f._smp = out;
   }
 }
 

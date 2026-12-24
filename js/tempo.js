@@ -491,7 +491,7 @@ function chaseParams(L, src) {
 // Its steps, in the fixture list's order: each a list of fixtures (a group's, or one); by groups with no groups,
 // each fixture. Only those with a pixel in the zone, when there is one.
 function chaseSteps(p, z) {
-  const fx = project.fixtures.filter(f => f._pts && (!z || chaseInZone(z).has(f)));
+  const fx = project.fixtures.filter(f => f._smp && (!z || chaseInZone(z).has(f)));
   let steps;
   if (p.by === 'groups' && project.groups.length) {
     const seen = new Map();
@@ -506,7 +506,7 @@ function chaseInZone(z) {
   if (z._chaseIn && z._chaseIn.key === key) return z._chaseIn.set;
   const set = new Set();
   for (const f of project.fixtures) {
-    const P = f._pts;
+    const P = f._smp;
     if (!P) continue;
     for (let i = 0; i < P.length; i += 2) if (P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) { set.add(f); break; }
   }
@@ -546,7 +546,7 @@ function drawChase(src, L, w, h, z, t) {
       if (!s || !(v > 0.002)) continue;
       mctx.fillStyle = `rgba(${col},${v * ca})`;
       for (const f of s.fx) {
-        const P = f._pts, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
+        const P = f._smp, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
         for (let i2 = 0; i2 < P.length; i2 += 2) mctx.fillRect((P[i2] - area.x) * sx - d / 2, top + (P[i2 + 1] - area.y) * sy - d / 2, d, d);
       }
     }
@@ -604,7 +604,7 @@ function drawFxColors(src, L, w, h, z, t) {
       const c = p.colors[s.id];
       if (!c) continue;
       for (const f of s.fx) {
-        const P = f._pts, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
+        const P = f._smp, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
         // its pixels cut out of the background first, so a see-through colour shows the layers below, not the background
         for (let i = 0; i < P.length; i += 2) mctx.clearRect((P[i] - area.x) * sx - d / 2, top + (P[i + 1] - area.y) * sy - d / 2, d, d);
         mctx.fillStyle = rgba(c);

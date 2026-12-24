@@ -413,7 +413,7 @@ function addFixtureMenu(anchor) {
     f.name = nextName(type);
     addFixture(f);
   };
-  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], ['Cube of strips…', cubeDialog], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()]]);
+  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], ['Cube of strips…', cubeDialog], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()], ['Import 3D model (OBJ, STL, glTF, DXF)…', () => $('#file3d').click()]]);
 }
 function addSourceMenu(anchor) {
   // files: the live inputs (screen, streams, camera, video input) are tiles among the sources (INPUT_TILES); files play

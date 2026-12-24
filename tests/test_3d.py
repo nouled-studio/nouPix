@@ -27,7 +27,7 @@ try:
       olm.loadProject(JSON.parse(JSON.stringify(p, replacer))); ui.rightTab = 'content'; renderRight(); })()""")
     frame()
     check("a project from before: the canvas mapping, nothing placed in space", ev("project.space.map === 'layout' && project.fixtures.every(f => !has3(f))"))
-    check("its pixels are where they are drawn", ev("project.fixtures.every(f => f._pts === f._lay)"))
+    check("its pixels take their colours where they are drawn", ev("project.fixtures.every(f => f._smp === f._pts)"))
     check("each pixel is also in space, flat where drawn (X right, Y up, the canvas's middle at 0)",
           ev("(() => { const f = fxById('L'), W = project.settings.compW, H = project.settings.compH; return Math.abs(f._p3[0] - (100 - W / 2)) < 1e-3 && Math.abs(f._p3[1] - (H / 2 - 100)) < 1e-3 && f._p3[2] === 0; })()"))
     check("the stage bar has one 3D toggle and nothing else new; three tabs on the right", ev("$$('.stagebar #v3d').length === 1 && !$('#v3bar') && $$('#rightTabs button[data-tab]').length === 3"))
@@ -65,8 +65,8 @@ try:
     ev("ui.sel.clear(); onSelection(); ui.rightTab = 'content'; renderRight()"); frame()
     check("with the rig in space, Mapping shows in the Content tab under the zones, Canvas at first", ev("$('#mapping') && $('#mapping').value") == 'layout'
           and ev("$$('#rightBody .sec').findIndex(s => s.contains($('#mapping'))) === 1"))
-    inside = "project.fixtures.every(f => { const P = f._pts; for (let i = 0; i < P.length; i += 2) if (!(P[i] >= 0 && P[i] <= project.settings.compW && P[i + 1] >= 0 && P[i + 1] <= project.settings.compH)) return false; return true; })"
-    same = lambda name: f"(() => {{ const P = project.fixtures.find(f => f.name === '{name}')._pts; let d = 0; for (let i = 2; i < P.length; i += 2) d = Math.max(d, Math.hypot(P[i] - P[0], P[i + 1] - P[1])); return d; }})()"
+    inside = "project.fixtures.every(f => { const P = f._smp; for (let i = 0; i < P.length; i += 2) if (!(P[i] >= 0 && P[i] <= project.settings.compW && P[i + 1] >= 0 && P[i + 1] <= project.settings.compH)) return false; return true; })"
+    same = lambda name: f"(() => {{ const P = project.fixtures.find(f => f.name === '{name}')._smp; let d = 0; for (let i = 2; i < P.length; i += 2) d = Math.max(d, Math.hypot(P[i] - P[0], P[i + 1] - P[1])); return d; }})()"
     pg.select_option('#mapping', 'flat'); frame()
     check("Flat, chosen in the Content tab: from the front at first, one step of undo", ev("project.space.map === 'flat' && project.space.axis === 'z'"))
     check("only what Flat needs shows: From, Turn, Scale", pg.locator('#rightBody .row .lbl', has_text='From').count() == 1 and pg.locator('#rightBody .row', has_text='Scale').count() == 1)
@@ -81,9 +81,9 @@ try:
         check(f"{m}: every pixel on the canvas", ev("project.space.map") == m and ev(inside))
     check("Frontal offers Use the 3D view", pg.locator('#rightBody button', has_text='Use the 3D view').count() == 1)
     ev("setSpace({ map: 'cylinder', axis: 'y', turn: 0 })"); frame()
-    a = ev("Array.from(project.fixtures.find(f => f.name === 'Bottom front')._pts.slice(0, 2))")
+    a = ev("Array.from(project.fixtures.find(f => f.name === 'Bottom front')._smp.slice(0, 2))")
     ev("setSpace({ turn: 90 })"); frame()
-    b = ev("Array.from(project.fixtures.find(f => f.name === 'Bottom front')._pts.slice(0, 2))")
+    b = ev("Array.from(project.fixtures.find(f => f.name === 'Bottom front')._smp.slice(0, 2))")
     w4 = ev("(project.settings.compW - 2) / 4"); dx = abs(b[0] - a[0])
     check("Cylindrical: the seam moves round with its slider", min(abs(dx - w4), abs(dx - 3 * w4)) < 4, (a, b, w4))
     ev("setSpace({ map: 'flat', axis: 'z', turn: 0, scale: 2 })"); frame()
@@ -93,8 +93,11 @@ try:
     pg.wait_for_timeout(600)
     spread = lambda name: ev(f"(() => {{ const f = project.fixtures.find(f => f.name === '{name}'), c = f._col; let d = 0; for (let i = 3; i < c.length; i += 3) d = Math.max(d, Math.abs(c[i] - c[0]) + Math.abs(c[i + 1] - c[1]) + Math.abs(c[i + 2] - c[2])); return d; }})()")
     check("on the LEDs: the strip front to back one colour, the one across a gradient", spread('Bottom left') < 12 and spread('Bottom front') > 150, (spread('Bottom left'), spread('Bottom front')))
+    sk = ev("project.fixtures.map(f => [f.x1, f.y1, Array.from(f._pts.slice(0, 2))])")
+    check("the mapping leaves the 2D drawing as it is: only where the LEDs take their colours changes", all(abs(x - p[0]) < 0.01 and abs(y - p[1]) < 0.01 for x, y, p in sk) and ev(same('Bottom left')) < 0.01, sk[:2])
     ev("ui.view3 = false; update3dUI(); setTool('line')")
-    check("on a canvas the mapping fills from space, fixtures can't be drawn", ev("ui.tool") == 'select' and ev("$('#rail').classList.contains('frozen')"))
+    check("and fixtures can still be drawn on the canvas", ev("ui.tool") == 'line')
+    ev("setTool('select')")
 
     # ---- 5. the 3D view: points of view, pick, move, orbit
     ev("set3dView(true); ui.sel.clear(); onSelection(); fit3d()"); frame(); frame()
@@ -126,6 +129,26 @@ try:
     check("dragging empty space turns the view", ev("ui.cam3.yaw") != yaw)
     d0 = ev("ui.cam3.dist"); pg.mouse.move(700, 350); pg.mouse.wheel(0, 300); frame()
     check("scrolling zooms", ev("ui.cam3.dist") > d0)
+
+    # handles: a strip's end dragged onto another's corner clicks onto it; an arrow moves along its axis only
+    ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection(); setCamView('iso'); fit3d()"); frame(); frame()
+    r0 = ev("(() => { const b = cv.getBoundingClientRect(); return [b.left, b.top]; })()")
+    hd = ev("handles3.filter(h => h.kind === 'end').map(h => [h.k, h.x, h.y])")
+    check("a strip selected in the 3D view: three arrows and its two ends as handles", len(hd) == 2 and ev("handles3.filter(h => h.kind === 'axis').length") >= 2, hd)
+    tgt = ev("(() => { const f = project.fixtures.find(f => f.name === 'Back left post'), C = cam3(); const [x, y] = proj3(C, camM(C), f.b3); return [x, y, f.b3]; })()")
+    k, ex, ey = [x for x in hd if x[0] == 'b3'][0]
+    pg.mouse.move(r0[0] + ex, r0[1] + ey); pg.mouse.down(); pg.mouse.move(r0[0] + ex + 30, r0[1] + ey + 30, steps=4); pg.mouse.move(r0[0] + tgt[0] + 5, r0[1] + tgt[1] - 4, steps=4); pg.mouse.up(); frame()
+    check("its end dragged near another strip's corner lands exactly on it, one step of undo", ev("project.fixtures.find(f => f.name === 'Top front').b3") == tgt[2], (ev("project.fixtures.find(f => f.name === 'Top front').b3"), tgt[2]))
+    ev("undo()"); frame(); frame()
+    a0 = ev("project.fixtures.find(f => f.name === 'Top front').a3.slice()")
+    ya = ev("(() => { const h = handles3.find(h => h.kind === 'axis' && h.q === 1); return [h.x1, h.y1]; })()")
+    pg.mouse.move(r0[0] + ya[0], r0[1] + ya[1]); pg.mouse.down(); pg.mouse.move(r0[0] + ya[0] + 15, r0[1] + ya[1] - 50, steps=5); pg.mouse.up(); frame()
+    a1 = ev("project.fixtures.find(f => f.name === 'Top front').a3")
+    check("the Y arrow moves it straight up, nothing else", a1[1] > a0[1] and a1[0] == a0[0] and a1[2] == a0[2], (a0, a1))
+    ev("undo()"); frame()
+    ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
+    check("the Content tab's Mapping shows its picture and the canvas and the rig with it", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas').count() == 2
+          and ev("(() => { const c = $$('#rightBody .mapprev canvas')[1], d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
 
     # ---- 6. the Inspector: typed, turned, laid flat
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection()"); frame()
@@ -184,7 +207,62 @@ try:
           rep['s']['map'] == 'layout' and rep['s']['axis'] == 'z' and rep['s']['turn'] == 360 and rep['s']['scale'] == 0.05
           and rep['s']['cam']['pitch'] == 90 and not rep['a'] and not rep['t'] and rep['c']['rx'] == -90, rep)
     ev("setSpace({ map: 'layout' })"); frame()
-    check("back to the Canvas mapping: the sketch as drawn, the places in space kept", ev("project.fixtures.every(f => f._pts === f._lay && has3(f))"))
+    check("back to the Canvas mapping: colours where drawn, the places in space kept", ev("project.fixtures.every(f => f._smp === f._pts && has3(f))"))
+    # ---- 10. 3D models: OBJ, STL, glTF, DXF
+    import struct, base64, tempfile
+    tmp = tempfile.mkdtemp()
+    C8 = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]   # a cube of 1 m
+    quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    tris = [t for q in quads for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3]))]
+    def put(name, data):
+        path = os.path.join(tmp, name); open(path, 'wb' if isinstance(data, bytes) else 'w').write(data); return path
+    obj = "o Cube\n" + "".join(f"v {x} {y} {z}\n" for x, y, z in C8) + "".join("f " + " ".join(str(i + 1) for i in q) + "\n" for q in quads)
+    obj += "o Arc\n" + "".join(f"v {2 + __import__('math').cos(a / 10 * 3.1416)} {__import__('math').sin(a / 10 * 3.1416)} 0\n" for a in range(11)) + "l " + " ".join(str(9 + i) for i in range(11)) + "\n"
+    obj += "o Points\n" + "v 3 0 0\nv 3 1 0\nv 3 0 1\np -3 -2 -1\n"
+    stl = b"\0" * 80 + struct.pack("<I", len(tris)) + b"".join(struct.pack("<12fH", 0, 0, 0, *[c * 1000 for i in t for c in C8[i]], 0) for t in tris)   # in mm
+    posb = b"".join(struct.pack("<3f", *v) for v in C8); idxb = b"".join(struct.pack("<H", i) for t in tris for i in t)
+    gltf = json.dumps({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "Box", "mesh": 0, "translation": [5, 0, 0]}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}], "buffers": [{"byteLength": len(posb) + len(idxb), "uri": "data:application/octet-stream;base64," + base64.b64encode(posb + idxb).decode()}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(posb)}, {"buffer": 0, "byteOffset": len(posb), "byteLength": len(idxb)}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3"}, {"bufferView": 1, "componentType": 5123, "count": len(tris) * 3, "type": "SCALAR"}]})
+    edges = [(a, b) for a in range(8) for b in range(a + 1, 8) if sum(C8[a][q] != C8[b][q] for q in range(3)) == 1]
+    dxf = "0\nSECTION\n2\nENTITIES\n" + "".join(f"0\nLINE\n8\n{'Top' if C8[a][2] and C8[b][2] else 'Rest'}\n10\n{C8[a][0] * 1000}\n20\n{C8[a][1] * 1000}\n30\n{C8[a][2] * 1000}\n11\n{C8[b][0] * 1000}\n21\n{C8[b][1] * 1000}\n31\n{C8[b][2] * 1000}\n" for a, b in edges) + "0\nENDSEC\n0\nEOF\n"
+    def load(path):
+        ev("olm.loadProject(JSON.parse(JSON.stringify(blankProject('M'), replacer)))"); frame()
+        pg.set_input_files('#file3d', path); pg.wait_for_selector('.m3imp', timeout=5000); frame()
+    load(put('cube.obj', obj))
+    parts = pg.locator('.m3part .m3name').all_inner_texts()
+    check("OBJ: its objects as parts, a cube's faces as its 12 edges, a line as one strip, points as dots", len(parts) == 3 and '12 strips' in parts[0] and '1 strip' in parts[1] and 'Strip' not in pg.locator('.m3part').nth(2).inner_text(), parts)
+    check("its size in the file's units (OBJ in metres, Y up)", '3 × 1 × 1 m' in pg.locator('.m3imp .mb p').first.inner_text(), pg.locator('.m3imp .mb p').first.inner_text())
+    check("60 pixels a metre: 12 strips of 60, the arc about 188, 3 dots", '911 pixels' in pg.inner_text('.m3imp .note') or '912 pixels' in pg.inner_text('.m3imp .note'), pg.inner_text('.m3imp .note'))
+    pg.click('#m3ok'); frame()
+    got = ev("project.fixtures.map(f => f.type + (f.a3 ? 'a' : '') + (f.p3 ? 'p' : '') + (f.t3 ? 't' : '') + ':' + pixelCount(f))")
+    check("imported: 12 strips by their ends, the arc a strip through its points, 3 dots in space", got.count('linea:60') == 12 and any(g.startswith('pathp:') for g in got) and got.count('dott:1') == 3, got)
+    check("each part a group, the 3D view showing them, one step of undo", ev("project.groups.map(g => g.name).join()") == 'Cube,Arc,Points' or ev("project.groups.length") >= 2 and ev("in3d()"), ev("project.groups.map(g => g.name)"))
+    check("the cube's edges meet at its corners in space, 3 at each", ev("(() => { const m = new Map(); for (const f of project.fixtures.filter(f => f.a3)) for (const p of [f.a3, f.b3]) { const k = p.join(); m.set(k, (m.get(k) || 0) + 1); } return [...m.values()].join(); })()") == '3,3,3,3,3,3,3,3')
+    check("drawn on the canvas as seen from the front", ev("project.fixtures.every(f => f.type !== 'line' || (Math.abs(f.x1 - (project.settings.compW / 2 + f.a3[0])) < 0.01 && Math.abs(f.y1 - (project.settings.compH / 2 - f.a3[1])) < 0.01))"))
+    ev("undo()"); frame()
+    check("undo takes the import back", ev("project.fixtures.length") == 0)
+    load(put('cube.stl', stl))
+    check("STL (binary): 12 triangles, only the 12 edges where they fold", '12 strips' in pg.locator('.m3part .m3name').first.inner_text() and ev("$$('.m3imp .seg button.on')[0].textContent") == 'Z')
+    pg.fill('.m3part input', '10'); frame()
+    check("10 per metre in mm: a strip of 1000 mm takes 10", '120 pixels' in pg.inner_text('.m3imp .note'), pg.inner_text('.m3imp .note'))
+    pg.click('#m3ok'); frame()
+    check("its strips 10 pixels each", ev("project.fixtures.length === 12 && project.fixtures.every(f => pixelCount(f) === 10)"))
+    load(put('box.gltf', gltf))
+    check("glTF with its data inside: the mesh named by its node, 12 strips", 'Box' in pg.locator('.m3part .m3name').first.inner_text() and '12 strips' in pg.locator('.m3part .m3name').first.inner_text())
+    pg.locator('.m3part .seg button', has_text='Dots').first.click(); frame()
+    pg.click('#m3ok'); frame()
+    check("as dots: one at each of its 8 corners", ev("project.fixtures.length === 8 && project.fixtures.every(f => f.type === 'dot' && f.t3)"))
+    load(put('cube.dxf', dxf))
+    names = pg.locator('.m3part .m3name b').all_inner_texts()
+    check("DXF: a part per layer, its lines", sorted(names) == ['Rest', 'Top'], names)
+    pg.locator('.m3part').filter(has_text='Rest').locator('.seg button', has_text='Skip').click(); pg.locator('.m3part').filter(has_text='Top').locator('.seg button', has_text='each').click()
+    pg.locator('.m3part').filter(has_text='Top').locator('input').fill('24'); frame()
+    pg.click('#m3ok'); frame()
+    check("a part skipped, the other 24 pixels each: the top square's 4 strips", ev("project.fixtures.length === 4 && project.fixtures.every(f => pixelCount(f) === 24)"))
+    pg.set_input_files('#file3d', put('bad.stl', b'not a model')); frame(); frame()
+    check("a file that is no model said so, nothing made", pg.locator('.m3imp').count() == 0 and ev("project.fixtures.length") == 4)
     check("no page errors", not errs, errs[:5])
     br.close()
 finally:

@@ -397,12 +397,10 @@ function drawView() {
   ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(`${W} × ${H}`, ox, oy - 6);
 
   if (!project.fixtures.length || !project.fixtures[0]._pts) { drawOverlays(); ctx.shadowBlur = 0; return; }
-  const frozen = mapFrozen();   // a map made from space: each fixture drawn through where its pixels landed
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;   // its group's colour, or grey
     ctx.save();
-    if (frozen) { ctx.beginPath(); for (let i = 0; i < f._n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, ...toS(f._pts[2 * i], f._pts[2 * i + 1])); }
-    else outlinePath(f, ctx);
+    outlinePath(f, ctx);
     ctx.strokeStyle = col;
     ctx.globalAlpha = isSel ? 0.95 : hov ? 0.8 : f.enabled ? 0.35 : 0.2;
     ctx.lineWidth = isSel ? 1.5 : 1;
@@ -412,12 +410,13 @@ function drawView() {
   }
   // The pixels: with many on screen, the content seen through their circles (dotsMasked); with few (zoomed in), or
   // while Highlight shows its patterns, each dot in the colour it sends
-  if (!dotsMasked()) for (const f of project.fixtures) drawDots(f);
+  // (with a mapping from space the content under a dot isn't what it shows: each dot in the colour it sends)
+  if (mapped() || !dotsMasked()) for (const f of project.fixtures) drawDots(f);
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;
     if (((isSel && ui.sel.size <= 6) || ui.showWiring) && f._n > 1) drawWiring(f, col);
     if (ui.showLabels && (z > 0.35 || isSel) && (!isSel || ui.sel.size <= 6 || hov)) {
-      const b = frozen ? { x0: f._pts[0], y0: f._pts[1] } : fixtureBounds(f);
+      const b = fixtureBounds(f);
       const [lx, ly] = toS(b.x0, b.y0);
       // over the black canvas a name is light, as in the black look; outside it, in the white look, dark
       const onCanvas = lx >= ox && lx <= ox + W * z && ly - 7 >= oy && ly - 7 <= oy + H * z;
@@ -432,7 +431,7 @@ function drawView() {
   drawGroups();
   drawSelRotate();
   const sel = selected();
-  if (sel.length === 1 && !sel[0].locked && ui.tool === 'select' && !frozen) {
+  if (sel.length === 1 && !sel[0].locked && ui.tool === 'select') {
     const f = sel[0];
     for (const hd of handlesOf(f)) {
       const [sx, sy] = toS(hd.x, hd.y);
@@ -487,7 +486,7 @@ function drawSelRotate() {
 // A selected group gets a frame around its fixtures with its name under it. A group with only some of its
 // fixtures selected, or with one under the pointer, gets a fainter dashed frame.
 function drawGroups() {
-  if (!project.groups.length || ui.tool !== 'select' || mapFrozen()) return;
+  if (!project.groups.length || ui.tool !== 'select') return;
   const hov = ui.hoverFx != null ? fxById(ui.hoverFx) : null, hovG = ui.hoverGroup != null ? ui.hoverGroup : hov && hov.group;
   if (!ui.sel.size && hovG == null) return;
   const info = new Map();   // group id → its fixtures and how many of them are selected
@@ -656,29 +655,21 @@ const rectOf = (x0, y0, x1, y1) => ({ x: Math.min(x0, x1), y: Math.min(y0, y1), 
 
 /* ---------- hit testing ---------- */
 function hitFixture(x, y) {
-  const tol = 7 / ui.view.zoom, frozen = mapFrozen();
+  const tol = 7 / ui.view.zoom;
   let best = null, bd = Infinity;
   for (let i = project.fixtures.length - 1; i >= 0; i--) {
     const f = project.fixtures[i];
     if (f.locked) continue;
-    const d = frozen ? distPts(f, x, y) : distFixture(f, x, y, tol);
+    const d = distFixture(f, x, y, tol);
     if (d < tol && d < bd) { best = f; bd = d; }
   }
   return best;
-}
-// On a map made from space a fixture is where its pixels landed: the distance to the line through them
-function distPts(f, x, y) {
-  const P = f._pts, n = f._n;
-  if (!P || !n) return Infinity;
-  let d = n === 1 ? Math.hypot(x - P[0], y - P[1]) : Infinity;
-  for (let i = 1; i < n; i++) d = Math.min(d, distSeg(x, y, P[2 * i - 2], P[2 * i - 1], P[2 * i], P[2 * i + 1]));
-  return d;
 }
 // Handles of the frame around the selection: eight on the frame to resize and a round one above it to turn, all
 // turning with the frame. Several fixtures (or a whole group) get them, and so does one circle, oval or path
 // (a path keeps its point handles too). A matrix has its own; a line resizes and turns by its ends.
 function selHandles() {
-  if (ui.tool !== 'select' || mapFrozen()) return [];
+  if (ui.tool !== 'select') return [];
   const list = rotatable();
   if (!list.length || (list.length === 1 && (list[0].type === 'matrix' || list[0].type === 'line' || list[0].type === 'dot'))) return [];
   const F = selFrame(list), z = ui.view.zoom, pad = 10 / z, hw = F.w / 2 + pad, hh = F.h / 2 + pad, hs = [];
@@ -697,7 +688,6 @@ function selCursor(hd) {
   return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][k];
 }
 function hitHandle(sx, sy) {
-  if (mapFrozen()) return null;
   if (!drag) for (const hd of selHandles().reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
   const sel = selected();
   if (sel.length !== 1 || sel[0].locked) return null;
@@ -792,8 +782,7 @@ cv.addEventListener('pointerdown', e => {
   if (e.button === 1 || e.button === 2 || spaceHeld) { drag = { kind: 'pan', sx, sy, vx: ui.view.x, vy: ui.view.y, button: e.button, space: spaceHeld }; cv.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return;
   if (ui.outputMode === 'pixel' && !spaceHeld) { const hp = hoverPixel(x, y); if (hp) { pickPixel(hp.f, hp.i); return; } }
-  // an operator selects to look, and nothing moves; nor on a map made from space (3D), where zones still can
-  if (mappingLocked() || (mapFrozen() && ui.tool !== 'zone')) {
+  if (mappingLocked()) {   // an operator selects to look; nothing moves
     const f = hitFixture(x, y);
     if (f) ui.sel = new Set(stagePick(f)); else ui.sel.clear();
     onSelection();
@@ -1040,9 +1029,7 @@ function finishPath() {
 }
 function setTool(t) {
   if (mappingLocked()) t = 'select';
-  // fixtures and zones are drawn on the canvas: a tool for them leaves the 3D view; on a canvas the mapping fills from
-  // space, fixtures aren't drawn
-  if (t !== 'select' && t !== 'zone' && mapFrozen()) { toast('The mapping places the LEDs from space: set it to Canvas in the Content tab to draw fixtures here.'); t = 'select'; }
+  // fixtures and zones are drawn on the canvas: a tool for them leaves the 3D view
   if (t !== 'select' && in3d()) { ui.view3 = false; savePrefs(); update3dUI(); redrawStage(); }
   if (pathDraft && t !== ui.tool) { if (pathDraft.pts.length >= 4) pathFromDraft(); else pathDraft = null; }
   ui.tool = t;

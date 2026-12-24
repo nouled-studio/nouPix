@@ -242,7 +242,7 @@ void main() {
         const pts = new Float32Array(n * 4);
         let q = 0, c = 0;
         for (const f of list) {
-          const P = f._pts;
+          const P = f._smp;
           for (let i = 0; i < f._n; i++, q++) {
             const x = Math.floor(P[2 * i]), y = Math.floor(P[2 * i + 1]);
             if (!(x >= bb.x0 && x <= bb.x1 && y >= bb.y0 && y <= bb.y1)) continue;
@@ -447,7 +447,7 @@ function sampleArea(bb) {
   if (readBuf.length < rw * rh * 4) readBuf = new Uint8Array(rw * rh * 4);
   mixer.read(bb.x0, H - 1 - bb.y1, rw, rh, readBuf);
   for (const f of project.fixtures) {
-    const out = f._col, P = f._pts, n = f._n;
+    const out = f._col, P = f._smp, n = f._n;
     for (let i = 0; i < n; i++) {
       const x = Math.floor(P[2 * i]), y = Math.floor(P[2 * i + 1]);
       const j = 3 * i;

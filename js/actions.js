@@ -79,7 +79,7 @@ function addZone(rect) {
 }
 function fixtureRect(list, pad = 0) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const f of list) { const P = f._pts || computePoints(f); for (let i = 0; i < P.length; i += 2) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); } }
+  for (const f of list) { const P = f._smp || computePoints(f); for (let i = 0; i < P.length; i += 2) { x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]); } }
   return x1 < x0 ? null : { x: Math.floor(x0 - pad), y: Math.floor(y0 - pad), w: Math.ceil(x1 - x0 + 2 * pad), h: Math.ceil(y1 - y0 + 2 * pad) };
 }
 function newZoneFromUI() {
@@ -208,7 +208,7 @@ function fixturesInZone(z) {
   const out = [];
   let px = 0;
   for (const f of project.fixtures) {
-    const P = f._pts; let k = 0;
+    const P = f._smp; let k = 0;
     if (P) for (let i = 0; i < P.length; i += 2) if (P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) k++;
     if (k) { out.push(f); px += k; }
   }

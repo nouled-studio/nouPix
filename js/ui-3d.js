@@ -23,6 +23,7 @@ function fit3d() {
   if (!B) { C.t = [0, 0, 0]; C.dist = Math.max(project.settings.compW, project.settings.compH) * 1.6; return; }
   C.t = B.c.slice();
   C.dist = Math.max(200, Math.hypot(...B.size) * 1.5);
+  C.n = project.fixtures.length;
   redrawStage();
 }
 function setCamView(v) { const C = cam3(); [C.yaw, C.pitch] = CAM_VIEWS[v]; redrawStage(); }
@@ -78,7 +79,9 @@ function stampEnd() {
   ctx.drawImage(stampCv, 0, 0, VW, VH);
 }   // the fixtures as last drawn on screen, for picking: [{ f, sp }]
 function draw3d() {
-  const C = cam3(), M = camM(C);
+  const C = cam3();
+  if (C.n !== project.fixtures.length) fit3d();   // fixtures added or removed: all of them in view
+  const M = camM(C);
   // black in both looks, as the canvas: the LEDs' light reads best on it
   ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
   const list = project.fixtures.filter(f => f._p3 && f._n);
@@ -108,6 +111,7 @@ function draw3d() {
   if (stamp3) stampEnd();
   if (patching) drawCables(shown, where);
   drawLabels3(shown, where);
+  drawHandles3(C, M);
   if (project.space.map !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(`${spaceMapOf(project.space.map).name} mapping`, 76, VH - 14); }
 }
 // A grid on the floor under the rig, in round steps
@@ -248,6 +252,71 @@ function drawLabels3(shown, where) {
   ctx.restore();
 }
 
+/* ---------- handles: arrows to move along an axis, a strip's ends to drag onto corners ---------- */
+let handles3 = [];
+const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+function drawHandles3(C, M) {
+  handles3 = [];
+  if (mappingLocked() || ui.tool !== 'select') return;
+  const sel = selected().filter(f => !f.locked && f._p3);
+  if (!sel.length) return;
+  const B = bounds3(sel), [cx, cy, d, s] = proj3(C, M, B.c);
+  if (d <= 0) return;
+  const len = 64 / s, cols = [SC.first, SC.canvasSel, SC.canvasInk];
+  ctx.save(); ctx.lineWidth = 2;
+  AXIS3.forEach((e, q) => {
+    const [x1, y1, d1] = proj3(C, M, B.c.map((v, k) => v + e[k] * len));
+    if (d1 <= 0 || Math.hypot(x1 - cx, y1 - cy) < 8) return;   // pointing at the camera: no use
+    const a = Math.atan2(y1 - cy, x1 - cx);
+    ctx.strokeStyle = ctx.fillStyle = cols[q];
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x1 + Math.cos(a) * 8, y1 + Math.sin(a) * 8); ctx.lineTo(x1 + Math.cos(a + 2.6) * 7, y1 + Math.sin(a + 2.6) * 7); ctx.lineTo(x1 + Math.cos(a - 2.6) * 7, y1 + Math.sin(a - 2.6) * 7); ctx.fill();
+    handles3.push({ kind: 'axis', q, x0: cx, y0: cy, x1, y1, len });
+  });
+  if (sel.length === 1 && sel[0].type === 'line') {
+    const f = sel[0];
+    for (const [k, two] of [['a3', false], ['b3', true]]) {
+      const p = f[k] || toWorld(two ? f.x2 : f.x1, two ? f.y2 : f.y1), [x, y, dd] = proj3(C, M, p);
+      if (dd <= 0) continue;
+      ctx.fillStyle = SC.canvasSel; ctx.strokeStyle = SC.canvas; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.rect(x - 4.5, y - 4.5, 9, 9); ctx.fill(); ctx.stroke();
+      handles3.push({ kind: 'end', f, k, two, x, y, p });
+    }
+  }
+  ctx.restore();
+}
+function hitHandle3(sx, sy) {
+  const end = handles3.find(hd => hd.kind === 'end' && Math.abs(hd.x - sx) <= 7 && Math.abs(hd.y - sy) <= 7);
+  if (end) return end;
+  return handles3.find(hd => hd.kind === 'axis' && distSeg(sx, sy, hd.x0 + (hd.x1 - hd.x0) * 0.3, hd.y0 + (hd.y1 - hd.y0) * 0.3, hd.x1, hd.y1) <= 7) || null;
+}
+// Where fixtures start and end in space, on screen: corners to snap onto
+function endsOnScreen(skip) {
+  const C = cam3(), M = camM(C), out = [];
+  for (const f of project.fixtures) {
+    if (skip.has(f.id) || !f._p3 || !f._n) continue;
+    const P = f._p3, n = f._n;
+    for (const i of n > 1 ? [0, n - 1] : [0]) { const p = [P[3 * i], P[3 * i + 1], P[3 * i + 2]], [x, y, d] = proj3(C, M, p); if (d > 0) out.push({ p, x, y }); }
+    if (f.type === 'line' && f.a3) for (const p of [f.a3, f.b3]) { const [x, y, d] = proj3(C, M, p); if (d > 0) out.push({ p, x, y }); }
+  }
+  return out;
+}
+const nearestEnd = (list, x, y, within = 10) => list.reduce((best, e) => { const d = Math.hypot(e.x - x, e.y - y); return d < within && (!best || d < best.d) ? { e, d } : best; }, null);
+const keep3 = g => ({ a3: g.a3 && g.a3.slice(), b3: g.b3 && g.b3.slice(), t3: g.t3 && Object.assign({}, g.t3), p3: g.p3 && g.p3.slice(), had: has3(g) });
+function back3(f, o) {
+  layFlat(f);
+  if (!o.had) return;
+  if (o.a3) { f.a3 = o.a3.slice(); f.b3 = o.b3.slice(); }
+  if (o.t3) f.t3 = Object.assign({}, o.t3);
+  if (o.p3) f.p3 = o.p3.slice();
+}
+// the plane through p that faces the camera most: the floor, the front or a side
+function facingPlane() {
+  const M = camM(cam3()), look = [M[6], M[7], M[8]], ax = [0, 1, 2].reduce((a, q) => (Math.abs(look[q]) > Math.abs(look[a]) ? q : a), 0), n = [0, 0, 0];
+  n[ax] = 1;
+  return n;
+}
+
 /* ---------- picking and the pointer ---------- */
 // The fixture nearest the pointer on screen, within 8 pixels of its line or its LEDs
 function hit3(sx, sy) {
@@ -268,6 +337,18 @@ function down3(e, sx, sy) {
   if (e.button !== 0) return;
   const g = gizmo3.find(q => Math.hypot(q.x - sx, q.y - sy) <= 9);
   if (g) { setCamView(g.v); return; }
+  const hd = !mappingLocked() && hitHandle3(sx, sy);
+  if (hd && hd.kind === 'axis') {
+    const L = Math.hypot(hd.x1 - hd.x0, hd.y1 - hd.y0), list = selected().filter(x => !x.locked);
+    drag3 = { kind: 'axis', q: hd.q, sx, sy, dir: [(hd.x1 - hd.x0) / L, (hd.y1 - hd.y0) / L], ppu: L / hd.len, origs: new Map(list.map(x => [x.id, keep3(x)])), moved: false };
+    cv.style.cursor = 'grabbing';
+    return;
+  }
+  if (hd && hd.kind === 'end') {
+    drag3 = { kind: 'end', f: hd.f, k: hd.k, sx, sy, n: facingPlane(), p0: hd.p.slice(), orig: keep3(hd.f), ends: endsOnScreen(new Set([hd.f.id])), moved: false };
+    cv.style.cursor = 'crosshair';
+    return;
+  }
   const f = hit3(sx, sy);
   if (f) {
     const pick = stagePick(f);
@@ -277,11 +358,11 @@ function down3(e, sx, sy) {
     } else if (!ui.sel.has(f.id)) { ui.sel = new Set(pick); onSelection(); }
     if (mappingLocked()) return;
     // moving: on the plane through the point pressed that faces the camera most (floor, front or side)
-    const list = selected().filter(g => !g.locked), r = ray3(sx, sy), C = cam3(), M = camM(C);
-    const look = [M[6], M[7], M[8]], ax = [0, 1, 2].reduce((a, q) => (Math.abs(look[q]) > Math.abs(look[a]) ? q : a), 0);
-    const n = [0, 0, 0]; n[ax] = 1;
+    const list = selected().filter(g => !g.locked), r = ray3(sx, sy), n = facingPlane(), ids = new Set(list.map(x => x.id));
     const B = bounds3([f]), p0 = onPlane(r, B ? B.c : [0, 0, 0], n) || (B ? B.c : [0, 0, 0]);
-    drag3 = { kind: 'move', sx, sy, n, p0, plane: B ? B.c : p0, origs: new Map(list.map(g => [g.id, { a3: g.a3 && g.a3.slice(), b3: g.b3 && g.b3.slice(), t3: g.t3 && Object.assign({}, g.t3), had: has3(g) }])), moved: false };
+    // the ends of what moves, to snap onto the ends of the rest
+    const mine = list.flatMap(x => { const P = x._p3, m = x._n; return P && m ? (m > 1 ? [0, m - 1] : [0]).map(i => [P[3 * i], P[3 * i + 1], P[3 * i + 2]]) : []; });
+    drag3 = { kind: 'move', sx, sy, n, p0, plane: B ? B.c : p0, origs: new Map(list.map(g => [g.id, keep3(g)])), mine, ends: endsOnScreen(ids), moved: false };
     return;
   }
   drag3 = { kind: 'orbit', sx, sy, yaw: cam3().yaw, pitch: cam3().pitch, moved: false, add: e.shiftKey || e.metaKey || e.ctrlKey };
@@ -289,9 +370,9 @@ function down3(e, sx, sy) {
 }
 function move3d(e, sx, sy) {
   if (!drag3) {
-    const f = hit3(sx, sy), was = ui.hoverFx;
+    const hd = hitHandle3(sx, sy), f = hd ? null : hit3(sx, sy), was = ui.hoverFx;
     ui.hoverFx = f ? f.id : null;
-    cv.style.cursor = f ? 'move' : gizmo3.some(q => Math.hypot(q.x - sx, q.y - sy) <= 9) ? 'pointer' : 'grab';
+    cv.style.cursor = hd ? (hd.kind === 'end' ? 'crosshair' : 'grab') : f ? 'move' : gizmo3.some(q => Math.hypot(q.x - sx, q.y - sy) <= 9) ? 'pointer' : 'grab';
     if (was !== ui.hoverFx) redrawStage();
     return;
   }
@@ -304,18 +385,38 @@ function move3d(e, sx, sy) {
     C.t = d.t.map((v, q) => v + right[q] * dx + up[q] * dy);
     redrawStage(); return;
   }
+  const g = project.settings.grid, grid = v => (ui.snap && !e.altKey && g > 0 ? Math.round(v / g) * g : v);
+  const apply = dl => { for (const [id, o] of d.origs) { const f = fxById(id); if (f) { back3(f, o); move3(f, dl); } } markGeom(); syncInspector(); redrawStage(); };
+  if (d.kind === 'axis' && d.moved) {
+    const t = grid(((sx - d.sx) * d.dir[0] + (sy - d.sy) * d.dir[1]) / d.ppu);
+    apply(AXIS3[d.q].map(v => v * t));
+    return;
+  }
   if (d.kind === 'move' && d.moved) {
     const p = onPlane(ray3(sx, sy), d.plane, d.n);
     if (!p) return;
     let dl = p.map((v, q) => v - d.p0[q]);
     if (e.shiftKey) { const q = [0, 1, 2].reduce((a, k) => (Math.abs(dl[k]) > Math.abs(dl[a]) ? k : a), 0); dl = dl.map((v, k) => (k === q ? v : 0)); }
-    const g = project.settings.grid;
-    if (ui.snap && !e.altKey && g > 0) dl = dl.map(v => Math.round(v / g) * g);
-    for (const [id, o] of d.origs) {
-      const f = fxById(id); if (!f) continue;
-      if (o.had) { if (f.type === 'line') { f.a3 = o.a3.slice(); f.b3 = o.b3.slice(); } else f.t3 = Object.assign({}, o.t3); } else layFlat(f);
-      move3(f, dl);
+    dl = dl.map(grid);
+    // an end of what moves close to an end of the rest on screen: it clicks onto it (Alt: free)
+    if (!e.altKey) {
+      const C = cam3(), M = camM(C);
+      let best = null;
+      for (const m of d.mine) { const w = m.map((v, q) => v + dl[q]), [x, y] = proj3(C, M, w), hit = nearestEnd(d.ends, x, y); if (hit && (!best || hit.d < best.d)) best = { d: hit.d, dl: hit.e.p.map((v, q) => v - m[q]) }; }
+      if (best) dl = best.dl;
     }
+    apply(dl);
+    return;
+  }
+  if (d.kind === 'end' && d.moved) {
+    let p = onPlane(ray3(sx, sy), d.p0, d.n);
+    if (!p) return;
+    if (e.shiftKey) { const dl = p.map((v, q) => v - d.p0[q]), q = [0, 1, 2].reduce((a, k) => (Math.abs(dl[k]) > Math.abs(dl[a]) ? k : a), 0); p = d.p0.map((v, k) => (k === q ? p[k] : v)); }
+    const hit = !e.altKey && nearestEnd(d.ends, sx, sy);
+    p = hit ? hit.e.p.slice() : p.map(grid);
+    back3(d.f, d.orig); make3(d.f);
+    d.f[d.k] = p.map(r3);
+    d.snapped = !!hit;
     markGeom(); syncInspector(); redrawStage();
   }
 }
@@ -324,7 +425,7 @@ function up3(e, sx, sy) {
   if (!d) return;
   cv.style.cursor = '';
   if (d.kind === 'orbit' && !d.moved && !d.add && ui.sel.size) { ui.sel.clear(); onSelection(); }
-  if (d.kind === 'move' && d.moved) { commit({ lists: false }); renderRight(); }
+  if ((d.kind === 'move' || d.kind === 'axis' || d.kind === 'end') && d.moved) { commit({ lists: false }); renderRight(); }
   if (d.kind === 'pan' && d.button === 2 && !d.moved && e.type === 'pointerup') {
     const f = hit3(sx, sy);
     if (f && !mappingLocked()) fixtureMenu(e, f, stagePick(f));
@@ -345,16 +446,15 @@ function dbl3(sx, sy) {
 // 3D view: the rig in space on the stage, or the canvas (where zones are drawn, and where the mapping puts each LED)
 function set3dView(on) {
   ui.view3 = !!on;
-  if (on) { setTool('select'); if (!ui.cam3) fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
+  if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
   savePrefs(); update3dUI(); redrawStage();
 }
 function update3dUI() {
   const box = $('#v3d');
   if (!box) return;
   box.checked = in3d();
-  // the drawing tools work on the canvas: not in the 3D view, nor on a canvas the mapping fills from space (zones still)
+  // the drawing tools work on the canvas, not in the 3D view
   $('#rail').classList.toggle('in3d', in3d());
-  $('#rail').classList.toggle('frozen', !in3d() && mapFrozen());
   $('#zoomLbl').hidden = in3d();
 }
 function init3dUI() {
@@ -363,15 +463,68 @@ function init3dUI() {
 }
 
 /* ---------- the mapping, in the Content tab ---------- */
+// Each mapping's picture, beside its name
+const MAP_ICONS = {
+  layout: '<rect x="3" y="5" width="24" height="20"/><path d="M4 22l7-9 5 6 4-4 6 7"/>',
+  flat: '<path d="M4 8h10v16H4z M14 12l12-4v16l-12-4"/>',
+  frontal: '<path d="M3 15s5-8 12-8 12 8 12 8-5 8-12 8S3 15 3 15z"/><circle cx="15" cy="15" r="3.5"/>',
+  cubic: '<path d="M11 4h8v8h-8zM3 12h8v8H3zM11 12h8v8h-8zM19 12h8v8h-8zM11 20h8v8h-8z"/>',
+  cylinder: '<ellipse cx="15" cy="7" rx="9" ry="3"/><path d="M6 7v16c0 1.7 4 3 9 3s9-1.3 9-3V7"/>',
+  sphere: '<circle cx="15" cy="15" r="11"/><ellipse cx="15" cy="15" rx="5" ry="11"/><path d="M4 15h22"/>',
+};
+// The test picture of the preview: the hue across, light to dark down, a grid every eighth
+// (the LEDs on the rig take the colours only: on the grid's lines they would all read white)
+function testUV(u, v, grid = true) {
+  if (grid && (Math.abs(u * 8 - Math.round(u * 8)) < 0.035 || Math.abs(v * 8 - Math.round(v * 8)) < 0.045)) return [235, 235, 235];
+  const h6 = ((u % 1) + 1) % 1 * 6, k = h6 - Math.floor(h6), val = 255 * (1 - 0.65 * clamp(v, 0, 1)), p = val * 0.12, q = val * (1 - 0.88 * k), t = val * (0.12 + 0.88 * k);
+  return [[val, t, p], [q, val, p], [p, val, t], [p, q, val], [t, p, val], [val, p, q]][Math.floor(h6) % 6].map(Math.round);
+}
+// The mapping shown on this rig: the canvas with where each LED takes its colour, and the rig in space lit by it
+let mapPrev = null;
+function drawMapPreview() {
+  if (!mapPrev || !mapPrev.a.isConnected) return;
+  if (geomDirty) rebuildGeometry();
+  stageLook();
+  const W = project.settings.compW, H = project.settings.compH, A = mapPrev.a, B = mapPrev.b, aw = A.width, ah = A.height;
+  const ca = A.getContext('2d'), img = ca.createImageData(aw, ah);
+  for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) { const c = testUV(x / aw, y / ah), k = 4 * (y * aw + x); img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255; }
+  ca.putImageData(img, 0, 0);
+  const list = project.fixtures.filter(f => f._smp && f._p3), total = list.reduce((a, f) => a + f._n, 0), step = Math.max(1, Math.ceil(total / 4000));
+  ca.fillStyle = '#000';
+  for (const f of list) for (let i = 0; i < f._n; i += step) ca.fillRect(f._smp[2 * i] / W * aw - 2, f._smp[2 * i + 1] / H * ah - 2, 4, 4);
+  ca.fillStyle = '#fff';
+  for (const f of list) for (let i = 0; i < f._n; i += step) ca.fillRect(f._smp[2 * i] / W * aw - 1, f._smp[2 * i + 1] / H * ah - 1, 2, 2);
+  // the rig, from the 3D view's point of view (or at an angle), fitted, each LED in the colour of the test picture under it
+  const cb = B.getContext('2d'), bw = B.width, bh = B.height, C = ui.cam3 || { yaw: -35, pitch: 25 }, M = camM(C);
+  cb.fillStyle = SC.canvas; cb.fillRect(0, 0, bw, bh);
+  const pts = [];
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const f of list) for (let i = 0; i < f._n; i += step) {
+    const v = mulV(M, [f._p3[3 * i], f._p3[3 * i + 1], f._p3[3 * i + 2]]);
+    pts.push([v[0], -v[1], v[2], f._smp[2 * i] / W, f._smp[2 * i + 1] / H]);
+    x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); y0 = Math.min(y0, -v[1]); y1 = Math.max(y1, -v[1]);
+  }
+  if (!pts.length) return;
+  const k = Math.min((bw - 16) / Math.max(1e-6, x1 - x0), (bh - 16) / Math.max(1e-6, y1 - y0)), ox = (bw - (x1 - x0) * k) / 2, oy = (bh - (y1 - y0) * k) / 2;
+  pts.sort((a, b) => a[2] - b[2]);
+  for (const [x, y, , u, v] of pts) { const c = testUV(u, v, false); cb.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; cb.fillRect(ox + (x - x0) * k - 1.5, oy + (y - y0) * k - 1.5, 3, 3); }
+}
 // Shown once the rig is in space (or a mapping is chosen): a flat rig takes the canvas as it is
 const mappingShown = () => project.space.map !== 'layout' || project.fixtures.some(has3);
 function mappingSection() {
-  const S = project.space, m = spaceMapOf(S.map), live = () => { markGeom(); redrawStage(); }, hard = () => setSpace({});
+  const S = project.space, m = spaceMapOf(S.map), live = () => { markGeom(); redrawStage(); drawMapPreview(); }, hard = () => setSpace({});
   const pick = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), S.map, v => { const x = spaceMapOf(v), p = { map: v }; if (x.axis) p.axis = x.axis; setSpace(p); renderRight(); update3dUI(); }, { aria: 'Mapping onto the rig', id: 'mapping' });
-  const rows = [tipRow(row('Mapping', pick), `${m.about} ${m.good}`)];
-  if (m.axes) rows.push(row(m.id === 'flat' ? 'From' : 'Axis', seg(m.id === 'flat' ? [['z', 'Front'], ['x', 'Side'], ['y', 'Top']] : [['x', 'X'], ['y', 'Y'], ['z', 'Z']], S.axis, v => setSpace({ axis: v }))));
+  // a picture of each mapping, then this rig with it: the canvas with where each LED takes its colour → the rig lit by it
+  const W = project.settings.compW, H = project.settings.compH, pw = 264, ph = clamp(Math.round(pw * H / W), 60, 200);
+  const a = h('canvas', { width: pw, height: ph, 'aria-label': 'The canvas: where each LED takes its colour' }), b = h('canvas', { width: pw, height: ph, 'aria-label': 'The rig in space, lit by it' });
+  mapPrev = { a, b };
+  requestAnimationFrame(drawMapPreview);
+  const rows = [tipRow(row('Mapping', h('div', { class: 'mapsel' }, svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[m.id]}</svg>`), pick)), `${m.about} ${m.good}`),
+    h('div', { class: 'mapprev' }, h('figure', null, a, h('figcaption', null, 'Canvas')), h('span', { class: 'arr', 'aria-hidden': 'true' }, '→'), h('figure', null, b, h('figcaption', null, 'Rig'))),
+    h('p', { class: 'note mapnote' }, m.short + '.')];
+  if (m.axes) rows.push(row(m.id === 'flat' ? 'From' : 'Axis', seg(m.id === 'flat' ? [['z', 'Front'], ['x', 'Side'], ['y', 'Top']] : [['x', 'X'], ['y', 'Y'], ['z', 'Z']], S.axis, v => { setSpace({ axis: v }); drawMapPreview(); })));
   if (m.id === 'frontal') rows.push(row('View', h('button', { class: 'btn', type: 'button', title: 'Project from where the 3D view looks now', onclick: () => {
-    const C = cam3(); setSpace({ cam: { yaw: r3(C.yaw), pitch: r3(C.pitch) } }); toast('Frontal now projects from the 3D view’s point of view.');
+    const C = cam3(); setSpace({ cam: { yaw: r3(C.yaw), pitch: r3(C.pitch) } }); drawMapPreview(); toast('Frontal now projects from the 3D view’s point of view.');
   } }, 'Use the 3D view')));
   if (m.id !== 'layout' && m.id !== 'frontal') rows.push(sliderRow(m.id === 'cylinder' || m.id === 'sphere' ? 'Seam' : 'Turn', S, 'turn', { min: -180, max: 180, step: 1, wrap: true, fmt: v => Math.round(v) + '°', onInput: live, onCommit: hard }));
   if (m.id !== 'layout') rows.push(sliderRow('Scale', S, 'scale', { min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2) + '×', onInput: live, onCommit: hard }));

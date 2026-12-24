@@ -173,7 +173,7 @@ function touchMap(z) {
   if (!z) return [];
   const all = [];
   for (const f of project.fixtures) {
-    const P = f._pts;
+    const P = f._smp;
     if (!P || f.enabled === false) continue;
     for (let i = 0; i < P.length; i += 2) if (P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) all.push((P[i] - z.x) / z.w, (P[i + 1] - z.y) / z.h);
   }

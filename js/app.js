@@ -425,6 +425,7 @@ function initUI() {
   onFile('#fileMedia', addMediaFile);
   onFile('#fileSvg', importSvgDialog);
   onFile('#fileMad', importMadDialog);
+  onFile('#file3d', import3dDialog);
   onFile('#fileGuide', setGuideFile);
   // drop files anywhere
   document.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
