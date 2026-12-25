@@ -236,39 +236,49 @@ function drawLabels3(shown, where) {
 
 /* ---------- handles: arrows to move along an axis, rings to turn about one, a strip's ends to drag onto corners ---------- */
 let handles3 = [], hot3 = '';   // hot3: the arrow or ring pointed at (its kind and axis)
-const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], RING3 = 90;   // RING3: the rings' radius on screen, outside the arrows
+const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], RING3 = 44, ARROW3 = 60;   // on screen: the rings' radius, the arrows' length through them
 // A point of the ring round an axis, its angle counted as turn3 turns (right-handed)
 const ringAt = (c, q, r, a) => { const p = c.slice(); p[(q + 1) % 3] += Math.cos(a) * r; p[(q + 2) % 3] += Math.sin(a) * r; return p; };
-// The rings, thin, their far half fainter: one for each axis that turning about does something, so a strip lying along an axis
-// has two and a dot none. While one is dragged, that one alone, with how far it has turned
+// The rings, one fine line each, bright on the side towards the eye and fading round the back: one for each axis that turning
+// about does something, so a strip lying along an axis has two and a dot none; red when pointed at. While one is dragged, it
+// alone: a mark every 15° from where it was held, and how far it has turned, in red with its angle
 function drawRings3(C, M, B, c, d, s) {
-  const r = RING3 / s, most = Math.max(...B.size), T = drag3 && drag3.kind === 'turn' ? drag3 : null, cols = [SC.first, SC.canvasSel, SC.canvasInk];
+  const r = RING3 / s, most = Math.max(...B.size), T = drag3 && drag3.kind === 'turn' ? drag3 : null, N = 96;
   if (!T && !(most > 0.5)) return;
   AXIS3.forEach((_, q) => {
     if (T ? T.q !== q : Math.max(B.size[(q + 1) % 3], B.size[(q + 2) % 3]) < most * 0.01) return;
-    const P = Array.from({ length: 73 }, (_, i) => proj3(C, M, ringAt(c, q, r, i * Math.PI / 36))), near = [], far = new Path2D(), front = new Path2D();
-    for (let i = 0; i < 72; i++) {
-      const [x0, y0, d0] = P[i], [x1, y1, d1] = P[i + 1];
-      if (d0 <= 0 || d1 <= 0) continue;
-      const on = (d0 + d1) / 2 <= d + r * 0.03, path = on ? front : far;
-      path.moveTo(x0, y0); path.lineTo(x1, y1);
-      if (on) near.push([x0, y0, x1, y1]);
+    const on = (a, k = 1) => proj3(C, M, ringAt(c, q, r * k, a)), P = Array.from({ length: N + 1 }, (_, i) => on(i * 2 * Math.PI / N));
+    // how far behind the middle each piece is, a share of the radius, and from it its brightness in eight steps: the pieces of
+    // one step are one line, so it has no joints
+    const back = i => ((P[i][2] + P[i + 1][2]) / 2 - d) / r, step = i => { const k = clamp(back(i) / 0.75, 0, 1); return Math.round(8 * (1 - k * k * (3 - 2 * k))); };
+    const hot = !T && hot3 === 'turn' + q, near = [];
+    ctx.strokeStyle = hot ? SC.first : SC.canvasSel; ctx.lineWidth = hot ? 2 : 1;
+    let from = 0;
+    while (from < N && step(from) === step((from + N - 1) % N)) from++;
+    for (let n = 0; n < N;) {
+      const l = step((from + n) % N);
+      ctx.beginPath(); ctx.moveTo(P[(from + n) % N][0], P[(from + n) % N][1]);
+      for (; n < N && step((from + n) % N) === l; n++) { const e = P[(from + n) % N + 1]; ctx.lineTo(e[0], e[1]); }
+      ctx.globalAlpha = 0.08 + (hot ? 0.92 : 0.67) * l / 8; ctx.stroke();
     }
-    const hot = T || hot3 === 'turn' + q;
-    ctx.strokeStyle = cols[q]; ctx.lineCap = 'round';
-    ctx.globalAlpha = 0.18; ctx.lineWidth = 1; ctx.stroke(far);
-    ctx.globalAlpha = hot ? 1 : 0.6; ctx.lineWidth = hot ? 2.5 : 1.25; ctx.stroke(front);
     ctx.globalAlpha = 1;
-    if (!T) { handles3.push({ kind: 'turn', q, near, c, r }); return; }
-    // how far: a sector from where it was grabbed, and the angle
-    const [cx, cy] = proj3(C, M, c), n = Math.max(1, Math.ceil(Math.abs(T.deg) / 5)), at = k => proj3(C, M, ringAt(c, q, r, T.a0 + T.deg * k / n * Math.PI / 180));
-    ctx.fillStyle = cols[q]; ctx.beginPath(); ctx.moveTo(cx, cy);
-    for (let k = 0; k <= n; k++) { const [x, y] = at(k); ctx.lineTo(x, y); }
-    ctx.closePath(); ctx.globalAlpha = 0.14; ctx.fill('evenodd');
-    ctx.globalAlpha = 0.7; ctx.lineWidth = 1; for (const k of [0, n]) { const [x, y] = at(k); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); }
-    ctx.globalAlpha = 1; ctx.font = '12px ' + FONT_MONO; ctx.fillStyle = SC.canvasSel; ctx.fillText(`${T.deg}°`, T.x + 16, T.y - 12);
+    if (!T) {
+      for (let i = 0; i < N; i++) if (back(i) <= 0.25) near.push([P[i][0], P[i][1], P[i + 1][0], P[i + 1][1]]);
+      handles3.push({ kind: 'turn', q, near, c, r });
+      return;
+    }
+    const [cx, cy] = proj3(C, M, c), line = (a, b) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }, to = T.a0 + rad(T.deg);
+    ctx.globalAlpha = 0.45; for (let k = 0; k < 24; k++) line(on(T.a0 + rad(15 * k)), on(T.a0 + rad(15 * k), k % 6 ? 1.09 : 1.18));
+    ctx.fillStyle = ctx.strokeStyle = SC.first;
+    ctx.globalAlpha = 0.18; ctx.beginPath(); ctx.moveTo(cx, cy);
+    for (let k = 0, n = Math.max(1, Math.ceil(Math.abs(T.deg) / 4)); k <= n; k++) { const e = on(T.a0 + rad(T.deg * k / n)); ctx.lineTo(e[0], e[1]); }
+    ctx.closePath(); ctx.fill('evenodd');
+    ctx.globalAlpha = 0.5; line([cx, cy], on(T.a0));
+    ctx.globalAlpha = 1; ctx.lineWidth = 1.5; line([cx, cy], on(to));
+    const e = on(to); ctx.beginPath(); ctx.arc(e[0], e[1], 3, 0, 6.2832); ctx.fill();
+    ctx.font = '12px ' + FONT_MONO; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = SC.canvas; ctx.fillStyle = SC.canvasSel;
+    ctx.strokeText(`${T.deg}°`, cx, cy - RING3 - 14); ctx.fillText(`${T.deg}°`, cx, cy - RING3 - 14);
   });
-  ctx.lineCap = 'butt';
 }
 // Where a ring is held: the angle on it under the pointer. A ring seen nearly from its edge has no angle to speak of: there the
 // pointer runs along its near side instead, a radius for a radian
@@ -292,7 +302,7 @@ function drawHandles3(C, M) {
   // (what turns does so about where its middle was)
   const B = bounds3(sel), T = drag3 && drag3.kind === 'turn' ? drag3 : null, c = T ? T.c : B.c, [cx, cy, d, s] = proj3(C, M, c);
   if (d <= 0) return;
-  const len = 64 / s, cols = [SC.first, SC.canvasSel, SC.canvasInk];
+  const len = ARROW3 / s, cols = [SC.first, SC.canvasSel, SC.canvasInk];
   ctx.save();
   if (T || !drag3 || drag3.kind === 'orbit' || drag3.kind === 'pan') drawRings3(C, M, B, c, d, s);
   if (T) { ctx.restore(); return; }
@@ -300,18 +310,20 @@ function drawHandles3(C, M) {
     const [x1, y1, d1] = proj3(C, M, B.c.map((v, k) => v + e[k] * len));
     if (d1 <= 0 || Math.hypot(x1 - cx, y1 - cy) < 8) return;   // pointing at the camera: no use
     const a = Math.atan2(y1 - cy, x1 - cx);
-    ctx.strokeStyle = ctx.fillStyle = cols[q]; ctx.lineWidth = hot3 === 'axis' + q ? 3 : 2;
+    ctx.strokeStyle = ctx.fillStyle = cols[q]; ctx.lineWidth = hot3 === 'axis' + q ? 2.5 : 1.5;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x1 + Math.cos(a) * 8, y1 + Math.sin(a) * 8); ctx.lineTo(x1 + Math.cos(a + 2.6) * 7, y1 + Math.sin(a + 2.6) * 7); ctx.lineTo(x1 + Math.cos(a - 2.6) * 7, y1 + Math.sin(a - 2.6) * 7); ctx.fill();
+    const u = Math.cos(a), v = Math.sin(a), w = hot3 === 'axis' + q ? 4 : 3.25;
+    ctx.beginPath(); ctx.moveTo(x1 + u * 9, y1 + v * 9); ctx.lineTo(x1 - v * w, y1 + u * w); ctx.lineTo(x1 + v * w, y1 - u * w); ctx.fill();
     handles3.push({ kind: 'axis', q, x0: cx, y0: cy, x1, y1, len });
   });
+  ctx.fillStyle = SC.canvasSel; ctx.beginPath(); ctx.arc(cx, cy, 2, 0, 6.2832); ctx.fill();
   if (sel.length === 1 && sel[0].type === 'line') {
     const f = sel[0];
     for (const [k, two] of [['a3', false], ['b3', true]]) {
       const p = f[k] || toWorld(two ? f.x2 : f.x1, two ? f.y2 : f.y1), [x, y, dd] = proj3(C, M, p);
       if (dd <= 0) continue;
       ctx.fillStyle = SC.canvasSel; ctx.strokeStyle = SC.canvas; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.rect(x - 4.5, y - 4.5, 9, 9); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.rect(x - 4, y - 4, 8, 8); ctx.fill(); ctx.stroke();
       handles3.push({ kind: 'end', f, k, two, x, y, p });
     }
   }
@@ -320,11 +332,14 @@ function drawHandles3(C, M) {
 function hitHandle3(sx, sy) {
   const end = handles3.find(hd => hd.kind === 'end' && Math.abs(hd.x - sx) <= 7 && Math.abs(hd.y - sy) <= 7);
   if (end) return end;
-  const arrow = handles3.find(hd => hd.kind === 'axis' && distSeg(sx, sy, hd.x0 + (hd.x1 - hd.x0) * 0.3, hd.y0 + (hd.y1 - hd.y0) * 0.3, hd.x1, hd.y1) <= 7);
-  if (arrow) return arrow;
-  let ring = null, near = 6;   // the closest ring, by its near half
-  for (const hd of handles3) if (hd.kind === 'turn') for (const g of hd.near) { const k = distSeg(sx, sy, ...g); if (k < near) { near = k; ring = hd; } }
-  return ring;
+  // the closest arrow or ring (by its side towards the eye); where they cross, the arrow
+  let best = null, near = 7;
+  const take = (hd, k) => { if (k < near) { near = k; best = hd; } };
+  for (const hd of handles3) {
+    if (hd.kind === 'axis') take(hd, distSeg(sx, sy, hd.x0 + (hd.x1 - hd.x0) * 0.3, hd.y0 + (hd.y1 - hd.y0) * 0.3, hd.x1 + (hd.x1 - hd.x0) * 0.15, hd.y1 + (hd.y1 - hd.y0) * 0.15));
+    else if (hd.kind === 'turn') for (const g of hd.near) take(hd, distSeg(sx, sy, ...g) + 1);
+  }
+  return best;
 }
 // Where fixtures start and end in space, on screen: corners to snap onto
 function endsOnScreen(skip) {
@@ -393,7 +408,7 @@ function down3(e, sx, sy) {
   }
   if (hd && hd.kind === 'turn') {
     const list = selected().filter(x => !x.locked), g = gripRing(hd.q, hd.c, hd.r, sx, sy);
-    drag3 = { kind: 'turn', q: hd.q, c: hd.c, ...g, last: g.run ? 0 : g.a0, sum: 0, deg: 0, sx, sy, x: sx, y: sy, origs: new Map(list.map(x => [x.id, keep3(x)])), moved: false };
+    drag3 = { kind: 'turn', q: hd.q, c: hd.c, ...g, last: g.run ? 0 : g.a0, sum: 0, deg: 0, sx, sy, origs: new Map(list.map(x => [x.id, keep3(x)])), moved: false };
     cv.style.cursor = 'grabbing'; redrawStage();
     return;
   }
@@ -446,7 +461,7 @@ function move3d(e, sx, sy) {
   if (d.kind === 'turn' && d.moved) {
     const a = d.run ? (sx - d.sx) * d.run[0] + (sy - d.sy) * d.run[1] : angleOn(d.q, d.c, sx, sy);
     if (a == null) return;
-    d.sum += wrap180((a - d.last) * 180 / Math.PI); d.last = a; d.x = sx; d.y = sy;
+    d.sum += wrap180((a - d.last) * 180 / Math.PI); d.last = a;
     d.deg = e.shiftKey ? Math.round(d.sum / 15) * 15 : Math.round(d.sum);
     for (const [id, o] of d.origs) { const f = fxById(id); if (f) { back3(f, o); if (d.deg) turn3(f, 'xyz'[d.q], d.deg, d.c); } }
     markGeom(); syncInspector(); redrawStage();
