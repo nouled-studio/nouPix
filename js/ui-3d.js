@@ -110,6 +110,7 @@ function draw3d() {
   for (const s of shown) s.D = s.f._disp;
   drawDotPicture(shown, { glow: !ui.perf, off: true });
   for (const s of shown) drawOver3(s, where);
+  for (const { f, i, pick } of pixelMarks()) { const s = shown.find(s => s.f === f); if (s) drawPixelMark(s.sp[2 * i], s.sp[2 * i + 1], pick); }
   if (patching) drawCables(shown, where);
   drawLabels3(shown, where);
   drawHandles3(C, M);
@@ -310,12 +311,22 @@ function hit3(sx, sy) {
   }
   return best;
 }
+// The pixel nearest the pointer on screen, of one fixture or of all
+function pixelAt3(sx, sy, only) {
+  let best = null, bd = Infinity;
+  for (const { f, sp, r } of pick3 || []) {
+    if (only && f !== only) continue;
+    for (let i = 0; i < f._n; i++) { const d = Math.hypot(sx - sp[2 * i], sy - sp[2 * i + 1]); if (d < bd && d < r + 10) { bd = d; best = { f, i }; } }
+  }
+  return best;
+}
 let drag3 = null;
 function down3(e, sx, sy) {
   if (e.button === 1 || e.button === 2 || spaceHeld) { drag3 = { kind: 'pan', sx, sy, t: cam3().t.slice(), button: e.button }; cv.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return;
   const g = gizmo3.find(q => Math.hypot(q.x - sx, q.y - sy) <= 9);
   if (g) { setCamView(g.v); return; }
+  if (ui.outputMode === 'pixel') { const hp = pixelAt3(sx, sy); if (hp) { pickPixel(hp.f, hp.i); return; } }
   const hd = !mappingLocked() && hitHandle3(sx, sy);
   if (hd && hd.kind === 'axis') {
     const L = Math.hypot(hd.x1 - hd.x0, hd.y1 - hd.y0), list = selected().filter(x => !x.locked);
@@ -351,6 +362,7 @@ function move3d(e, sx, sy) {
   if (!drag3) {
     const hd = hitHandle3(sx, sy), f = hd ? null : hit3(sx, sy), was = ui.hoverFx;
     ui.hoverFx = f ? f.id : null;
+    ui.hoverPx = f ? pixelAt3(sx, sy, f) : null;   // its address in the status bar
     cv.style.cursor = hd ? (hd.kind === 'end' ? 'crosshair' : 'grab') : f ? 'move' : gizmo3.some(q => Math.hypot(q.x - sx, q.y - sy) <= 9) ? 'pointer' : 'grab';
     if (was !== ui.hoverFx) redrawStage();
     return;
@@ -403,6 +415,7 @@ function up3(e, sx, sy) {
   const d = drag3; drag3 = null;
   if (!d) return;
   cv.style.cursor = '';
+  if (d.kind === 'move' && !d.moved) clickPixel(pixelAt3(sx, sy, ui.sel.size === 1 ? selected()[0] : null));
   if (d.kind === 'orbit' && !d.moved && !d.add && ui.sel.size) { ui.sel.clear(); onSelection(); }
   if ((d.kind === 'move' || d.kind === 'axis' || d.kind === 'end') && d.moved) { commit({ lists: false }); renderRight(); }
   if (d.kind === 'pan' && d.button === 2 && !d.moved && e.type === 'pointerup') {
@@ -435,7 +448,7 @@ function update3dUI() {
   box.checked = in3d();
   // the drawing tools work on the canvas, not in the 3D view
   $('#rail').classList.toggle('in3d', in3d());
-  $('#zoomLbl').hidden = in3d();
+  $('#zoomLbl').style.visibility = in3d() ? 'hidden' : '';   // (its room kept: Fit and the side panel's button stay at the right)
 }
 function init3dUI() {
   $('#v3d').addEventListener('change', e => set3dView(e.target.checked));

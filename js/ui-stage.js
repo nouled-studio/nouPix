@@ -8,7 +8,24 @@ function pickPixel(f, i) {
   ui.pickPx = { fid: f.id, i };
   const a = pixelAddrText(f, i);
   toast(`${f.name} · pixel ${i + 1} of ${f._n}` + (a ? ` · ${a}` : ' · not patched'));
+  pixelShown(); if (ui.rightTab === 'inspector') renderRight();
 }
+// The pixels marked on the stage: the one picked (while its fixture is selected, or the Pixel finder is on) and the one
+// pointed at in the list
+function pixelMarks() {
+  const p = ui.pickPx, f = p && fxById(p.fid), hp = ui.hoverPx, out = [];
+  if (hp && hp.list && hp.i < hp.f._n && fxById(hp.f.id)) out.push({ f: fxById(hp.f.id), i: hp.i });
+  if (f && p.i < f._n && (ui.outputMode === 'pixel' || ui.sel.has(f.id))) out.push({ f, i: p.i, pick: true });
+  return out;
+}
+function drawPixelMark(sx, sy, pick) {
+  // white with a black edge, so it shows over lights of any colour
+  ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, pick ? 11 : 9, 0, Math.PI * 2);
+  ctx.strokeStyle = SC.canvas; ctx.lineWidth = pick ? 6 : 3; ctx.stroke();
+  ctx.strokeStyle = SC.canvasSel; ctx.lineWidth = pick ? 2.5 : 1; ctx.stroke(); ctx.restore();
+}
+// A click on a fixture whose pixels the list shows picks the pixel under it
+function clickPixel(hp) { if (hp && pxShown(hp.f) && ui.sel.size === 1 && ui.sel.has(hp.f.id)) showPixel(hp.f, hp.i); }
 
 /* ---------- stage view ---------- */
 const cv = $('#view');
@@ -628,11 +645,7 @@ function drawGroups() {
 }
 function drawOverlays() {
   if (ui.tool === 'zone') drawZoneEdit();
-  const pk = ui.outputMode === 'pixel' && ui.pickPx && fxById(ui.pickPx.fid);
-  if (pk && pk._pts && ui.pickPx.i < pk._n) {
-    const [sx, sy] = toS(pk._pts[2 * ui.pickPx.i], pk._pts[2 * ui.pickPx.i + 1]);
-    ctx.save(); ctx.strokeStyle = SC.pick; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-  }
+  for (const { f, i, pick } of pixelMarks()) if (f._pts) drawPixelMark(...toS(f._pts[2 * i], f._pts[2 * i + 1]), pick);
   if (draft) {
     prepDraft(draft);
     ctx.save(); ctx.setLineDash([5, 4]); outlinePath(draft, ctx); ctx.strokeStyle = SC.sel; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
@@ -1042,6 +1055,7 @@ function endDrag(e) {
   if (!drag) return;
   const d = drag; drag = null;
   cv.style.cursor = '';
+  if (d.kind === 'move' && !d.changed && e) clickPixel(hoverPixel(...toC(...evPos(e))));
   if (d.kind === 'create') {
     let f = draft; draft = null;
     if (!d.moved) { // click without drag: default size centred on the click

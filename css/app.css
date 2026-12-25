@@ -289,6 +289,21 @@ aside { background: var(--bg1); min-height: 0; display: flex; flex-direction: co
 .list li.drop-before-in::after { top: -1px; }
 .list li.drop-after-in::after { bottom: -1px; }
 .list li.grp.drop-into { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
+/* a fixture's pixels, unfolded under it */
+.list li:not(.grp) > .chev { display: flex; align-items: center; justify-content: center; width: 14px; height: 20px; margin-left: -4px; padding: 0; border: 0; background: none; color: var(--text2); cursor: pointer; }
+.list li:not(.grp) > .chev:hover { background: var(--bg3); color: var(--text); }
+.list li:not(.grp) > .chev svg { width: 10px; height: 10px; transition: transform .12s; }
+.list li:not(.grp) > .chev.shut svg { transform: rotate(-90deg); }
+.list li.pxlist, .list li.pxlist:hover { display: block; height: auto; padding: 0 0 6px 26px; background: none; cursor: default; }
+.list li.pxlist.in { padding-left: 42px; }
+.pxbox { overflow: auto; border-left: 1px solid var(--line2); outline: none; }
+.pxbox:focus-visible { border-left-color: var(--sel); }
+.pxin { position: relative; }
+.pxin .px { position: absolute; left: 0; right: 0; height: 22px; padding: 0 8px 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--text2); cursor: pointer; white-space: nowrap; }
+.pxin .px > span:first-child { color: var(--muted); }
+.pxin .px:hover { background: var(--bg2); }
+.pxin .px.on { background: var(--sel-soft); color: var(--text); box-shadow: inset 2px 0 0 var(--sel); }
+.pxin .px .none { color: var(--warn); }
 #fxList { padding-bottom: 28px; }   /* room under the last row to drop a fixture at the end, out of any group */
 .list.drop-end::after { content: ''; display: block; height: 2px; margin: 0 6px; border-radius: 0; background: var(--accent); }
 .list li.live { background: var(--live-soft); border-left-color: var(--live); }

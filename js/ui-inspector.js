@@ -39,6 +39,7 @@ function renderInspector(body) {
     row('Name', nameIn),
     project.groups.length ? row('Group', selectEl([['', 'None'], ...project.groups.map(g => [g.id, groupName(g)])], f.group ?? '', v => setFixtureGroup(f, v), { aria: 'Group' })) : null,
     h('div', { style: { display: 'flex', gap: '16px' } }, checkRow('Enabled', f, 'enabled', () => { commit(); }), checkRow('Locked', f, 'locked', () => { commit(); renderRight(); }))));
+  if (ui.pickPx && ui.pickPx.fid === f.id && ui.pickPx.i < f._n) body.append(pixelSection(f, ui.pickPx.i));
   body.append(arrangeSection([f]));
   const space = space3Section([f]);   // none for a flat fixture on the canvas
   if (space) body.append(space);
@@ -344,6 +345,20 @@ function groupSection(g, sel) {
     h('h3', null, h('span', { class: 'ty', style: { display: 'flex', color: g.tag || 'var(--text2)' } }, icon('group')), 'Group'),
     row('Name', nameIn), row('Colour', sw), dim,
     h('p', { class: 'note' }, `${sel.length} fixture${sel.length === 1 ? '' : 's'} · ${fmtN(px)} pixels`));
+}
+// The pixel picked: its number (typed to go to another), its universe, each of its channels, where it is
+function pixelSection(f, i) {
+  const at = { get n() { return ui.pickPx ? ui.pickPx.i + 1 : i + 1; }, set n(v) { ui.pickPx = { fid: f.id, i: v - 1 }; } }, p = f._patch, lin = p && f._out ? f._out.lin[i] : -1, a = lin >= 0 ? addrOf(p, lin) : null;
+  const w = fxBits(f) === 16 ? 2 : 1, ch0 = a && (isDdp(p.ctrl) ? a.u * 512 + a.ch : a.ch), text = t => h('span', { class: 'readonly' }, t);
+  const letters = isTunable(f.order) ? [...f.order].map(c => (c === 'W' ? 'Warm' : 'Cold')) : [...f.order];
+  const v = f._p3 ? [...f._p3.slice(3 * i, 3 * i + 3)] : [f._pts[2 * i], f._pts[2 * i + 1]], lit = ui.outputMode === 'pixel';
+  return sec('Pixel',
+    row('Number', numInput(at, 'n', { int: true, min: 1, max: f._n, aria: 'Pixel number', onCommit: () => showPixel(f, at.n - 1) }), text(`of ${fmtN(f._n)}`)),
+    a ? [isDdp(p.ctrl) ? null : row('Universe', text(String(uniLabel(a.u, p.ctrl)))),
+      row('Channels', text(letters.map((c, k) => `${c} ${ch0 + k * w}${w > 1 ? '+' + (ch0 + k * w + 1) : ''}`).join(' · '))),
+      row('Controller', text(`${p.ctrl.name}${p.ctrl.ip ? ' · ' + p.ctrl.ip : ''}`))] : h('p', { class: 'note' }, 'Not patched.'),
+    row('Position', text(['X', 'Y', 'Z'].slice(0, v.length).map((q, k) => `${q} ${+v[k].toFixed(1)}`).join('  '))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', id: 'pxLight', title: 'On the real lights too', onclick: () => { setHighlight(!lit, 'pixel'); ui.pickPx = { fid: f.id, i }; renderRight(); redrawStage(); } }, lit ? 'Back to the content' : 'Light only this one')));
 }
 function renderMulti(body, sel) {
   const px = sel.reduce((a, f) => a + pixelCount(f), 0), g = wholeGroup(sel);

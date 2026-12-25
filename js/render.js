@@ -516,7 +516,7 @@ function outputRun() {
 function setHighlight(on, mode = ui.hlMode) {
   ui.hlMode = mode;
   ui.outputMode = on ? mode : 'content';
-  if (!on || mode !== 'pixel') ui.pickPx = null;
+  if ((!on || mode !== 'pixel') && !(ui.pickPx && ui.pxOpen.has(ui.pickPx.fid))) ui.pickPx = null;   // (one picked in the list stays)
   updateHighlightUI(); savePrefs();
   if (ui.rightTab === 'inspector') renderRight();
   if (on && mode === 'pixel') toast('Pixel finder: click a pixel on the stage to light just that one. ← → step to the next pixel.');

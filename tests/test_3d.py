@@ -38,7 +38,9 @@ try:
     check("nor anything written in its place", ev("[...$('#rightBody').childNodes].every(n => n.nodeType === 1)"))
 
     # ---- 2. the 3D view
+    right_at = pg.locator('#btnRight').bounding_box()['x']
     pg.click('.stagebar label:has(#v3d)'); frame()
+    check("the stage bar's buttons stay where they are", pg.locator('#btnRight').bounding_box()['x'] == right_at, [right_at, pg.locator('#btnRight').bounding_box()['x']])
     check("the toggle shows the rig in space, the drawing tools hidden", ev("in3d() && $('#v3d').checked && $('#rail').classList.contains('in3d')"))
     check("its hint once", ev("ui.seen3") is True)
     check("the Inspector shows a fixture's place in space in the 3D view", pg.locator('#rightBody .sec h3', has_text='In space').count() == 1)

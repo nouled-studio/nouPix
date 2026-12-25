@@ -74,6 +74,7 @@ const ui = {
   // moved tab open on each side (null: the side's own), and each side's width while one is open
   places: { scenes: 'bottom', cues: 'bottom', timeline: 'bottom' }, sideOpen: { left: null, right: null }, sideW: { left: 480, right: 520 },
   srcH: 0.42,   // the share of the left column the sources take (dragged on their top edge)
+  pxOpen: new Set(),   // the fixtures whose pixels the list shows (pickPx: the pixel picked, { fid, i })
   hoverFx: null, hoverGroup: null, hoverPx: null, cursor: null, colorMode: 'wheel',
   // the Scenes panel's playlists: which one each zone shows open (zone id -> playlist id), the step being edited,
   // the zone whose + Add list is open, the playlist being renamed

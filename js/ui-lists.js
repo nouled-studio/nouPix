@@ -66,8 +66,10 @@ function renderFxList() {
       if (x.whole) { li.classList.remove('sel'); li.classList.add('insel'); }   // the group is selected: its header shows it
     }
     rows.push(li);
+    if (pxShown(f)) rows.push(pixelList(f, !!x));
   });
   ul.replaceChildren(...rows);
+  for (const box of $$('.pxbox', ul)) box._place();
   updateGroupButton();
   updateLockButton();
 }
@@ -89,7 +91,7 @@ function updateLockButton() {
 }
 function fixtureRow(f) {
   const li = h('li', { class: (ui.sel.has(f.id) ? 'sel ' : '') + (f.enabled ? '' : 'off'), draggable: true, 'data-id': f.id, title: `${f.name} · ${TYPE_LABEL[f.type]} · ${pixelCount(f)} px · ${f.order}\nDrag to change the order, into or out of a group, or onto a patch output` },
-    h('span', { class: 'tag', style: { background: fxTag(f) || 'transparent' } }),
+    f.each || pxShown(f) ? pixelFold(f) : h('span', { class: 'tag', style: { background: fxTag(f) || 'transparent' } }),
     h('span', { class: 'ty' }, icon(f.type)),
     h('span', { class: 'nm' }, f.name, f.locked ? h('span', { class: 'muted', style: { marginLeft: '6px' } }, icon('lock')) : null),
     h('span', { class: 'meta' }, pixelCount(f) + 'px'),
@@ -102,6 +104,7 @@ function fixtureRow(f) {
     }
     if (e.metaKey || e.ctrlKey) { ui.sel.has(f.id) ? ui.sel.delete(f.id) : ui.sel.add(f.id); }
     else ui.sel = new Set([f.id]);
+    if (ui.outputMode !== 'pixel') ui.pickPx = null;   // the fixture as a whole
     ui.lastClicked = f.id;
     onSelection();
   });
@@ -118,6 +121,64 @@ function fixtureRow(f) {
   }, null);
   return li;
 }
+
+/* ---------- a fixture's pixels in the list ---------- */
+// A fixture made of points (f.each) unfolds as a group does, any other from its menu (Show pixels): a line per pixel,
+// with its universe and channels, in a box of its own that only makes the lines in view (a fixture may have thousands).
+// The one picked shows on the stage and in the Inspector.
+const PX_ROW = 22, PX_LINES = 12;
+const pxScroll = new Map();   // where each fixture's box is scrolled to
+const pxShown = f => ui.pxOpen.has(f.id) && pixelCount(f) > 1;
+function showPixels(f, on) {
+  if (on) ui.pxOpen.add(f.id); else { ui.pxOpen.delete(f.id); if (ui.pickPx && ui.pickPx.fid === f.id && ui.outputMode !== 'pixel') ui.pickPx = null; }
+  const g = on && f.group != null && groupById(f.group);
+  if (g) g.open = true;
+  renderFxList(); if (ui.rightTab === 'inspector') renderRight(); redrawStage();
+}
+function pixelFold(f) {
+  const on = pxShown(f);
+  return h('button', { class: 'chev' + (on ? '' : ' shut'), type: 'button', title: on ? 'Hide its pixels' : 'Show its pixels', 'aria-label': `${on ? 'Hide' : 'Show'} the pixels of ${f.name}`, 'aria-expanded': String(on),
+    onclick: e => { e.stopPropagation(); showPixels(f, !on); }, ondblclick: e => e.stopPropagation() }, icon('chev'));
+}
+function pixelList(f, inGroup) {
+  const n = pixelCount(f), inner = h('div', { class: 'pxin', style: { height: n * PX_ROW + 'px' } });
+  const box = h('div', { class: 'pxbox', tabindex: 0, role: 'listbox', 'aria-label': `Pixels of ${f.name}`, style: { height: Math.min(n, PX_LINES) * PX_ROW + 'px' } }, inner);
+  const draw = () => {
+    const a = Math.max(0, Math.floor(box.scrollTop / PX_ROW) - 2), b = Math.min(n, a + PX_LINES + 5), pick = ui.pickPx && ui.pickPx.fid === f.id ? ui.pickPx.i : -1, out = [];
+    for (let i = a; i < b; i++) {
+      const ad = pixelAddrText(f, i);
+      out.push(h('div', { class: 'px' + (i === pick ? ' on' : ''), role: 'option', 'aria-selected': String(i === pick), 'data-i': i, style: { top: i * PX_ROW + 'px' } }, h('span', null, i + 1), h('span', { class: ad ? '' : 'none' }, ad || 'not patched')));
+    }
+    inner.replaceChildren(...out);
+  };
+  const at = e => { const r = e.target.closest('.px'); return r ? +r.dataset.i : -1; };
+  box.addEventListener('scroll', () => { pxScroll.set(f.id, box.scrollTop); draw(); });
+  box.addEventListener('click', e => { const i = at(e); if (i >= 0) showPixel(f, i); });
+  box.addEventListener('mousemove', e => { const i = at(e); if (i >= 0 && !(ui.hoverPx && ui.hoverPx.f === f && ui.hoverPx.i === i)) { ui.hoverPx = { f, i, list: true }; redrawStage(); } });
+  box.addEventListener('mouseleave', () => { ui.hoverPx = null; redrawStage(); });
+  box.addEventListener('keydown', e => {
+    const by = { ArrowUp: -1, ArrowDown: 1, PageUp: 2 - PX_LINES, PageDown: PX_LINES - 2 }[e.key];
+    if (!by || e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    showPixel(f, clamp((ui.pickPx && ui.pickPx.fid === f.id ? ui.pickPx.i : -1) + by, 0, n - 1));
+  });
+  box._f = f; box._draw = draw;
+  box._place = () => { box.scrollTop = pxScroll.get(f.id) || 0; draw(); };
+  // the one picked brought into view
+  box._show = i => { const y = i * PX_ROW; if (y < box.scrollTop) box.scrollTop = y; else if (y + PX_ROW > box.scrollTop + box.clientHeight) box.scrollTop = y + PX_ROW - box.clientHeight; pxScroll.set(f.id, box.scrollTop); draw(); };
+  return h('li', { class: 'pxlist' + (inGroup ? ' in' : '') }, box);
+}
+// A pixel picked, in the list, on the stage or by its number: its fixture selected, the pixel marked everywhere
+function showPixel(f, i) {
+  const was = document.activeElement && document.activeElement.classList.contains('pxbox');
+  ui.pickPx = { fid: f.id, i };
+  if (!(ui.sel.size === 1 && ui.sel.has(f.id))) { ui.sel = new Set([f.id]); onSelection(); }
+  else if (ui.rightTab === 'inspector') renderRight();
+  pixelShown();
+  if (was) { const box = $$('#fxList .pxbox').find(b => b._f === f); if (box) box.focus({ preventScroll: true }); }
+  redrawStage();
+}
+function pixelShown() { const p = ui.pickPx; for (const box of $$('#fxList .pxbox')) if (p && box._f.id === p.fid) box._show(p.i); else box._draw(); }
 
 /* ---------- dragging in the fixture list ---------- */
 // A fixture dropped between the fixtures of a group joins that group there; dropped on a group's name, it joins it

@@ -169,6 +169,7 @@ function fixtureMenu(e, f, pick) {
     '-',
     [allOn ? 'Disable' : 'Enable', () => { sel.forEach(x => { x.enabled = !allOn; }); commit(); renderRight(); }],
     [allLocked ? 'Unlock' : 'Lock', toggleLockSel, { key: MOD + 'L' }],
+    one && pixelCount(one) > 1 && [pxShown(one) ? 'Hide its pixels' : 'Show its pixels', () => showPixels(one, !pxShown(one)), { title: 'In the fixture list: the universe and channels of each' }],
     lines.length && ['Reverse direction', () => { lines.forEach(x => { x.reverse = !x.reverse; }); markGeom(); commit(); renderRight(); }],
     [ui.outputMode !== 'content' ? 'Stop highlight' : 'Highlight', toggleIdentify, { key: 'I' }],
     '-',
