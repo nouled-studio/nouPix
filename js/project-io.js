@@ -45,12 +45,14 @@ function fixFixture(f, i, ids) {
   if ('pitchLock' in f) { const p = numOr(f.pitchLock, 0); if (p > 0 && (f.type === 'line' || f.type === 'circle')) f.pitchLock = p; else delete f.pitchLock; }
   if (f.type === 'circle' && 'ry' in f) { const ry = numOr(f.ry, NaN); if (ry > 0) f.ry = ry; else delete f.ry; }
   if (f.type === 'circle' && 'rot' in f) { const r = numOr(f.rot, 0); if (r) f.rot = r; else delete f.rot; }   // an oval turned
+  if (f.type !== 'path') delete f.each;
   if (f.type === 'path') {
     const P = Array.isArray(f.pts) && f.pts.every(v => typeof v === 'number' && isFinite(v)) ? f.pts : (Array.isArray(f.pts) ? f.pts : []).map(v => numOr(v, NaN)).filter(isFinite);
     if (P.length % 2) P.pop();
     f.pts = P.length >= 2 ? P : [0, 0, 100, 0];
     const H = f.ctl;
     if (!(Array.isArray(H) && H.length === f.pts.length * 2 && H.every(v => typeof v === 'number' && isFinite(v)) && H.some(v => v !== 0))) delete f.ctl;
+    if (f.each === true) { f.pixels = f.pts.length / 2; f.closed = false; delete f.ctl; } else delete f.each;   // a pixel at each point
   }
   f.id = uniqueId(isId(f.id) ? String(f.id) : null, ids);   // ids are text, as the list and patch panel hold them
   if (typeof f.name !== 'string') f.name = f.name != null ? String(f.name) : TYPE_LABEL[f.type] + ' ' + (i + 1);

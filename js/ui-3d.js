@@ -67,11 +67,17 @@ function project3(C, M) {
       sp[2 * i] = VW / 2 + (M[0] * x + M[1] * y + M[2] * z) * s; sp[2 * i + 1] = VH / 2 - (M[3] * x + M[4] * y + M[5] * z) * s;
       depth += d; scale += s;
     }
-    const gap = (n > 1 ? Math.hypot(P[3] - P[0], P[4] - P[1], P[5] - P[2]) : (f._pitch || 10)) * scale / n, r = clamp(gap * 0.36, 1.2, 9);
+    const gap = (n > 1 ? (f.each ? step3(P, n) : Math.hypot(P[3] - P[0], P[4] - P[1], P[5] - P[2])) : (f._pitch || 10)) * scale / n, r = clamp(gap * 0.36, 1.2, 9);
     out.push({ f, sp, n, r, gap: Math.max(gap, 0.1), depth: depth / n, line: linePath3(f, sp, n, r) });
   }
   out.sort((a, b) => b.depth - a.depth);
   return (shown3 = { key, of: project.fixtures, list: out, B: bounds3(list) });
+}
+// The step most pixels of a path with one at each point take, jumps left out
+function step3(P, n) {
+  const d = [];
+  for (let i = 1, by = Math.ceil(n / 200); i < n; i += by) d.push(Math.hypot(P[3 * i] - P[3 * i - 3], P[3 * i + 1] - P[3 * i - 2], P[3 * i + 2] - P[3 * i - 1]));
+  return d.sort((a, b) => a - b)[d.length >> 1];
 }
 // A fixture's line on screen, through its LEDs but for the ones along a straight stretch
 function linePath3(f, sp, n, r) {

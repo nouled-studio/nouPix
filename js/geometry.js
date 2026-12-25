@@ -108,6 +108,7 @@ function fixtureLength(f) {
 }
 function pixelCount(f) {
   if (f.type === 'dot') return 1;
+  if (f.each) return Math.max(1, f.pts.length / 2);   // a path with a pixel at each of its points
   return f.type === 'matrix' ? Math.max(1, f.cols | 0) * Math.max(1, f.rows | 0) : Math.max(1, f.pixels | 0);
 }
 function computePoints(f) {
@@ -145,7 +146,7 @@ function computePoints(f) {
       pts[2 * i] = f.cx + lx * c - ly * s; pts[2 * i + 1] = f.cy + lx * s + ly * c;
     }
   } else if (f.type === 'path') {
-    pts = resamplePath(pathPoly(f), f.closed, n);
+    pts = f.each ? Float32Array.from(f.pts) : resamplePath(pathPoly(f), f.closed, n);
   }
   if (f.reverse && f.type !== 'matrix') {
     for (let i = 0, j = n - 1; i < j; i++, j--) {
@@ -159,6 +160,11 @@ function fixturePitch(f) {
   if (f.type === 'dot') return Math.max(1, f.size);   // its size: it is drawn that big
   if (f.type === 'matrix') return Math.min(f.w / Math.max(1, f.cols), f.h / Math.max(1, f.rows));
   const n = pixelCount(f);
+  if (f.each) {   // the step it takes most, jumps left out
+    const P = f.pts, d = [];
+    for (let k = 2, by = 2 * Math.ceil(n / 500); k < P.length; k += by) { const L = Math.hypot(P[k] - P[k - 2], P[k + 1] - P[k - 1]); if (L > 1e-3) d.push(L); }
+    return d.length ? d.sort((a, b) => a - b)[d.length >> 1] : 20;
+  }
   const L = fixtureLength(f);
   return n > 1 ? L / (f.type === 'circle' && f.sweep >= 359.99 ? n : n - 1) : 20;
 }

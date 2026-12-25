@@ -51,7 +51,7 @@ const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(x => typeof x ===
 // A fixture's place in space as read from a file: kept only where it makes sense, rounded, never half there
 function fixFixture3(f) {
   if (f.type === 'line' && ok3(f.a3) && ok3(f.b3)) { f.a3 = f.a3.map(r3); f.b3 = f.b3.map(r3); } else { delete f.a3; delete f.b3; }
-  if (f.type === 'path' && Array.isArray(f.p3) && f.p3.length >= 6 && f.p3.length % 3 === 0 && f.p3.every(v => typeof v === 'number' && isFinite(v))) f.p3 = f.p3.map(r3);
+  if (f.type === 'path' && Array.isArray(f.p3) && f.p3.length >= 6 && f.p3.length % 3 === 0 && f.p3.every(v => typeof v === 'number' && isFinite(v)) && (!f.each || f.p3.length / 3 === f.pts.length / 2)) f.p3 = f.p3.map(r3);
   else delete f.p3;
   if (f.type !== 'line' && !f.p3 && isObj(f.t3) && ['x', 'y', 'z', 'rx', 'ry', 'rz'].every(k => typeof f.t3[k] === 'number' && isFinite(f.t3[k]))) {
     const t = f.t3; f.t3 = { x: r3(t.x), y: r3(t.y), z: r3(t.z), rx: r3(wrap180(t.rx)), ry: r3(wrap180(t.ry)), rz: r3(wrap180(t.rz)) };
@@ -95,6 +95,10 @@ function fx3(f, lay) {
       const t0 = n === 1 ? 0.5 : i / (n - 1), t = f.reverse ? 1 - t0 : t0;
       for (let q = 0; q < 3; q++) out[3 * i + q] = A[q] + (B[q] - A[q]) * t;
     }
+    return out;
+  }
+  if (f.p3 && f.each) {   // a pixel at each point
+    for (let i = 0; i < n; i++) { const j = f.reverse ? n - 1 - i : i; for (let q = 0; q < 3; q++) out[3 * i + q] = f.p3[3 * j + q]; }
     return out;
   }
   if (f.p3) return resample3(f.p3, f.closed, n, f.reverse);

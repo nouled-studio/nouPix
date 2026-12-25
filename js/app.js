@@ -474,7 +474,8 @@ function initUI() {
   onFile('#fileMedia', addMediaFile);
   onFile('#fileSvg', importSvgDialog);
   onFile('#fileMad', importMadDialog);
-  onFile('#file3d', import3dDialog);
+  const model = f => (/\.csv$/i.test(f.name) ? importCsvDialog(f) : import3dDialog(f));   // pixels, or a 3D model
+  onFile('#file3d', model);
   onFile('#fileGuide', setGuideFile);
   // drop files anywhere
   document.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
@@ -486,9 +487,10 @@ function initUI() {
     if (n.endsWith('.svg')) importSvgDialog(f);
     else if (n.endsWith('.mad') || /\.madproject.*\.zip$/.test(n)) importMadDialog(f);
     else if (n.endsWith('.fs') || n.endsWith('.glsl')) addIsfFile(f);
+    else if (/\.(csv|obj|stl|gltf|glb|dxf)$/.test(n)) { if (!mappingLocked()) model(f); }
     else if (n.endsWith('.noupix') || n.endsWith('.noupixpkg') || n.endsWith('.json')) openProjectFile(f);
     else if (mediaKindOf(f)) { mediaTarget = null; addMediaFile(f); }
-    else toast(`${f.name}: nouPix opens projects (.noupix), shaders (.fs), SVG layouts, videos and images. ${MEDIA_FORMATS}`, 'warn');
+    else toast(`${f.name}: nouPix opens projects (.noupix), shaders (.fs), SVG layouts, 3D models, pixel lists (.csv), videos and images. ${MEDIA_FORMATS}`, 'warn');
   });
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceHeld = false; cv.style.cursor = ''; } });

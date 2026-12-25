@@ -1,0 +1,128 @@
+# Pixels as a CSV in MADRIX's columns: read in (a list as MADRIX exports it, one as a CAD tool writes it with tabs, metres
+# and 1.10 addresses, RGBW over universes, points in space, separators, quotes, UTF-16, rows of several pixels, a file
+# that is none), each pixel at the universe and channel its row says; MADRIX's other columns left alone; written out with only what nouPix uses, and read back the same; undo, files.
+import csv, io, math, os, re, sys, tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness import CHROME_ARGS, start_bridge, app_error
+from playwright.sync_api import sync_playwright
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8321
+fails = []
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + ("  " + " ".join(str(detail).split())[:300] if detail != "" else ""), flush=True); ok or fails.append(name)
+HEAD = "Identifier,Manufacturer,Fixture,Display Name,Type,Mode,Channel Count,Color Depth,Universe,Channel,Groups,Position X,Position Y,Position Z,Rotation X,Rotation Y,Rotation Z,Flip H,Flip V"
+def madrix(pts, per=3, uni=1, ch=1, group=""):
+    """Rows as MADRIX exports them, a pixel each, addressed one after the other from uni.ch; and those addresses"""
+    out, at = [HEAD], []
+    for i, (x, y, z) in enumerate(pts):
+        if ch + per - 1 > 512: uni += 1; ch = 1
+        out.append(f"{i + 1},!generic,{'RGBW' if per == 4 else 'RGB'} Light,{'RGBW' if per == 4 else 'RGB'}_light #{i + 1:04d},DMX,1 pixel,{per},{per},{uni},{ch},{group},{x},{y},{z},0,0,0,0,0"); at.append([uni, ch]); ch += per
+    return "\r\n".join(out) + "\r\n", at
+
+bridge = start_bridge(PORT)
+tmp = tempfile.mkdtemp()
+try:
+  with sync_playwright() as pw:
+    br = pw.chromium.launch(args=CHROME_ARGS); pg = br.new_page(viewport={"width": 1440, "height": 900})
+    errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if app_error(m) else None)
+    pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_function("window.olm && olm.bridge.connected"); ev = pg.evaluate
+    fresh = lambda: ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('CSV'), replacer))); ui.seen3 = true; set3dView(false); $$('.toast').forEach(t => t.remove()); }")
+    def give(name, data):
+        p = os.path.join(tmp, name); open(p, 'wb').write(data if isinstance(data, bytes) else data.encode('utf-8')); pg.set_input_files('#file3d', p); pg.wait_for_timeout(250)
+    def load(name, data, ip=None, order=None, up=None):
+        fresh(); give(name, data); text = pg.inner_text('.m3imp .mb')
+        if up: pg.locator('.m3imp .seg button').filter(has_text=re.compile('^' + up + '$')).click()
+        if order: pg.select_option('.m3imp select', order)
+        if ip: pg.fill('#csvIp', ip)
+        pg.click('#csvOk'); pg.wait_for_timeout(250); return text
+    # each pixel's universe and channel as the patch has them, universes counted as the file does (from 1)
+    addrs = lambda: ev("() => { ensurePatch(); return project.fixtures.flatMap(f => Array.from(f._out ? f._out.lin : [], l => { const a = addrOf(f._patch, l); return l < 0 ? null : [a.u + 1, a.ch]; })); }")
+    kinds = lambda: ev("project.fixtures.map(f => [f.type, f._n, f.order])")
+
+    # ---- 1. a list as MADRIX exports it
+    text, at = madrix([(i, 0, 0) for i in range(16)])
+    said = load('strip.csv', text, ip='10.0.0.5')
+    check("the window says what is in it: pixels, fixtures, universes; nothing to assign", '16 pixels in 1 fixture, on 1 universe' in said, said)
+    check("16 RGB lights in a row are one strip of 16 pixels", kinds() == [['line', 16, 'RGB']], kinds())
+    check("each at its universe and channel", addrs() == at, addrs()[:4])
+    check("on a Manual controller with the IP typed, its universes shown from 1 as in the file", ev("project.controllers.map(c => [c.mode, c.ip, !!c.from1, c.name])") == [['manual', '10.0.0.5', True, 'strip']])
+    check("flat: in the 2D view, nothing placed in space", ev("!in3d() && !project.fixtures.some(has3)"))
+    ev("undo()"); check("one step of undo takes it all away", ev("[project.fixtures.length, project.controllers.length, project.groups.length]") == [0, 0, 0])
+    load('grb.csv', text, order='GRB'); check("the color order, which the file doesn't say, as chosen", kinds() == [['line', 16, 'GRB']], kinds())
+    check("with no IP: the Patch tab's to type, said", 'Type the controller' in pg.inner_text('#toasts'))
+
+    # ---- 2. RGBW over several universes, Y from the top, several strips
+    grid = [(x, y, 0) for y in range(5) for x in range(40)]; text, at = madrix(grid, 4, 3, 1, 'Wall')
+    load('wall.csv', text)
+    check("rows of RGBW: a strip each, 40 pixels, in the group the file names", kinds() == [['line', 40, 'RGBW']] * 5 and ev("project.groups.map(g => g.name)") == ['Wall'], kinds())
+    check("each pixel at its address, on into the next universe", addrs() == at, [addrs()[127:130], at[127:130]])
+    check("the first row on top, as MADRIX counts Y", ev("project.fixtures[0].y1 < project.fixtures[4].y1"))
+    load('wall.csv', text, up='Y'); check("−Y, Y or Z up: turned over when asked", ev("project.fixtures[0].y1 > project.fixtures[4].y1") and addrs() == at)
+
+    # ---- 3. points in space: a face made of points, one fixture with a pixel at each
+    pts = [(round(20 * math.sin(t) * math.cos(p), 2), round(30 * p, 2), round(20 * math.cos(t) * math.cos(p), 2)) for p in [k * .1 - 1 for k in range(21)] for t in [j * .13 - 1.3 for j in range(21)]]
+    pts = [p for i in range(21) for p in (pts[21 * i:21 * i + 21][::-1] if i % 2 else pts[21 * i:21 * i + 21])]
+    text, at = madrix(pts); load('face.csv', text)
+    check("441 points in space: one fixture, a pixel at each point", ev("project.fixtures.map(f => [f.type, f._n, !!f.each, f.p3.length])") == [['path', 441, True, 1323]], kinds())
+    check("shown in the 3D view", ev("in3d()"))
+    check("each at its address", addrs() == at)
+    shape = ev("""() => { const P = project.fixtures[0]._p3, d = (a, b) => Math.hypot(P[3*a] - P[3*b], P[3*a+1] - P[3*b+1], P[3*a+2] - P[3*b+2]); return [d(0, 200) / d(0, 1), d(5, 440) / d(0, 1), P[1] > P[3 * 440 + 1], Math.sign(P[3 * 10 + 2] - P[2])]; }""")
+    D = lambda a, b: math.dist(pts[a], pts[b])
+    check("where the file has them: the same distances, Y down from the top, Z away from the front", abs(shape[0] - D(0, 200) / D(0, 1)) < .05 and abs(shape[1] - D(5, 440) / D(0, 1)) < .05 and shape[2] and shape[3] == -(1 if pts[10][2] > pts[0][2] else -1), shape)
+    pg.evaluate("() => { ui.rightTab = 'inspector'; ui.sel = new Set([project.fixtures[0].id]); onSelection(); renderRight(); }")
+    check("the Inspector says one at each point, with no count to type", 'one at each point' in pg.inner_text('#rightBody'))
+    before = ev("Array.from(project.fixtures[0]._p3)"); ev("() => { project.fixtures[0].reverse = true; markGeom(); rebuildGeometry(); }")
+    after = ev("Array.from(project.fixtures[0]._p3)"); check("reversed, its last point is the first pixel", after[:3] == before[-3:] and after[-3:] == before[:3])
+    ev("() => { project.fixtures[0].reverse = false; olm.loadProject(JSON.parse(serialize())); }")
+    check("a file keeps it", ev("project.fixtures.map(f => [f._n, f.each, f.p3.length])") == [[441, True, 1323]] and addrs() == at)
+    ev("() => { const p = JSON.parse(serialize()); p.fixtures[0].p3.pop(); p.fixtures[0].p3.pop(); p.fixtures[0].p3.pop(); p.fixtures.push({ ...newFixture('line'), each: 'x' }); olm.loadProject(p); }")
+    check("a file with a point missing in space: flat where drawn, not half there", ev("!project.fixtures[0].p3 && project.fixtures[0]._n === 441"))
+
+    # ---- 4. a list from a CAD tool: tabs, metres with a comma, universe.channel together
+    ring = [(2 + math.cos(i * math.pi / 6), 1.6 + math.sin(i * math.pi / 6)) for i in range(12)]
+    text = "Fixture\tPatch\tDMX Mode\tPosition X\tPosition Y\tPosition Z\r\n" + "".join(f"Generic Par\t5.{1 + 3 * i}\tRGB Mode, 3 chs\t{x:.3f}m\t{y:.3f}m\t0,12m\r\n".replace(".", ",").replace("5,", "5.", 1) for i, (x, y) in enumerate(ring))
+    load('cad.csv', text)
+    check("tabs, 1,736m and 5.10: twelve lights round, at universe 5", kinds() == [['path', 12, 'RGB']] and addrs() == [[5, 1 + 3 * i] for i in range(12)], [kinds(), addrs()[:3]])
+    check("in metres Y goes up from the ground", ev("(() => { const P = project.fixtures[0]._pts; return P[2 * 3 + 1] < P[2 * 9 + 1]; })()"))
+
+    # ---- 5. ways of writing it
+    load('semi.csv', "﻿\"Name\";\"X\";\"Y\";\"Universe\";\"Channel\"\n\"a; \"\"1\"\"\";1,5;0;0;1\n\n\"b\";2,5;0;0;4\n\"c\";3,5;0;0;7\n")
+    check("semicolons, quotes, a decimal comma, an empty line, universes from 0", kinds() == [['line', 3, 'RGB']] and addrs() == [[1, 1], [1, 4], [1, 7]] and not ev("!!project.controllers[0].from1"), [kinds(), addrs()])
+    load('utf16.csv', "X,Y,Universe,Channel\r\n0,0,1,1\r\n1,0,1,4\r\n2,0,1,7\r\n".encode('utf-16'))
+    check("UTF-16, as MADRIX also reads", kinds() == [['line', 3, 'RGB']])
+    load('plain.csv', "x,y,z\n0,0,0\n1,0,0\n2,1,0\n3,3,0\n"); check("only places: a fixture to patch by hand", kinds() == [['path', 4, 'RGB']] and ev("project.controllers.length") == 0)
+    load('full.csv', "X,Y,Universe,Channel\n" + "".join(f"{i},0,{1 + 3 * i // 512},{3 * i % 512 + 1}\n" for i in range(200)))
+    check("universes filled to channel 512: a pixel over the end goes on in the next", addrs() == [[1 + 3 * i // 512, 3 * i % 512 + 1] for i in range(200)] and ev("project.controllers[0].split") is True, addrs()[168:173])
+    load('gap.csv', "X,Y,Universe,Channel\n0,0,1,1\n1,0,1,4\n2,0,1,7\n3,0,1,100\n4,0,1,103\n5,0,1,106\n"); check("a jump in the addresses: another fixture", kinds() == [['line', 3, 'RGB']] * 2 and addrs()[3] == [1, 100])
+    t = load('bars.csv', HEAD + "\n1,x,Bar,Bar 1,DMX,60 pixels,180,3,1,1,,0,0,0,0,0,0,0,0\n2,x,Bar,Bar 2,DMX,60 pixels,180,3,1,181,,0,10,0,0,0,90,0,0\n3,x,Panel 5x5,P,DMX,5x5,75,3,2,1,,50,0,0,0,0,0,0,0\n")
+    check("rows of several pixels: strips and a matrix at their middle, turned; said to check them", [k[:2] for k in kinds()] == [['line', 60], ['line', 60], ['matrix', 25]] and 'which way they lie' in t and ev("Math.abs(project.fixtures[1].x1 - project.fixtures[1].x2) < 0.01"), kinds())
+    fresh(); give('none.csv', "a,b\n1,2\n"); check("a file that is none says so, no window", pg.locator('.m3imp').count() == 0 and 'Position X' in pg.inner_text('#toasts'), pg.inner_text('#toasts'))
+
+    # ---- 6. written out, and read back
+    fresh(); ev("""() => { addCube(200, 20); const f = project.fixtures; f[0].order = 'GRB'; f[1].bits = 16; f.push(newFixture('dot', { name: 'Par, "A"', cx: 50, cy: 50, order: 'RGBW' }));
+      const c = newController({ name: 'C', ip: '10.0.0.9', mode: 'universes', outputs: 2, upo: 4 }); project.controllers.push(c); ensureChains(c); f.slice(0, 8).forEach(x => assign(x.id, c, 0)); f.slice(8, 12).forEach(x => assign(x.id, c, 1)); markGeom(); markPatch(); commit(); ensurePatch(); }""")
+    out = ev("pixelCsv()"); R = list(csv.reader(io.StringIO(out))); H = R[0]
+    check("a row per pixel, with only what nouPix uses", H == ['Name', 'Group', 'Color Order', 'Universe', 'Channel', 'Position X', 'Position Y', 'Position Z', 'IP', 'Bits'] and len(R) == 1 + 12 * 20 + 1, [H, len(R)])
+    check("a pixel's row: its color order, universe from 1, channel, IP", R[1][1:5] == ['Cube', 'GRB', '1', '1'] and R[1][8:] == ['10.0.0.9', '8'] and R[2][4] == '4' and R[21][9] == '16', R[1])
+    check("the resolution only when some fixture isn't 8-bit", 'Bits' not in ev("() => { const f = project.fixtures[1]; f.bits = 8; const t = pixelCsv(); f.bits = 16; return t.split('\\r')[0]; }"))
+    P = [tuple(float(r[H.index('Position ' + q)]) for q in 'XYZ') for r in R[1:21]]; check("its neighbours one apart, none under 0", all(abs(math.dist(a, b) - 1) < .01 for a, b in zip(P, P[1:])) and min(min(p) for p in P) >= 0, P[:2])
+    was = ev("() => project.fixtures.map(f => [f.name, f.order, fxBits(f), f._n])"); a0 = ev("() => project.fixtures.slice(0, 12).map(f => { const l = Array.from(f._out.lin); return l.map(x => { const a = addrOf(f._patch, x); return [a.u, a.ch]; }); })")
+    d0 = ev("(() => { const P = i => fxAt(i), fxAt = i => project.fixtures[i]._p3; const a = fxAt(0) || fx3(project.fixtures[0], project.fixtures[0]._pts), b = fxAt(7) || fx3(project.fixtures[7], project.fixtures[7]._pts); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(a[0] - a[57], a[1] - a[58], a[2] - a[59]); })()")
+    load('back.csv', out)
+    now = {f[0]: f[1:] for f in ev("() => project.fixtures.map(f => [f.name, f.order, fxBits(f), f._n])")}
+    check("read back: the same fixtures, names, color orders, bits and pixels", now == {w[0]: w[1:] for w in was}, [now, was][:1])
+    a1 = ev("n => n.map(x => { const f = project.fixtures.find(f => f.name === x); return Array.from(f._out.lin).map(l => { const a = addrOf(f._patch, l); return [a.u, a.ch]; }); })", [w[0] for w in was[:12]]); check("every pixel at the same universe and channel", a1 == a0)
+    check("the controller with its IP, nothing to type", ev("project.controllers.map(c => c.ip)") == ['10.0.0.9'])
+    d1 = ev("n => { const g = x => project.fixtures.find(f => f.name === x)._p3, a = g(n[0]), b = g(n[1]); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / Math.hypot(a[0] - a[57], a[1] - a[58], a[2] - a[59]); }", [was[0][0], was[7][0]]); check("the same shape in space, its strips strips again", abs(d0 - d1) < .01 and ev("project.fixtures.filter(f => f.type === 'line').length") == 12, [d0, d1])
+    with pg.expect_download() as dl: ev("exportPixels()")
+    check("Export pixels downloads it", dl.value.suggested_filename.endswith('-pixels.csv'), dl.value.suggested_filename)
+
+    # ---- 7. a big one, and a file dropped on the window
+    text, at = madrix([(i % 200, i // 200, (i // 200) % 7) for i in range(20000)]); fresh(); t0 = ev("performance.now()"); give('big.csv', text); pg.wait_for_selector('#csvOk'); pg.click('#csvOk'); pg.wait_for_timeout(200)
+    check("20,000 pixels: in, each at its address", addrs() == at, f"{ev('performance.now()') - t0:.0f} ms, {ev('project.fixtures.length')} fixtures")
+    fresh(); ev("""t => { const d = new DataTransfer(); d.items.add(new File([t], 'drop.CSV')); document.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }""", madrix([(0, 0, 0), (1, 0, 0), (2, 0, 0)])[0]); pg.wait_for_timeout(250)
+    check("dropped on the window, it opens the same", pg.locator('#csvOk').count() == 1); pg.keyboard.press('Escape'); pg.wait_for_timeout(80); check("Esc closes it", pg.locator('#csvOk').count() == 0)
+    check("no errors on the page", not errs, errs[:3]); br.close()
+finally:
+    bridge.terminate()
+print("FAILED:", ", ".join(fails) if fails else "none")
+sys.exit(1 if fails else 0)

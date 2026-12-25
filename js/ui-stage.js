@@ -455,6 +455,7 @@ function handlesOf(f) {
     return hs;
   }
   const hs = [], H = f.ctl;
+  if (f.each && f.pts.length > 200) return hs;   // hundreds of points: moved as a whole
   for (let i = 0; i < f.pts.length; i += 2) hs.push({ id: 'v' + i / 2, x: f.pts[i], y: f.pts[i + 1] });
   // the curve handles of a pen path, drawn on top of its points
   if (H) for (let k = 0; k < f.pts.length / 2; k++) for (const [s, o] of [['i', 0], ['o', 2]]) {
@@ -1115,6 +1116,7 @@ function pathFromDraft() {
 // A point of a path becomes smooth, with handles along the line through its neighbours (a third of the way to each),
 // or, if it has handles, a corner again
 function toggleSmooth(f, k) {
+  if (f.each) return;
   const P = f.pts, n = P.length / 2, H = f.ctl ? f.ctl.slice() : new Array(n * 4).fill(0);
   if (H[4 * k] || H[4 * k + 1] || H[4 * k + 2] || H[4 * k + 3]) H.fill(0, 4 * k, 4 * k + 4);
   else {

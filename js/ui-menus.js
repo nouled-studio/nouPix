@@ -398,6 +398,7 @@ function projectMenu(anchor) {
     (window.showSaveFilePicker || /Electron/.test(navigator.userAgent)) && !REMOTE_CLIENT && [ui.autosave ? 'Autosave: on' : 'Autosave: off', () => setAutosave(!ui.autosave), { title: 'Every change goes to the project file a moment later' }],
     !REMOTE_CLIENT && ['Export package…', packageDialog, { title: 'The project and its images and videos in one file, to take it to another computer' }],
     ['Export patch list (CSV)', exportCSV],
+    ['Export pixels (CSV)', exportPixels, { title: 'Every pixel with its place, color order, universe and channel; MADRIX reads it too' }],
     '-',
     m && ['Import SVG…', () => $('#fileSvg').click()],
     m && ['Import .mad file (beta)…', () => $('#fileMad').click(), { title: 'Its fixtures, and its patch as Manual controllers. Pick the .mad file inside the .madproject folder.' }],
@@ -413,7 +414,7 @@ function addFixtureMenu(anchor) {
     f.name = nextName(type);
     addFixture(f);
   };
-  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], ['Cube of strips…', cubeDialog], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()], ['Import 3D model (OBJ, STL, glTF, DXF)…', () => $('#file3d').click()]]);
+  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], ['Cube of strips…', cubeDialog], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()], ['Import 3D model or pixels (OBJ, STL, glTF, DXF, CSV)…', () => $('#file3d').click()]]);
 }
 function addSourceMenu(anchor) {
   // files: the live inputs (screen, streams, camera, video input) are tiles among the sources (INPUT_TILES); files play

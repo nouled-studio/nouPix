@@ -81,7 +81,7 @@ function renderInspector(body) {
     G.push(tipRow(numRow('Size', f, 'size', geo({ min: 1, max: 10000, step: 1 })), 'One pixel, drawn as big as the light it stands for: a PAR, a wall washer, a big pixel module. It takes the colour at its centre.'));
   } else if (f.type === 'path') {
     G.push(tipRow(row('Shape', h('span', { class: 'readonly' }, `${f.pts.length / 2} points${f.ctl ? ', curved' : ''}`)), 'Drag the points on the stage. Double-click a point to make it smooth or a corner; drag a handle to shape the curve, with Alt to move it on its own.'));
-    G.push(checkRow('Closed loop', f, 'closed', () => { markGeom(); commit(); }));
+    if (!f.each) G.push(checkRow('Closed loop', f, 'closed', () => { markGeom(); commit(); }));
   }
   // strips and round circles have the pitch as a field of its own (under Pixels), and a strip its length
   const pitched = f.type === 'line' || (f.type === 'circle' && !isOval(f));
@@ -95,7 +95,8 @@ function renderInspector(body) {
 
   const P = [];
   // A locked fixture's pixel count sets its length; otherwise the pixels spread over the same length
-  if (f.type !== 'matrix' && f.type !== 'dot') P.push(numRow('Pixels', f, 'pixels', geo({ int: true, min: 1, max: MAX_FX_PIXELS, onInput: v => { if (lockedPitch(f)) setPixelsAtPitch(f, v); markGeom(); syncInspector(); } })));
+  if (f.each) P.push(tipRow(row('Pixels', h('span', { class: 'readonly' }, `${fmtN(pixelCount(f))}, one at each point`)), 'Its pixels are where the file it came from says, one after the other.'));
+  else if (f.type !== 'matrix' && f.type !== 'dot') P.push(numRow('Pixels', f, 'pixels', geo({ int: true, min: 1, max: MAX_FX_PIXELS, onInput: v => { if (lockedPitch(f)) setPixelsAtPitch(f, v); markGeom(); syncInspector(); } })));
   if (pitched) P.push(...pitchRows(f));
   else if (f.pitchLock > 0 && f.type === 'circle') P.push(h('p', { class: 'note' }, 'Pitch lock: round circles only.'));
   P.push(row('Color order', selectEl(ORDERS.map(o => [o, orderLabel(o)]), f.order, v => { f.order = v; markPatch(); commit(); renderRight(); }, { aria: 'Color order' })));
@@ -347,15 +348,15 @@ function groupSection(g, sel) {
 function renderMulti(body, sel) {
   const px = sel.reduce((a, f) => a + pixelCount(f), 0), g = wholeGroup(sel);
   const strung = f => f.type !== 'matrix' && f.type !== 'dot';   // fixtures with a pixel count and a direction
-  const tmp = { pixels: sel.find(strung) ? sel.find(strung).pixels : 0, order: sel[0].order };
-  const pxIn = numInput(tmp, 'pixels', { int: true, min: 1, max: 20000, aria: 'Pixels for all', onCommit: () => { sel.forEach(f => { if (!strung(f)) return; if (lockedPitch(f)) setPixelsAtPitch(f, tmp.pixels); else f.pixels = tmp.pixels; }); markGeom(); commit(); renderRight(); } });
+  const first = sel.find(f => strung(f) && !f.each), tmp = { pixels: first ? first.pixels : 0, order: sel[0].order };
+  const pxIn = numInput(tmp, 'pixels', { int: true, min: 1, max: 20000, aria: 'Pixels for all', onCommit: () => { sel.forEach(f => { if (!strung(f) || f.each) return; if (lockedPitch(f)) setPixelsAtPitch(f, tmp.pixels); else f.pixels = tmp.pixels; }); markGeom(); commit(); renderRight(); } });
   body.append(...[
     g ? groupSection(g, sel) : null,
     sec(null,
       g ? h('h3', null, `All ${sel.length} fixtures`)
         : h('h3', null, `${sel.length} fixtures selected`),
       h('p', { class: 'note' }, `${fmtN(px)} pixels`),
-      sel.some(strung) ? row('Pixels each', pxIn) : null,
+      sel.some(f => strung(f) && !f.each) ? row('Pixels each', pxIn) : null,
       row('Color order', selectEl([['', 'Mixed / keep'], ...ORDERS.map(o => [o, orderLabel(o)])], sel.every(f => f.order === sel[0].order) ? sel[0].order : '', v => { if (!v) return; sel.forEach(f => { f.order = v; }); markPatch(); commit(); renderRight(); }, { aria: 'Color order for all' })),
       ...trimRows(sel),
       ...dimmingRows(sel),
