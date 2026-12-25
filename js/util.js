@@ -76,6 +76,13 @@ function report(where, e) {
   reported.add(key);
   console.error('nouPix, ' + key, e);
 }
+// A file's text, whatever saved it: UTF-16 (it says so at its start), UTF-8, or what Windows wrote before (a DXF, a CSV)
+function fileText(buf) {
+  const b = new Uint8Array(buf), as = (kind, o) => new TextDecoder(kind, o).decode(b);   // (drops the mark at the start)
+  if (b[0] === 0xff && b[1] === 0xfe) return as('utf-16le');
+  if (b[0] === 0xfe && b[1] === 0xff) return as('utf-16be');
+  try { return as('utf-8', { fatal: true }); } catch (e) { return as('windows-1252'); }
+}
 function download(name, text, type = 'application/json') {
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
   document.body.append(a); a.click(); a.remove();

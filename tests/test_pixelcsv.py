@@ -186,6 +186,15 @@ try:
     check("20,000 pixels: in, each at its address", addrs() == at, f"{ev('performance.now()') - t0:.0f} ms, {ev('project.fixtures.length')} fixtures")
     fresh(); ev("""t => { const d = new DataTransfer(); d.items.add(new File([t], 'drop.CSV')); document.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }""", madrix([(0, 0, 0), (1, 0, 0), (2, 0, 0)])[0]); pg.wait_for_timeout(250)
     check("dropped on the window, it opens the same", pg.locator('#csvOk').count() == 1); pg.keyboard.press('Escape'); pg.wait_for_timeout(80); check("Esc closes it", pg.locator('#csvOk').count() == 0)
+
+    # ---- 9. a list saved by Windows, in its own letters; a project larger than the browser keeps; undo's memory
+    fresh(); give('ansi.csv', "Name,Color Order,Universe,Channel,Position X,Position Y\r\nFaçana,RGB,1,1,0,0\r\nFaçana,RGB,1,4,1,0\r\n".encode('cp1252')); pg.click('#csvOk'); pg.wait_for_timeout(200)
+    check("accents as Windows writes them", ev("project.fixtures.map(f => f.name)") == ['Façana'], ev("project.fixtures.map(f => f.name)"))
+    ev("() => { $$('.toast').forEach(t => t.remove()); const set = window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'noupix.project') throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); }; project.fixtures[0].name = 'Wall'; commit(); }"); pg.wait_for_timeout(700)
+    said = pg.inner_text('#toasts'); ev("() => { $$('.toast').forEach(t => t.remove()); project.fixtures[0].name = 'Wall 2'; commit(); }"); pg.wait_for_timeout(700)
+    check("a project too large for the browser to keep: said, once, with what to do", 'too large to keep between sessions' in said and 'save it as a file' in said and 'too large' not in pg.inner_text('#toasts'), said); ev("() => { Storage.prototype.setItem = window.__set; }")
+    n = ev("() => { const out = [], big = 'x'.repeat(5e7); for (const list of [Array.from({ length: 160 }, (_, i) => String(i)), Array(10).fill(big), Array(3).fill('x'.repeat(2e8))]) { hist.stack = list; hist.idx = list.length - 1; commit(); out.push(hist.stack.length); } hist.stack = []; hist.idx = -1; pushHistory(); return out; }")
+    check("undo keeps 150 steps, fewer of a very large project, one at least", n == [150, 3, 2], n)
     check("no errors on the page", not errs, errs[:3]); br.close()
 finally:
     bridge.terminate()

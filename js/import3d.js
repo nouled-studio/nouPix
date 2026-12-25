@@ -50,7 +50,7 @@ function readStl(buf) {
   }
   const parts = [];
   let P = null, face = [];
-  for (const raw of new TextDecoder().decode(buf).split(/\r?\n/)) {
+  for (const raw of fileText(buf).split(/\r?\n/)) {
     const t = raw.trim().split(/\s+/);
     if (t[0] === 'solid') { P = newPart(t.slice(1).join(' ') || 'Model'); parts.push(P); }
     else if (t[0] === 'vertex') { if (!P) { P = newPart('Model'); parts.push(P); } face.push(P.pts.length); P.pts.push([+t[1], +t[2], +t[3]]); }
@@ -138,7 +138,7 @@ function readGltf(buf) {
 // of its own (its normal in 210, 220, 230) is turned as the format says
 function readDxf(text) {
   if (/^AutoCAD Binary DXF/.test(text)) throw new Error('it is a binary DXF: save it as text (ASCII)');
-  const L = text.split(/\r\n|\r|\n/), ents = [], blocks = new Map();
+  const L = text.replace(/\\U\+([0-9a-f]{4})/gi, (_, c) => String.fromCharCode(parseInt(c, 16))).split(/\r\n|\r|\n/), ents = [], blocks = new Map();
   let sect = '', e = null, block = null;
   const done = () => { if (e) (sect === 'BLOCKS' ? (block ? block.ents : []) : ents).push(e); e = null; };
   for (let i = 0; i + 1 < L.length; i += 2) {
@@ -243,7 +243,7 @@ function readDxf(text) {
   return out;
 }
 function readModel(name, buf) {
-  const ext = (name.split('.').pop() || '').toLowerCase(), text = () => new TextDecoder().decode(buf);
+  const ext = (name.split('.').pop() || '').toLowerCase(), text = () => fileText(buf);
   if (ext === 'obj') return { parts: readObj(text()), up: 'y', unit: 'm' };
   if (ext === 'stl') return { parts: readStl(buf), up: 'z', unit: 'mm' };
   if (ext === 'gltf' || ext === 'glb') return { parts: readGltf(buf), up: 'y', unit: 'm' };
@@ -256,15 +256,14 @@ function readModel(name, buf) {
 // joined into lines through places where only two meet
 function foldEdges(faces, at) {
   const normal = f => { let x = 0, y = 0, z = 0; for (let i = 0; i < f.length; i++) { const a = at[f[i]], b = at[f[(i + 1) % f.length]]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); } const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
-  const edges = new Map(), out = [];
+  const edges = new Map(), out = [], n0 = at.length;
   for (const f of faces) {
     const n = normal(f);
     for (let i = 0; i < f.length; i++) {
       const a = f[i], b = f[(i + 1) % f.length];
       if (a === b) continue;
-      const k = a < b ? a + '|' + b : b + '|' + a;
-      if (!edges.has(k)) edges.set(k, { a: Math.min(a, b), b: Math.max(a, b), ns: [] });
-      edges.get(k).ns.push(n);
+      const k = edgeOf(a, b, n0), e = edges.get(k);
+      if (e) e.ns.push(n); else edges.set(k, { a: Math.min(a, b), b: Math.max(a, b), ns: [n] });
     }
   }
   const keep = [...edges.values()].filter(e => e.ns.length === 1 || e.ns.some(n => e.ns.some(m => n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < Math.cos(20 * Math.PI / 180))));
@@ -285,20 +284,20 @@ function modelShapes(parts) {
   const done = new Map(), left = () => performance.now() - t0 < 4000;
   const list = parts.map(P => {
     const { id, at } = weldPoints(P.pts), G = meshPieces(P.faces, id), lines = middleLines(G, at, left, done);
-    return { P, at, pieces: G.map((g, i) => { const b = pieceBox([...new Set(g.faces.flat())].map(v => at[v])); return { g, size: b.size, c: b.c, line: lines[i] }; }) };
+    return { P, id, at, pieces: G.map((g, i) => { const b = pieceBox([...new Set(g.faces.flat())].map(v => at[v])); return { g, size: b.size, c: b.c, line: lines[i] }; }) };
   });
   // a small solid among at least two more as big: a pixel
   const small = list.flatMap(r => r.pieces.filter(q => !q.line && q.size < 0.06 * B.size).map(q => q.size)).sort((a, b) => a - b);
   const below = x => { let a = 0, b = small.length; while (a < b) { const m = (a + b) >> 1; if (small[m] < x) a = m + 1; else b = m; } return a; };
   const bead = q => !q.line && q.size < 0.06 * B.size && below(q.size * 1.15) - below(q.size * 0.87) >= 3;
-  return list.map(({ P, at, pieces }) => {
+  return list.map(({ P, id, at, pieces }) => {
     const drawn = P.lines.map(l => { const closed = l.length > 3 && l[0] === l[l.length - 1]; return { p: (closed ? l.slice(0, -1) : l).map(i => P.pts[i]), closed }; });
     const rest = [], flat = [];
-    for (const q of pieces) if (!q.line && !bead(q)) { const F = flatFaces(q.g, at); if (F) flat.push(...foldEdges(F.faces, at).map(s => ({ p: s.p.map(p => p.map((v, k) => v + F.by[k])), closed: s.closed }))); else rest.push(q); }
+    for (const q of pieces) if (!q.line && !bead(q)) { const F = flatFaces(q.g, at); if (F) for (const s of foldEdges(F.faces, at)) flat.push({ p: s.p.map(p => p.map((v, k) => v + F.by[k])), closed: s.closed }); else rest.push(q); }
     const strips = [...drawn, ...pieces.filter(q => q.line).map(q => ({ p: q.line.p, closed: q.line.closed })), ...flat, ...foldEdges(rest.flatMap(q => q.g.faces), at)], solid = flat.length > 0 || pieces.some(q => q.line);
     // as dots only: its own points, or its small solids when it is nothing else, or every place a point of it is
-    const own = P.points.map(i => P.pts[i]), dots = [...own, ...pieces.filter(bead).map(q => q.c)], seen = new Set();
-    const points = !own.length && dots.length && !strips.length ? dots : (own.length ? own : P.pts).filter(p => { const k = p.map(v => v.toPrecision(7)).join(); return !seen.has(k) && seen.add(k); });
+    const own = P.points.map(i => P.pts[i]), dots = [...own, ...pieces.filter(bead).map(q => q.c)];
+    const points = own.length ? [...new Set(P.points.map(i => id[i]))].map(i => at[i]) : dots.length && !strips.length ? dots : at;
     return { P, strips, dots, points, edges: solid ? [...drawn, ...foldEdges(pieces.flatMap(q => q.g.faces), at)] : null };
   });
 }
@@ -307,13 +306,13 @@ function modelShapes(parts) {
 function modelRows(shapes) {
   const base = n => n.replace(/[\s._#-]*\d+$/, '') || n, many = new Map();
   for (const s of shapes) many.set(base(s.P.name), (many.get(base(s.P.name)) || 0) + 1);
-  const rows = new Map(), own = (list, of) => list.map(x => (Array.isArray(x) ? { p: x, of } : { ...x, of }));
+  const rows = new Map(), add = (to, list, of) => { for (const x of list) to.push(Array.isArray(x) ? { p: x, of } : { ...x, of }); };
   for (const s of shapes) {
     const b = base(s.P.name), k = many.get(b) >= 5 ? 'many ' + b : 'one ' + s.P.name + rows.size, name = many.get(b) >= 5 ? b : s.P.name;
     let r = rows.get(k);
     if (!r) rows.set(k, r = { name, objects: 0, strips: [], dots: [], points: [], edges: [], solid: false });
     r.objects++; r.solid = r.solid || !!s.edges;
-    r.strips.push(...own(s.strips, s.P.name)); r.dots.push(...own(s.dots, s.P.name)); r.points.push(...own(s.points, s.P.name)); r.edges.push(...own(s.edges || s.strips, s.P.name));
+    add(r.strips, s.strips, s.P.name); add(r.dots, s.dots, s.P.name); add(r.points, s.points, s.P.name); add(r.edges, s.edges || s.strips, s.P.name);
   }
   return [...rows.values()].map(r => Object.assign(r, { as: r.strips.length ? 'strips' : 'dots', per: 'm', n: 60, each: 30 }));
 }
@@ -330,6 +329,7 @@ const howMany = (n, w) => `${fmtN(n)} ${w}${n === 1 ? '' : 's'}`;
 const rowGives = r => (r.as === 'strips' ? { strips: r.strips, dots: r.dots } : { strips: r.as === 'edges' ? r.edges : [], dots: r.as === 'dots' ? r.points : [] });
 async function import3dDialog(file) {
   let model;
+  if (file.size > 4e6) { toast(`Reading ${file.name}…`); await new Promise(go => setTimeout(go, 60)); }   // (a big one takes a moment)
   try { model = readModel(file.name, await file.arrayBuffer()); } catch (err) { toast(`${file.name}: not a model nouPix can read (${err.message}).`, 'err'); return; }
   if (!model.parts.length) { toast(`${file.name}: nothing in it to make fixtures of.`, 'warn'); return; }
   const rows = modelRows(modelShapes(model.parts)), B = boxOf3(model.parts.flatMap(P => { const b = boxOf3(P.pts); return [b.lo, b.hi]; }));
@@ -407,8 +407,8 @@ function import3d(name, rows, up, pixelsOf) {
   if (geomDirty) rebuildGeometry();
   const by = besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }), there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
   const flat = p => [r3(W / 2 + p[0]), r3(H / 2 - p[1])];
-  const made = [], names = new Set(project.fixtures.map(f => f.name));
-  const nameFor = (base, alone) => { let n = 1, s = alone ? base : `${base} ${n}`; while (names.has(s)) s = `${base} ${++n}`; names.add(s); return s; };
+  const made = [], names = new Set(project.fixtures.map(f => f.name)), last = new Map();
+  const nameFor = (base, alone) => { let n = last.get(base) || (alone ? 1 : 0), s = alone ? base : `${base} ${++n}`; while (names.has(s)) s = `${base} ${++n}`; last.set(base, n); names.add(s); return s; };
   for (const [r, { strips, dots }] of gives) {
     // each named by its object, numbered where that gives several
     const list = [], from = new Map(), of = x => x.of.slice(0, 40) || 'Part';
@@ -423,9 +423,9 @@ function import3d(name, rows, up, pixelsOf) {
       list.push(newFixture('dot', { name: nameFor(of(d), from.get(of(d)) === 1), cx, cy, size: 8, t3: { x, y, z, rx: 0, ry: 0, rz: 0 } }));
     }
     if (list.length > 1) { const g = { id: uid(), name: r.name.slice(0, 40) || 'Part', tag: '', open: false }; project.groups.push(g); list.forEach(f => { f.group = g.id; }); }
-    made.push(...list);
+    for (const f of list) made.push(f);
   }
-  project.fixtures.push(...made);
+  project.fixtures = project.fixtures.concat(made);
   ui.sel = new Set(made.map(f => f.id));
   markGeom(); rebuildGeometry(); normalizeGroups(); commit(); onSelection();
   set3dView(true); fit3d();

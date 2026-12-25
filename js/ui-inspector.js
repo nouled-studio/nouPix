@@ -91,9 +91,9 @@ function renderInspector(body) {
   const pitched = (f.type === 'line' && (flat || !f.a3)) || (f.type === 'circle' && !isOval(f));
   if (f.type !== 'line' && f.type !== 'dot') {
     const lenTxt = h('span', { class: 'readonly' });
-    const upd = () => { const l = !flat && f.p3 ? long3(f) : 0; lenTxt.textContent = l ? `length ${fmtV(r3(l))}` + (f.each ? '' : ` · pitch ${fmtV(r3(l / Math.max(1, closed3(f) ? f._n : f._n - 1)))}`) : f.type === 'matrix' ? `${f.cols} × ${f.rows} · pitch ${fmtV(fixturePitch(f))}` : `length ${fmtV(fixtureLength(f))}` + (pitched ? '' : ` · pitch ${fmtV(fixturePitch(f))}`); };
+    const upd = () => { const l = !flat && f.p3 ? long3(f) : 0; lenTxt.textContent = l ? fmtV(r3(l)) + (f.each ? '' : ` · pitch ${fmtV(r3(l / Math.max(1, closed3(f) ? f._n : f._n - 1)))}`) : f.type === 'matrix' ? `${f.cols} × ${f.rows} · pitch ${fmtV(fixturePitch(f))}` : fmtV(fixtureLength(f)) + (pitched ? '' : ` · pitch ${fmtV(fixturePitch(f))}`); };
     upd(); binders.push(upd);
-    G.push(row('Measure', lenTxt));
+    G.push(row(f.type === 'matrix' ? 'Measure' : 'Length', lenTxt));
   }
   if (G.length) body.append(sec('Geometry', G));
 
@@ -373,7 +373,7 @@ function renderMulti(body, sel) {
     sec(null,
       g ? h('h3', null, `All ${sel.length} fixtures`)
         : h('h3', null, `${sel.length} fixtures selected`),
-      h('p', { class: 'note' }, `${fmtN(px)} pixels`),
+      g ? null : h('p', { class: 'note' }, `${fmtN(px)} pixels`),
       sel.some(f => strung(f) && !f.each) ? row('Pixels each', pxIn) : null,
       row('Color order', selectEl([['', 'Mixed / keep'], ...ORDERS.map(o => [o, orderLabel(o)])], sel.every(f => f.order === sel[0].order) ? sel[0].order : '', v => { if (!v) return; sel.forEach(f => { f.order = v; }); markPatch(); commit(); renderRight(); }, { aria: 'Color order for all' })),
       ...trimRows(sel),

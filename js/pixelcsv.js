@@ -29,10 +29,6 @@ const ELM_TYPES = {
 };
 
 /* ---------- reading ---------- */
-function csvText(buf) {
-  const b = new Uint8Array(buf);
-  return new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-8').decode(b);   // (drops the mark at the start)
-}
 // The lines as fields, separated by what the first line has most of; quoted fields may hold separators and line ends
 function csvRows(text) {
   const head = text.slice(0, (text.search(/[\r\n]/) + 1 || text.length + 1) - 1), sep = [',', ';', '\t', '|'].map(s => [s, head.split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
@@ -177,7 +173,7 @@ function evenLine(P) {
 /* ---------- the window ---------- */
 async function importCsvDialog(file) {
   let data;
-  try { data = readPixelCsv(csvText(await file.arrayBuffer())); } catch (err) { toast(`${file.name}: not a pixel list nouPix can read (${err.message}).`, 'err'); return; }
+  try { data = readPixelCsv(fileText(await file.arrayBuffer())); } catch (err) { toast(`${file.name}: not a pixel list nouPix can read (${err.message}).`, 'err'); return; }
   const { runs, split } = csvRuns(data), R = data.rows, px = R.reduce((a, r) => a + r.n, 0), at = R.filter(r => r.u != null && r.proto !== 'kinet');
   // a file in pixels counts Y from the top, as MADRIX does; one in metres, or a 3D stage of ELM's, from the ground
   const opt = { up: data.up, ip: '', orders: {} };
@@ -279,7 +275,7 @@ function importPixels(file, data, runs, split, opt) {
     f.addr = { u: a.u, ch: a.ch + 1 };
     c.chains[0].push(f.id);
   });
-  project.fixtures.push(...made); project.groups.push(...groups.values());
+  project.fixtures = project.fixtures.concat(made); project.groups.push(...groups.values());
   for (const c of ctrls.values()) ensureChains(c);
   normalizeGroups();
   ui.sel = new Set(made.map(f => f.id));

@@ -531,10 +531,6 @@ function apart(v) {
   return d.sort((a, b) => a - b)[d.length >> 1] || 0;
 }
 
-// The mapping on this rig, two pictures in one black frame: the canvas with what plays, faint, and where each strip takes
-// its colours as a thin line over it; the rig in space, from the 3D view's point of view, in the light its LEDs send. What
-// stays the same while the rig does is worked out once (mapPlan); the light goes on the view frames, as the stage's
-let mapPrev = null;
 // The LEDs where a path turns sharply (a frame's corners), a few at most: a curve has none
 function corners3(f) {
   const P = f._p3, out = [];
@@ -545,6 +541,11 @@ function corners3(f) {
   }
   return out.length > 80 ? [] : out;
 }
+
+// The mapping on this rig, two pictures in one black frame: the canvas with what plays, faint, and where each strip takes
+// its colours as a thin line over it; the rig in space, from the 3D view's point of view, in the light its LEDs send. What
+// stays the same while the rig does is worked out once (mapPlan); the light goes on the view frames, as the stage's
+let mapPrev = null;
 function mapPlan(w, hh, px) {
   const W = project.settings.compW, H = project.settings.compH, half = w / 2, top = 23, pad = 10, on = v => Math.round(v / px) * px;
   const s = Math.min((half - 2 * pad) / W, (hh - top - pad) / H), cw = on(W * s), ch = on(H * s), x = on((half - cw) / 2), y = on(top + (hh - top - pad - ch) / 2);
@@ -557,6 +558,7 @@ function mapPlan(w, hh, px) {
     P.box = new Path2D();
     for (const F of CUBE_FACES) P.box.rect(on(ox + (F.at[0] - 2) * k) + px / 2, on(oy + (F.at[1] - 1.5) * k) + px / 2, on(k), on(k));
   }
+  let long = 0, deep = 0;   // how much line there is in each picture
   const near = list.map((f, k) => { const v = V[k]; let z = 0; for (let i = 2; i < v.length; i += 3) z += v[i]; return z / f._n; });
   for (const k of list.map((_, k) => k).sort((a, b) => near[a] - near[b])) {
     const f = list[k], v = V[k], n = f._n, S = f._smp, sx = i => x + S[2 * i] * s, sy = i => y + S[2 * i + 1] * s;
@@ -573,11 +575,13 @@ function mapPlan(w, hh, px) {
     if (Math.max(...d) < 0.05) P.dots.push(sx(0), sy(0), 1.5);   // all of it on one point of the canvas
     for (let j = 0; j < d.length; j++) {
       const a = at[j], b = at[j + 1];
-      if (d[j] < far) { P.lines.moveTo(sx(a), sy(a)); P.lines.lineTo(sx(b), sy(b)); }
-      P.base.moveTo(v[3 * a], v[3 * a + 1]); P.base.lineTo(v[3 * b], v[3 * b + 1]);
+      if (d[j] < far) { P.lines.moveTo(sx(a), sy(a)); P.lines.lineTo(sx(b), sy(b)); long += d[j]; }
+      P.base.moveTo(v[3 * a], v[3 * a + 1]); P.base.lineTo(v[3 * b], v[3 * b + 1]); deep += Math.hypot(v[3 * a] - v[3 * b], v[3 * a + 1] - v[3 * b + 1]);
       P.segs.push({ f, i: Math.min(a, b) + (Math.abs(b - a) >> 1), ax: v[3 * a], ay: v[3 * a + 1], bx: v[3 * b], by: v[3 * b + 1], z: (v[3 * a + 2] + v[3 * b + 2]) / 2 });
     }
   }
+  // finer the more of them there are, down to one of the screen's points: a rig of many strips stays lines, not a white patch
+  P.thin = clamp(0.08 * cw * ch / (long || 1), px, 1); P.light = clamp(0.15 * (half - 2 * pad) * (hh - top - pad) / (deep || 1), Math.max(px, 0.9), 1.25);
   return P;
 }
 function drawMapPreview() {
@@ -593,12 +597,12 @@ function drawMapPreview() {
   if (mixer.ok && !mixer.lost()) { c.globalAlpha = 0.5; c.drawImage(mixer.canvas, P.x, P.y, P.cw, P.ch); c.globalAlpha = 1; }
   if (P.box) hair(P.box, 0.3);
   const frame = new Path2D(); frame.rect(P.x + px / 2, P.y + px / 2, P.cw - px, P.ch - px); hair(frame, 0.45);
-  c.strokeStyle = c.fillStyle = SC.canvasSel; c.lineWidth = 1.25; c.stroke(P.lines);
+  c.strokeStyle = c.fillStyle = SC.canvasSel; c.lineWidth = P.thin; c.stroke(P.lines);
   for (let i = 0; i < P.dots.length; i += 3) { const q = P.dots[i + 2]; c.fillRect(P.dots[i] - q / 2, P.dots[i + 1] - q / 2, q, q); }
   c.fillStyle = SC.line2; c.fillRect(P.half, 0, px, hh);
   // the rig: its strips faint, then the light on them
   hair(P.base, 0.28);
-  c.lineWidth = 1.5;
+  c.lineWidth = P.light;
   let col = '', ex = NaN, ey = NaN;
   const end = () => { if (col) c.stroke(); col = ''; };
   for (const g of P.segs) {

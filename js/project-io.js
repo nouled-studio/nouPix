@@ -381,7 +381,10 @@ function pushHistory() {
   if (hist.stack[hist.idx] === s) return;
   hist.stack.splice(hist.idx + 1);
   hist.stack.push(s);
-  if (hist.stack.length > 150) hist.stack.shift();
+  // 150 steps; fewer of a project of very many pixels, megabytes each
+  let i = hist.stack.length, size = 0;
+  while (i > 0 && (size += hist.stack[i - 1].length) < 1.5e8 && hist.stack.length - i < 150) i--;
+  hist.stack.splice(0, Math.min(i, hist.stack.length - 2));
   hist.idx = hist.stack.length - 1;
   updateUndoButtons();
   remoteChanged();
@@ -422,7 +425,7 @@ function undo() { if (hist.idx > 0) { hist.idx--; restore(hist.stack[hist.idx]);
 function redo() { if (hist.idx < hist.stack.length - 1) { hist.idx++; restore(hist.stack[hist.idx]); updateUndoButtons(); } }
 // The project is saved in the browser after every change. The guide image can be megabytes, so it is kept
 // under its own key and written only when it changes, not with every edit or scene change.
-let saveWarned = false, guideKept;
+let saveWarned = false, bigWarned = false, guideKept;
 const saveSoon = debounce(() => {
   if (REMOTE_CLIENT) return;   // on a device the project belongs to the main computer
   const g = project.guide && project.guide.src ? project.guide : null;
@@ -433,7 +436,7 @@ const saveSoon = debounce(() => {
       if (!saveWarned) { toast('The guide image is too large to keep between sessions; everything else is saved.', 'warn'); saveWarned = true; }
     } else if (!g) store.remove('noupix.guide');
   }
-  store.set('noupix.project', serialize(false));
+  if (!store.set('noupix.project', serialize(false)) && !bigWarned) { bigWarned = true; toast('This project is too large to keep between sessions: save it as a file, with autosave on.', 'warn', 10000); }
   autosaveFile();
   keepStartupProject();
 }, 400);

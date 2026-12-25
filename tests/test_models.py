@@ -117,6 +117,12 @@ try:
     check("300 copies of a bar and 60 of a hoop are a row each, two Frames their own", list(S) == ['Bar', 'Hoop', 'Frame_1', 'Frame_2'] and S['Bar'].startswith('300 objects: 300 strips') and S['Hoop'].startswith('60 objects: 60 strips'), S)
     check("…in good time", t < 6000, f"{t:.0f} ms"); pg.click('#m3ok'); wait(300)
     check("…each fixture with its object's name, a group for the row", ev("[project.fixtures[7].name, project.fixtures[301].name, project.groups.map(g => g.name).join()]") == ['Bar.008', 'Hoop2', 'Bar,Hoop'], ev("[project.fixtures[7].name, project.fixtures[301].name, project.groups.map(g => g.name).join()]"))
+    # one of very many points, as a scan is (more than a function takes at once): said while it is read, then its window
+    n = 380; grid = 'o Scan\n' + ''.join(f'v {i * .01:.2f} {math.sin(i * .05) * math.cos(j * .07) * .3:.4f} {j * .01:.2f}\n' for i in range(n) for j in range(n)) + ''.join(f'f {i * n + j + 1} {i * n + j + 2} {(i + 1) * n + j + 2} {(i + 1) * n + j + 1}\n' for i in range(n - 1) for j in range(n - 1))
+    fast = ev("performance.now()"); give('scan.obj', grid); said_so = 'Reading scan.obj' in pg.inner_text('#toasts'); pg.wait_for_selector('.m3imp', timeout=15000); fast = ev("performance.now()") - fast
+    pg.locator('.m3part .seg button', has_text='Dots').click(); check("a model of 144,400 points opens, saying it is being read; as dots, a pixel at each", said_so and said()['Scan'].startswith('144,400 dots'), [said_so, said(), f'{fast:.0f} ms'])
+    give('dots.obj', 'o Cloud\n' + ''.join(f'v {i % 80} {i // 80} 0\n' for i in range(4000)) + 'p ' + ' '.join(str(i + 1) for i in range(4000))); pg.click('#m3ok'); wait(300)
+    check("4,000 dots: each a name of its own, in order", ev("[project.fixtures.length, new Set(project.fixtures.map(f => f.name)).size, project.fixtures[0].name, project.fixtures[3999].name]") == [4000, 4000, 'Cloud 1', 'Cloud 4000'], ev("project.fixtures.slice(0, 3).map(f => f.name)"))
     unit_of = lambda: pg.locator('.m3imp select').input_value(); cm = [(n, ([[c * 100 for c in v] for v in V], F)) for n, (V, F) in SCENE[:4]]
     give('cm.obj', obj(cm)); a = unit_of(); give('m.obj', obj(SCENE[:4])); b = unit_of(); give('mm.stl', stl(SCENE[:4])); c = unit_of(); give('m.stl', stl(SCENE[:4], 1)); d = unit_of()
     check("the units guessed from the size: 400 across in an OBJ is cm, 4 is m; 4000 in an STL is mm, 4 is m", [a, b, c, d] == ['cm', 'm', 'mm', 'm'], [a, b, c, d])
@@ -137,6 +143,8 @@ try:
     p, o = G['Put']['p'][0], G['Own']['p'][0]
     check("a block put twice as big and turned 90°: on the layer it is put on, what has its own on its own", math.dist(p[0], [2000, 0, 0]) < 1e-6 and math.dist(p[1], [2000, 2000, 0]) < 1e-6 and math.dist(o[1], [1900, 0, 0]) < 1e-6, [p, o])
     check("a mesh's face, not a line through its corners", G['Mesh']['s'] == 1 and G['Mesh']['closed'] == [True] and G['Mesh']['pts'] == [4], G['Mesh']['pts'])
+    old = "0\nSECTION\n2\nENTITIES\n" + E('LINE', 'Façana', 10, 0, 20, 0, 11, 1, 21, 0) + E('LINE', 'Dal\\U+00E7', 10, 0, 20, 1, 11, 1, 21, 1) + "0\nENDSEC\n0\nEOF\n"
+    check("a layer's accents, in a DXF from Windows and as \\U+00E7", [g['n'] for g in shapes('old.dxf', old.encode('cp1252'))] == ['Façana', 'Dalç'], [g['n'] for g in shapes('old.dxf', old.encode('cp1252'))])
     give('solid.dxf', "0\nSECTION\n2\nENTITIES\n" + E('3DSOLID', '0', 1, 'xyz') + "0\nENDSEC\n0\nEOF\n"); check("a DXF with nothing but solids says what to do", pg.locator('.m3imp').count() == 0 and 'OBJ or glTF' in pg.inner_text('#toasts'), pg.inner_text('#toasts'))
 
     # ---- 5. glTF: some points given apart, compressed meshes

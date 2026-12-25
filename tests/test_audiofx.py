@@ -82,7 +82,7 @@ try:
     lit = lambda: ev("olm.project.fixtures.map(f => { let s = 0; for (const v of f._col) s += v; return Math.round(s / f._col.length); })")
     # the beat clock held at beat k + phase while a few frames go out
     def look(k, ph=0.1):
-        ev(f"tempo.fixed = {k} + {ph}"); time.sleep(0.25); return lit()
+        f = ev(f"(tempo.fixed = {k} + {ph}, frameIndex)"); time.sleep(0.2); pg.wait_for_function("f => frameIndex >= f + 5", arg=f, timeout=8000); return lit()
 
     # ---------- Beat Steps: the columns in turn
     ev(f"{Z}.layers = [newLayer('b-beatsteps')]; commit()"); time.sleep(0.3)

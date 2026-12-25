@@ -9,6 +9,8 @@
 const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   len: a => Math.hypot(a[0], a[1], a[2]), to: (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], unit: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, far: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) };
 
+// The edge between two places of n, whichever way it goes, as one number
+const edgeOf = (a, b, n) => (a < b ? a * n + b : b * n + a);
 // Points at the same place are one (a mesh repeats them per face): id, each point's place; at, the places
 function weldPoints(pts) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -26,39 +28,52 @@ function weldPoints(pts) {
 // theirs: solids that touch, sharing corners or an edge, are pieces of their own; a face drawn twice (once for each side)
 // counts once
 function meshPieces(faces, id) {
-  const list = [], twice = new Set(), by = new Map();
+  const list = [], twice = new Set(), by = new Map(), n0 = id.reduce((a, b) => Math.max(a, b), 0) + 1;
   for (const f of faces) {
     const g = f.map(i => id[i]).filter((v, i, a) => v !== a[(i + 1) % a.length]), k = g.slice().sort((a, b) => a - b).join();
     if (g.length < 3 || twice.has(k)) continue;
     twice.add(k); list.push(g);
   }
   const up = Int32Array.from(list, (_, i) => i), top = i => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
-  list.forEach((g, n) => { for (let i = 0; i < g.length; i++) { const a = g[i], b = g[(i + 1) % g.length], k = a < b ? a + '|' + b : b + '|' + a, e = by.get(k); if (e) e.push(n); else by.set(k, [n]); } });
+  list.forEach((g, n) => { for (let i = 0; i < g.length; i++) { const a = g[i], b = g[(i + 1) % g.length], k = edgeOf(a, b, n0), e = by.get(k); if (e) e.push(n); else by.set(k, [n]); } });
   for (const e of by.values()) if (e.length === 2) up[top(e[0])] = top(e[1]);
   const out = new Map();
   list.forEach((g, n) => { const k = top(n); if (!out.has(k)) out.set(k, { faces: [] }); out.get(k).faces.push(g); });
   return [...out.values()];
 }
-// How far every place of a piece is from the nearest of `from`, along its edges
-function alongEdges(links, from) {
-  const D = new Map(), heap = [], less = (a, b) => heap[a][0] < heap[b][0], swap = (a, b) => { const t = heap[a]; heap[a] = heap[b]; heap[b] = t; };
+// The neighbours of each of n places joined by triangles: those of v are to[from[v]] up to to[from[v + 1]], each as far
+// away as len says
+function meshLinks(tris, P) {
+  const n = P.length, keys = new Float64Array(tris.length * 3);
+  tris.forEach(([a, b, c], i) => { keys[3 * i] = edgeOf(a, b, n); keys[3 * i + 1] = edgeOf(b, c, n); keys[3 * i + 2] = edgeOf(c, a, n); });
+  keys.sort();
+  const from = new Int32Array(n + 1), each = fn => { for (let i = 0; i < keys.length; i++) if (i === 0 || keys[i] !== keys[i - 1]) { const b = keys[i] % n; fn((keys[i] - b) / n, b); } };
+  each((a, b) => { from[a + 1]++; from[b + 1]++; });
+  for (let v = 0; v < n; v++) from[v + 1] += from[v];
+  const to = new Int32Array(from[n]), len = new Float64Array(from[n]), next = from.slice(0, n);
+  each((a, b) => { const l = v3.far(P[a], P[b]); to[next[a]] = b; len[next[a]++] = l; to[next[b]] = a; len[next[b]++] = l; });
+  return { from, to, len };
+}
+// How far every place of a piece is from the nearest of `start`, along its edges
+function alongEdges({ from, to, len }, start) {
+  const D = new Float64Array(from.length - 1).fill(Infinity), heap = [], less = (a, b) => heap[a][0] < heap[b][0], swap = (a, b) => { const t = heap[a]; heap[a] = heap[b]; heap[b] = t; };
   const push = e => { heap.push(e); for (let i = heap.length - 1; i;) { const p = (i - 1) >> 1; if (!less(i, p)) break; swap(i, p); i = p; } };
   const pop = () => { const e = heap[0], z = heap.pop(); if (heap.length) { heap[0] = z; for (let i = 0; ;) { let k = 2 * i + 1; if (k >= heap.length) break; if (k + 1 < heap.length && less(k + 1, k)) k++; if (!less(k, i)) break; swap(i, k); i = k; } } return e; };
-  for (const v of from) { D.set(v, 0); push([0, v]); }
+  for (const v of start) { D[v] = 0; push([0, v]); }
   while (heap.length) {
     const [d, v] = pop();
-    if (d > D.get(v)) continue;
-    for (const [w, l] of links.get(v)) { const n = d + l; if (!(D.get(w) <= n)) { D.set(w, n); push([n, w]); } }
+    if (d > D[v]) continue;
+    for (let i = from[v]; i < from[v + 1]; i++) { const w = to[i], n = d + len[i]; if (n < D[w]) { D[w] = n; push([n, w]); } }
   }
   return D;
 }
-const furthest = D => { let v = null, d = -1; for (const [k, x] of D) if (x > d) { d = x; v = k; } return [v, d]; };
+const furthest = D => { let v = 0, d = -1; for (let i = 0; i < D.length; i++) if (D[i] > d && D[i] < Infinity) { d = D[i]; v = i; } return [v, d]; };
 
 // Triangles with their long edges split in half, again and again, until none is longer than `most` (or there are too many
 // of them): neighbours split the edge they share alike. P, their points, grows
 function finer(tris, P, most) {
   while (tris.length < 30000) {
-    const mid = new Map(), half = (a, b) => { if (v3.far(P[a], P[b]) <= most) return -1; const k = a < b ? a + '|' + b : b + '|' + a; let m = mid.get(k); if (m === undefined) { mid.set(k, m = P.length); P.push(v3.to(P[a], P[b], 0.5)); } return m; };
+    const mid = new Map(), n0 = P.length, half = (a, b) => { if (v3.far(P[a], P[b]) <= most) return -1; const k = edgeOf(a, b, n0); let m = mid.get(k); if (m === undefined) { mid.set(k, m = P.length); P.push(v3.to(P[a], P[b], 0.5)); } return m; };
     const out = [];
     for (const [a, b, c] of tris) {
       const x = half(a, b), y = half(b, c), z = half(c, a), n = (x >= 0) + (y >= 0) + (z >= 0);
@@ -77,12 +92,12 @@ function finer(tris, P, most) {
 // A mesh cut at K distances, step apart (D: how far each of its points is): at each, the loops the cut makes, their middles
 // (c) and how long they are round (l), the longest first; one inside another (a pipe with a wall) is the same loop
 function cutLoops(tris, P, D, K, step) {
-  const cuts = Array.from({ length: K }, () => []);
+  const cuts = Array.from({ length: K }, () => []), n = P.length;
   for (const t of tris) {
     const d = t.map(D), lo = Math.min(...d), hi = Math.max(...d);
     for (let k = Math.max(0, Math.ceil(lo / step - 0.5)); k < K && (k + 0.5) * step < hi; k++) {
       const x = (k + 0.5) * step, ends = [];
-      for (let i = 0; i < 3; i++) { const j = (i + 1) % 3, p = d[i], q = d[j]; if ((p <= x) !== (q <= x)) ends.push([t[i] < t[j] ? t[i] + '|' + t[j] : t[j] + '|' + t[i], v3.to(P[t[i]], P[t[j]], (x - p) / (q - p))]); }
+      for (let i = 0; i < 3; i++) { const j = (i + 1) % 3, p = d[i], q = d[j]; if ((p <= x) !== (q <= x)) ends.push([edgeOf(t[i], t[j], n), v3.to(P[t[i]], P[t[j]], (x - p) / (q - p))]); }
       if (ends.length === 2) cuts[k].push(ends);
     }
   }
@@ -115,36 +130,38 @@ function straightLine(tris, P, area) {
 // cuts are the line. One cut at each distance: a strip from end to end; two: a ring, both ways round. Then as few points as
 // keep its shape, its corners sharp again, its ends out to the ends of the mesh
 function middleLine(piece, at) {
-  const { faces } = piece, sides = new Map(), local = new Map(), P0 = [], own = v => { let i = local.get(v); if (i === undefined) { local.set(v, i = P0.length); P0.push(at[v]); } return i; };
+  const { faces } = piece, sides = [], local = new Map(), P0 = [], own = v => { let i = local.get(v); if (i === undefined) { local.set(v, i = P0.length); P0.push(at[v]); } return i; };
   let tris = [], area = 0;
-  for (const f of faces) {
-    const g = f.map(own);
-    for (let i = 0; i < g.length; i++) { const a = g[i], b = g[(i + 1) % g.length], k = a < b ? a + '|' + b : b + '|' + a; sides.set(k, (sides.get(k) || 0) + 1); }
+  for (const g of faces.map(f => f.map(own))) {
+    for (let i = 0; i < g.length; i++) sides.push(edgeOf(g[i], g[(i + 1) % g.length], P0.length));
     for (let i = 1; i + 1 < g.length; i++) { tris.push([g[0], g[i], g[i + 1]]); area += v3.len(v3.cross(v3.sub(P0[g[i]], P0[g[0]]), v3.sub(P0[g[i + 1]], P0[g[0]]))) / 2; }
   }
   if (P0.length < 3 || !(area > 0)) return null;
   const box = pieceBox(P0);
   // open along its sides (a ribbon with one face) or not, and round like a ring (as many edges as places and faces)
-  let rim = 0, all = 0;
-  for (const [k, n] of sides) { const [a, b] = k.split('|'), l = v3.far(P0[a], P0[b]); all += l; if (n === 1) rim += l; }
-  const ring = !rim && P0.length - sides.size + faces.length === 0;
+  let rim = 0, all = 0, count = 0;
+  const S = Float64Array.from(sides).sort();
+  for (let i = 0; i < S.length; i++) {
+    if (i && S[i] === S[i - 1]) continue;
+    const b = S[i] % P0.length, l = v3.far(P0[(S[i] - b) / P0.length], P0[b]);
+    count++; all += l; if (S[i + 1] !== S[i]) rim += l;
+  }
+  const ring = !rim && P0.length - count + faces.length === 0;
   // too thick for its size, whichever way it winds: nothing to look for
   if (area > 0.75 * box.size * box.size * (ring ? 3 : 1) && P0.length < 400) return null;
   const S0 = !ring && straightLine(tris, P0, area);
   if (S0) return onward(S0);
-  const links = new Map(), link = (a, b) => { const l = v3.far(P0[a], P0[b]); for (const [x, y] of [[a, b], [b, a]]) { let to = links.get(x); if (!to) links.set(x, to = new Map()); to.set(y, l); } };
-  const net = () => { links.clear(); for (const [a, b, c] of tris) { link(a, b); link(b, c); link(c, a); } };
+  let links = meshLinks(tris, P0);
   const ends = () => { const [a] = furthest(alongEdges(links, [tris[0][0]])), [, L] = furthest(alongEdges(links, [a])); return [a, L]; };
-  net();
   // about how wide it is across: half its way round, its area over its length
   let [a, L] = ends(), wide = area / (ring ? 2 * L : L) / 2;
   if (!((ring ? 2 * L : L) > 3 * wide)) return null;
   const n0 = tris.length;
   tris = finer(tris, P0, Math.max(1.6 * wide, L / 60));
-  if (tris.length > n0) { net(); [a, L] = ends(); wide = area / (ring ? 2 * L : L) / 2; }
+  if (tris.length > n0) { links = meshLinks(tris, P0); [a, L] = ends(); wide = area / (ring ? 2 * L : L) / 2; }
   if (!((ring ? 2 * L : L) > 4 * wide)) return null;
-  const near = [...links.keys()].filter(v => v3.far(P0[v], P0[a]) <= wide * (rim > 0.2 * all ? 2.1 : 1.05)), D = alongEdges(links, near.length ? near : [a]), [, far] = furthest(D);
-  const K = Math.min(600, Math.max(8, Math.ceil(far / (0.8 * wide)))), step = far / K, levels = cutLoops(tris, P0, v => D.get(v), K, step);
+  const near = [...P0.keys()].filter(v => v3.far(P0[v], P0[a]) <= wide * (rim > 0.2 * all ? 2.1 : 1.05)), D = alongEdges(links, near.length ? near : [a]), [, far] = furthest(D);
+  const K = Math.min(600, Math.max(8, Math.ceil(far / (0.8 * wide)))), step = far / K, levels = cutLoops(tris, P0, v => D[v], K, step);
   const round = roundOf(levels), one = levels.filter(l => l.length === 1).length, two = levels.filter(l => l.length === 2).length;
   if (!round) return null;   // (thicker here than there: no strip)
   const size = round / Math.PI;
@@ -162,9 +179,9 @@ function middleLine(piece, at) {
     P = [...A, ...acrossGap(A, B, size), ...B.slice().reverse(), ...acrossGap(B.slice().reverse(), A.slice().reverse(), size)];
     closed = true;
   } else return null;
-  let S = 0;
-  for (let i = 1; i < P.length; i++) S += v3.far(P[i - 1], P[i]);
-  if ((closed ? S : Math.max(S, L)) < (closed ? 6 : 2.5) * round) return null;
+  let run = 0;
+  for (let i = 1; i < P.length; i++) run += v3.far(P[i - 1], P[i]);
+  if ((closed ? run : Math.max(run, L)) < (closed ? 6 : 2.5) * round) return null;
   if (!closed) {
     // out to the ends of the mesh, the way the line goes there. Its last cuts are askew near an end: where it is straight
     // they are left out
@@ -174,7 +191,7 @@ function middleLine(piece, at) {
       if (cut > 0) { const a = P[cut], b = P[Math.min(P.length - 1, cut + 2)], far = v3.to(b, a, 1 + 2 * v3.far(P[0], a) / (v3.far(a, b) || 1)); if (P.slice(0, cut).every(p => offLine(p, a, far) < 0.35 * size)) P = P.slice(cut); }
       const e = P[0], n = v3.unit(v3.sub(e, P[Math.min(P.length - 1, 2)]));
       let out = 0;
-      for (const v of links.keys()) { const d = v3.sub(P0[v], e), x = v3.dot(d, n); if (x > out && v3.len(d) < x + 1.5 * size && x < 6 * wide) out = x; }
+      for (const p of P0) { const d = v3.sub(p, e), x = v3.dot(d, n); if (x > out && v3.len(d) < x + 1.5 * size && x < 6 * wide) out = x; }
       P[0] = [e[0] + n[0] * out, e[1] + n[1] * out, e[2] + n[2] * out];
     }
     P.reverse();
