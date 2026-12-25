@@ -418,7 +418,7 @@ function drawThumb(src, still) {
   c._stale = !img && src.kind !== 'isf' && mediaEls.has(src.id); // media still loading: try again next frame
   if (!img) return;
   const x = c.getContext('2d');
-  x.clearRect(0, 0, THUMB, THUMB);
+  x.fillStyle = '#000'; x.fillRect(0, 0, THUMB, THUMB);   // dark where the content is see-through, not the tile's icon
   x.drawImage(img, 0, img.height - THUMB, THUMB, THUMB, 0, 0, THUMB, THUMB);
 }
 function updateThumbs() {

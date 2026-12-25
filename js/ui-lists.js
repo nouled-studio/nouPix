@@ -296,15 +296,13 @@ const SRC_ALIASES = {
 // Words people search for that name a facet value: they match by that value, not by text
 const SRC_SEARCH = { smooth: 'calm', soft: 'calm', slow: 'calm', relaxing: 'calm', disco: 'party', club: 'party', atmospheric: 'ambient', atmosphere: 'ambient', architecture: 'architectural', facade: 'architectural', bpm: 'beat' };
 const SRC_FACET_OF = new Map(SRC_FACETS.flatMap(f => f.values.map(([v]) => [v, f.key])));
-// Files to add, as tiles at the top of the sources: an image or a video, a shader (its picture just its name). They play
-// on the main computer, so a device can add the shader only
-const FILE_TILES = [
+// What can be added, as tiles at the very end of the sources, after the ones added already: a file (an image or a video, a
+// shader, its picture just its name) or a live input. Each adds one and plays it in the layer, drawn as a placeholder. All
+// but the shader play on the main computer, so a device has that one only
+const LIVE_KINDS = ['screen', 'stream', 'camera', 'capture'];
+const ADD_TILES = [
   { id: 'new:media', name: 'Image / video', icon: 'media', type: 'media', tags: ['image', 'video', 'picture', 'photo', 'movie', 'clip', 'file', 'import', 'add'], tip: 'A file of yours', add: () => pickMedia(null) },
   { id: 'new:isf', name: 'ISF shader', text: 'ISF', type: 'shader', tags: ['isf', 'fs', 'glsl', 'shader', 'file', 'import', 'add'], tip: 'A shader file (.fs)', add: () => $('#fileIsf').click() },
-].map(t => Object.assign(t, { kind: 'newinput' }));
-// The live inputs, as tiles among the sources: each adds one (and plays it in the layer), drawn as a placeholder
-const LIVE_KINDS = ['screen', 'stream', 'camera', 'capture'];
-const INPUT_TILES = [
   { id: 'new:camera', name: 'Camera input', icon: 'camera', tags: ['camera', 'webcam', 'live', 'video'], tip: 'A webcam or camera on this computer', add: () => addDeviceSource('camera') },
   { id: 'new:capture', name: 'Video input', icon: 'capture', tags: ['capture', 'hdmi', 'sdi', 'card', 'live', 'video'], tip: 'A capture card on this computer: HDMI or SDI in (Cam Link, Magewell, Blackmagic…)', add: () => addDeviceSource('capture') },
   { id: 'new:ndi', name: 'NDI stream', icon: 'stream', tags: ['ndi', 'stream', 'network', 'live'], tip: 'Video from another program or computer on the network, sent with NDI', add: () => streamPicker(null, 'ndi') },
@@ -373,10 +371,7 @@ function renderSrcList() {
   const usedBy = new Map();
   for (const zz of project.zones) zz.layers.forEach((l, i) => { if (l.on && l.src && l !== L) usedBy.set(l.src, (usedBy.has(l.src) ? usedBy.get(l.src) + ', ' : '') + `${zz.name} layer ${i + 1}`); });
   const q = (ui.srcFilter || '').trim().toLowerCase();
-  // the files to add first; the live inputs' tiles after the built-ins, before the sources added (they and the media not
-  // on a device: they play on the main computer)
-  const builtins = project.sources.filter(s => s.builtin);
-  const shown = FILE_TILES.filter(t => !REMOTE_CLIENT || t.type === 'shader').concat(builtins, REMOTE_CLIENT ? [] : INPUT_TILES, project.sources.filter(s => !s.builtin)).filter(s => srcMatches(s, q));
+  const shown = project.sources.concat(ADD_TILES.filter(t => !REMOTE_CLIENT || t.type === 'shader')).filter(s => srcMatches(s, q));
   if (!shown.length) { grid.replaceChildren(h('div', { class: 'none' }, q ? `Nothing matches “${q}” with these filters.` : 'No source matches these filters.')); return; }
   grid.replaceChildren(...shown.map(s => {
     if (s.kind === 'newinput') return inputTile(s, where);

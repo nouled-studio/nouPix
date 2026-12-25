@@ -114,7 +114,7 @@ with sync_playwright() as p:
     thumbs = pg.evaluate("[...document.querySelectorAll('#srcList .tile canvas')].map(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s > 0; })")
     n_builtin = pg.evaluate("BUILTINS.length")
     check("every built-in source has a thumbnail", len(thumbs) == n_builtin and all(thumbs), (sum(thumbs), n_builtin))
-    pg.evaluate("document.querySelectorAll('#srcList .tile:not(.newin)')[1].id = 'second'")   # (the files to add come first)
+    pg.evaluate("document.querySelectorAll('#srcList .tile:not(.newin)')[1].id = 'second'")   # (the first, Solid color, stands still)
     pg.hover("#second"); s1 = sig("#second canvas"); time.sleep(0.8); s2 = sig("#second canvas")
     check("thumbnail plays while hovered", s1 != s2, (s1, s2))
     pg.mouse.move(700, 300); time.sleep(0.5)

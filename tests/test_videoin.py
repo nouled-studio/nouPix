@@ -32,23 +32,28 @@ try:
     ends = lambda: (col(0, 0), col(0, 7))
     cam = lambda: "project.sources.find(s => s.kind === 'camera')"
 
-    # ---------- a camera
-    tiles = pg.locator("#srcList .tile.newin .nm").all_inner_texts()
-    check("no + Add: the files are the first two tiles, an image or video with its icon, an ISF shader as text", pg.locator("#btnAddSrc").count() == 0 and tiles[:2] == ["Image / video", "ISF shader"]
-          and ev("(() => { const t = [...document.querySelectorAll('#srcList .tile')]; return t[0].dataset.input === 'media' && !!t[0].querySelector('.ic svg') && t[1].dataset.input === 'isf' && t[1].querySelector('.ic').textContent === 'ISF' && !t[1].querySelector('svg'); })()"), tiles)
-    check("…their names whole", ev("[...document.querySelectorAll('#srcList .tile.newin .nm')].slice(0, 2).every(n => n.scrollWidth <= n.clientWidth)"))
+    # ---------- the source list: the built-ins, Solid color first; what was added; the tiles that add, at the very end
+    names = lambda: pg.locator("#srcList .tile .nm").all_inner_texts(); ADD = ["Image / video", "ISF shader", "Camera input", "Video input", "NDI stream", "OMT stream", "Screen capture"]
+    check("Solid color is the first content, the Rainbow after it", names()[:2] == ["Solid color", "Rainbow"], names()[:3])
+    check("no + Add: what can be added is tiles at the very end, the files and the live inputs together", pg.locator("#btnAddSrc").count() == 0 and names()[-7:] == ADD and pg.locator("#srcList .tile.newin").count() == 7 and len(names()) == ev("BUILTINS.length") + 7, names()[-8:])
+    check("…an image or video with its icon, an ISF shader as text", ev("(() => { const t = k => document.querySelector(`#srcList [data-input=${k}]`); return !!t('media').querySelector('.ic svg') && t('isf').querySelector('.ic').textContent === 'ISF' && !t('isf').querySelector('svg'); })()"))
+    check("…their names whole", ev("['media', 'isf'].every(k => { const n = document.querySelector(`#srcList [data-input=${k}] .nm`); return n.scrollWidth <= n.clientWidth; })"))
+    pg.wait_for_function("['b-paint', 'b-fxcolors', 'b-solid'].every(id => thumbs.get(id) && !thumbs.get(id)._stale)", timeout=20000)
+    clear = ev("['b-paint', 'b-fxcolors', 'b-solid'].map(id => { const c = thumbs.get(id), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 255) n++; return n; })")
+    check("see-through content's thumbnail is dark where nothing lights it, the tile's icon not showing under it", clear == [0, 0, 0], clear)
     with pg.expect_file_chooser(timeout=5000) as fc: pg.locator("#srcList [data-input=isf]").click()
     fc.value.set_files({"name": "mine.fs", "mimeType": "text/plain", "buffer": b'/*{"ISFVSN":"2","INPUTS":[]}*/ void main() { gl_FragColor = vec4(1., 0., 0., 1.); }'}); settle(0.4)
     check("…a click on ISF opens a shader file, which plays", ev("(() => { const s = project.sources.find(s => s.name === 'mine'); return !!s && s.kind === 'isf' && project.zones[0].layers.some(L => L.src === s.id); })()"))
     with pg.expect_file_chooser(timeout=5000) as fc: pg.locator("#srcList [data-input=media]").click()
     fc.value.set_files({"name": "dot.png", "mimeType": "image/png", "buffer": PNG}); settle(0.6)
     check("…and on Image / video, an image, which plays", ev("(() => { const s = project.sources.find(s => s.name === 'dot.png'); return !!s && s.kind === 'image' && project.zones[0].layers.some(L => L.src === s.id); })()"))
+    check("…what is added stands before them, after the built-ins", names()[-9:] == ["mine", "dot.png"] + ADD, names()[-10:])
     ev("ui.srcFilter = 'video'; renderSrcList()"); settle(0.2); found = pg.locator("#srcList .tile.newin .nm").all_inner_texts()
     check("…found by the search too", "Image / video" in found and "ISF shader" not in found, found)
     ev("ui.srcFilter = ''; renderSrcList(); project.sources = project.sources.filter(s => s.name !== 'mine' && s.name !== 'dot.png'); project.zones[0].layers = []; commit(); renderSrcList(); renderRight()"); settle(0.2)
-    check("the live inputs are tiles among the sources, after the built-ins", tiles[2:] == ["Camera input", "Video input", "NDI stream", "OMT stream", "Screen capture"]
-          and ev("(() => { const t = [...document.querySelectorAll('#srcList .tile')]; return t.indexOf(document.querySelector('[data-input=camera]')) === 2 + project.sources.filter(s => s.builtin).length; })()"), tiles)
-    check("…drawn as placeholders with a red plus", pg.locator("#srcList [data-input=camera].ph .plus").count() == 1)
+
+    # ---------- a camera
+    check("a live input is drawn as a placeholder with a red plus", pg.locator("#srcList [data-input=camera].ph .plus").count() == 1)
     ev("ui.srcFilter = 'webcam'; renderSrcList()"); settle(0.2)
     check("…found by the search", pg.locator("#srcList .tile .nm").all_inner_texts() == ["Camera input"], pg.locator("#srcList .tile .nm").all_inner_texts())
     ev("ui.srcFilter = ''; renderSrcList()")
