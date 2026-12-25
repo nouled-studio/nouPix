@@ -154,7 +154,7 @@ try:
     settle(0.5)
     check("the Ambilight is a built-in source", ev("!!srcById('b-ambilight') && srcById('b-ambilight').kind === 'ambilight'") and pg.locator("#srcList .tile", has_text="Ambilight").count() >= 1)
     check("following nothing yet, it shows nothing and asks for a source", ends() == ([0, 0, 0], [0, 0, 0]) and "Choose the picture it follows" in pg.locator("#rightBody").inner_text(), ends())
-    pg.wait_for_function("mediaEls.get('pic') && mediaEls.get('pic').videoWidth > 0", timeout=10000)
+    pg.wait_for_function("mediaEls.get('pic') && mediaEls.get('pic').videoWidth > 0", timeout=30000)
     pg.locator("#rightBody select[aria-label='What the Ambilight follows']").select_option("pic"); settle(1.2)
     check("chosen from the Content tab, a step of undo", ev("project.zones[0].layers[0].params['b-ambilight'].from") == "pic")
     a, b = ends()

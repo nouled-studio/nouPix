@@ -221,6 +221,13 @@ try:
     menu_click('Patch to'); frame(); pg.locator('.menu button[role=menuitem]', has_text='OUT 2').last.click(); frame()
     check("in the 3D view, Patch to puts them on in the order they were clicked", ev("project.controllers[0].chains[1].map(id => fxById(id).name)") == order,
           ev("project.controllers[0].chains[1].map(id => fxById(id).name)"))
+    # a right-click on nothing: what can be added there; dragged, it pans as before
+    box = pg.locator('#view').bounding_box(); x, y = box['x'] + box['width'] - 40, box['y'] + 40
+    pg.mouse.click(x, y, button='right'); frame(); items = [t.split('\n')[0] for t in pg.locator('.menu button[role=menuitem]').all_inner_texts()]
+    check("a right-click on nothing in the 3D view: shapes, paste, select all, fit, imports", items == ['Add a shape…', 'Paste', 'Select all', 'Fit to view', 'Import 3D model…', 'Import pixels (CSV)…'], items)
+    menu_click('Add a shape'); frame(); check("Add a shape… shows them drawn", pg.locator('.mgrid button').count() == 12); pg.keyboard.press('Escape'); frame()
+    was = ev("ui.cam3.t.slice()"); pg.mouse.move(x, y); pg.mouse.down(button='right'); pg.mouse.move(x - 60, y + 30, steps=4); pg.mouse.up(button='right'); frame()
+    check("a right-drag there pans, with no menu", ev("ui.cam3.t.slice()") != was and pg.locator('.menu').count() == 0); ev("fit3d()"); frame()
     ev("ui.showWiring = true; redrawStage()"); frame(); frame()
     check("with Wiring the patch is drawn over the rig without trouble", not errs, errs[:3])
 

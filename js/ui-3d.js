@@ -422,7 +422,7 @@ function up3(e, sx, sy) {
   if ((d.kind === 'move' || d.kind === 'axis' || d.kind === 'end') && d.moved) { commit({ lists: false }); renderRight(); }
   if (d.kind === 'pan' && d.button === 2 && !d.moved && e.type === 'pointerup') {
     const f = hit3(sx, sy);
-    if (f && !mappingLocked()) fixtureMenu(e, f, stagePick(f));
+    if (!f) spaceMenu(e); else if (!mappingLocked()) fixtureMenu(e, f, stagePick(f));
   }
 }
 function wheel3(e) {

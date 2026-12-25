@@ -263,6 +263,7 @@ function showInPatch(f) {
   if (ui.foldOuts) ui.foldOuts.delete(f._patch.ctrl.id + ':' + f._patch.out);
   renderDock(); revealInPatch();
 }
+const selectAll = () => { ui.sel = new Set(project.fixtures.filter(f => !f.locked).map(f => f.id)); onSelection(); };
 function canvasMenu(e, x, y) {
   if (mappingLocked()) return;   // the operator's mapping is locked
   const W = project.settings.compW, H = project.settings.compH;
@@ -283,11 +284,25 @@ function canvasMenu(e, x, y) {
     ['Draw a path', () => setTool('path'), { key: 'P' }],
     ['Draw with the pen', () => setTool('pen'), { key: 'N' }],
     '-',
-    ['Select all', () => { ui.sel = new Set(project.fixtures.filter(f => !f.locked).map(f => f.id)); onSelection(); }, { key: MOD + 'A' }],
+    ['Select all', selectAll, { key: MOD + 'A' }],
     ['Fit to view', fitView, { key: 'F' }],
     '-',
     z && [`Zone: ${z.name}…`, () => zoneMenu(e, z)],
     ['Import SVG…', () => $('#fileSvg').click()],
+  ]);
+}
+// The same in the 3D view: shapes to add, what to import
+function spaceMenu(e) {
+  if (mappingLocked()) return;
+  menu(at(e), [
+    ['Add a shape…', () => shapeMenu(at(e))],
+    ['Paste', () => pasteFromClipboard(), { key: MOD + 'V' }],
+    '-',
+    ['Select all', selectAll, { key: MOD + 'A' }],
+    ['Fit to view', fit3d, { key: 'F' }],
+    '-',
+    ['Import 3D model…', () => pickFile3d(MODEL_KINDS)],
+    ['Import pixels (CSV)…', () => pickFile3d('.csv')],
   ]);
 }
 function zoneMenu(e, z) {
@@ -405,7 +420,7 @@ function projectMenu(anchor) {
     ['Export pixels (CSV)', exportPixels, { title: 'Every pixel with its place, color order, universe and channel; MADRIX reads it too' }],
     '-',
     m && ['Import SVG…', () => $('#fileSvg').click()],
-    m && ['Import 3D model…', () => pickFile3d('.obj,.stl,.gltf,.glb,.dxf'), { title: 'OBJ, STL, glTF or DXF: its lines and edges as strips, its points as dots' }],
+    m && ['Import 3D model…', () => pickFile3d(MODEL_KINDS), { title: 'OBJ, STL, glTF or DXF: its lines and edges as strips, its points as dots' }],
     m && ['Import pixels (CSV)…', () => pickFile3d('.csv'), { title: 'A list of pixels from MADRIX, ELM or nouPix, or from a spreadsheet: each one’s place, universe and channel' }],
     m && ['Import .mad file (beta)…', () => $('#fileMad').click(), { title: 'Its fixtures, and its patch as Manual controllers. Pick the .mad file inside the .madproject folder.' }],
     m && ['Load guide image…', () => $('#fileGuide').click()],
@@ -424,4 +439,5 @@ function addFixtureMenu(anchor) {
   menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')]]);
 }
 // A 3D model or a list of pixels, of the kinds given
+const MODEL_KINDS = '.obj,.stl,.gltf,.glb,.dxf';
 function pickFile3d(kinds) { const f = $('#file3d'); f.accept = kinds; f.click(); }
