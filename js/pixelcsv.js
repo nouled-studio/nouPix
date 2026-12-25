@@ -5,8 +5,7 @@
 // import, what its 2D stages export: elmRows) and in other programs, whatever else it holds left alone: rows one after
 // the other on their addresses become one fixture, a strip where they lie evenly on a line, else a path with a pixel at
 // each point (f.each); the patch as Manual controllers, each pixel at the address the file gives it. Written out
-// (exportPixels) with only what nouPix uses, places and universes counted as MADRIX does, so it reads them too, or as ELM
-// takes them (exportElm).
+// (exportPixels) with only what nouPix uses, places and universes counted as MADRIX does, so it reads them too.
 
 // What each column may be called: MADRIX's names first, then other programs'
 const CSV_NAMES = {
@@ -116,9 +115,8 @@ function elmRows(lines, head) {
     if (known && known[2]) says.add(known[2]);
     const p = get(r, 'proto').toLowerCase(), proto = /sacn|e1\.?31/.test(p) ? 'sacn' : /kinet/.test(p) ? 'kinet' : 'artnet';
     if (proto === 'kinet') says.add('kinet');
-    const label = get(r, 'name'), cut = col.groups == null ? label.indexOf(' / ') : -1;   // (Group / Fixture, as elmCsv writes it)
     const u = csvInt(get(r, 'uni')), ch = csvInt(get(r, 'ch')), row = { p: P.map(v => v.n), n: 1, per, bits, order, u: u == null ? null : u - (proto === 'artnet' ? 0 : 1), ch: ch == null ? null : ch - 1,
-      name: (cut > 0 ? label.slice(cut + 3) : label) || get(r, 'sub') || (get(r, 'strip') && `Strip ${get(r, 'strip')}`), sub: !!get(r, 'sub'), product: '', kind: type, group: cut > 0 ? label.slice(0, cut) : get(r, 'groups'), rot: 0, grid: null, ip: '', proto, strip: get(r, 'strip') };
+      name: get(r, 'name') || get(r, 'sub') || (get(r, 'strip') && `Strip ${get(r, 'strip')}`), sub: !!get(r, 'sub'), product: '', kind: type, group: get(r, 'groups'), rot: 0, grid: null, ip: '', proto, strip: get(r, 'strip') };
     csvAddr(row);
     rows.push(row);
   }
@@ -321,56 +319,4 @@ function exportPixels() {
   if (!project.fixtures.length) { toast('No fixtures to export.', 'warn'); return; }
   download((project.name || 'noupix').replace(/\s+/g, '-') + '-pixels.csv', pixelCsv(), 'text/csv');
   toast('Pixels exported: a row each, with its place, color order, universe and channel.');
-}
-
-// The same for ELM, as its manual has it. A rig in space: the list a 3D stage is made from, each fixture a strip with its
-// pixels in order, Y up and Z away from the front. A flat one: the LEDs of a 2D stage, where they are on the canvas (that
-// list has no bits, so 16-bit fixtures go in the other). Universes as ELM shows them, Art-Net's from 0, sACN's from 1. ELM
-// takes no file with a fault in it, so what it can't take stays out, counted by why (out): not patched, on DDP, over the
-// end of a universe, on channels another pixel has (ELM sends a universe to one place, however many controllers have it)
-const ELM_WHITES = { W: 'WhiteSingle', WC: 'WhiteDual', CW: 'WhiteDual' };   // (the other color orders have the same names there)
-function elmCsv() {
-  ensurePatch();
-  const list = project.fixtures.map(f => ({ f, P: f._p3 || fx3(f, f._pts) })), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const { P } of list) for (let i = 0; i < P.length; i++) { const q = i % 3; if (P[i] < lo[q]) lo[q] = P[i]; if (P[i] > hi[q]) hi[q] = P[i]; }
-  const solid = hi[2] - lo[2] > 1e-3 * Math.max(hi[0] - lo[0], hi[1] - lo[1]) || project.fixtures.some(f => fxBits(f) === 16);
-  // on the canvas from its top left, or from the first pixel to the left and above it
-  const W = project.settings.compW / 2 + Math.max(0, -lo[0] - project.settings.compW / 2), H = project.settings.compH / 2 + Math.max(0, hi[1] - project.settings.compH / 2);
-  const rows = [solid ? 'x,y,z,protocol,universe,address,type,bits,strip,order,name' : 'X,Y,Protocol,Type,Universe,Address,Group1,Group2'];
-  const out = { none: 0, ddp: 0, over: 0, same: 0, on: { over: new Set(), same: new Set() } }, taken = new Set(), clean = s => s.replace(/[\s,;"]+/g, ' ').trim();
-  let n = 0, strip = 0, cold = false;
-  for (const { f, P } of list) {
-    const p = f._patch, c = p && p.ctrl, w = BPP(f), g = f.group != null && project.groups.find(x => x.id === f.group), of = g ? clean(groupName(g)) : '', name = clean(f.name), sacn = isSacn(c) ? 1 : 0;
-    let order = 0;
-    for (let i = 0; i < f._n; i++) {
-      const lin = p && f._out ? f._out.lin[i] : -1, a = lin >= 0 ? addrOf(p, lin) : null;
-      if (!a) { out.none++; continue; }
-      if (isDdp(c)) { out.ddp++; continue; }
-      if (a.ch + w > 513) { out.over++; out.on.over.add(c.name); continue; }
-      const at = Array.from({ length: w }, (_, k) => ((sacn * 65536 + a.u) * 512) + a.ch - 1 + k);
-      if (at.some(k => taken.has(k))) { out.same++; out.on.same.add(c.name); continue; }
-      for (const k of at) taken.add(k);
-      if (!order++) strip++;
-      n++; cold = cold || f.order === 'CW';
-      const x = P[3 * i], y = P[3 * i + 1], type = ELM_WHITES[f.order] || f.order, patch = [sacn ? 'sACN' : 'ArtNet', a.u + sacn, a.ch];
-      rows.push((solid ? [r3(x - lo[0]), r3(y - lo[1]), r3(hi[2] - P[3 * i + 2]), ...patch, type, fxBits(f), strip, order, of ? `${of} / ${name}` : name]
-        : [r3(x + W), r3(H - y), patch[0], type, patch[1], patch[2], of || name, of ? name : '']).join(','));
-    }
-  }
-  return { text: rows.join('\r\n') + '\r\n', solid, n, out, cold };
-}
-function exportElm() {
-  if (!project.fixtures.length) { toast('No fixtures to export.', 'warn'); return; }
-  const { text, solid, n, out, cold } = elmCsv(), file = (project.name || 'noupix').replace(/\s+/g, '-') + '-ELM.csv', px = k => `${fmtN(k)} pixel${k === 1 ? '' : 's'}`, on = s => [...s].join(', ');
-  const where = 'In ELM: ' + (solid ? '3D stages → Import…' : 'Settings → Project → Import → CSV → LEDs.') + (cold ? ' Where the cold white comes first, type its temperature as White 1.' : '');
-  const why = [
-    out.none && `Not patched: ${px(out.none)}. ELM needs the universe and channel of each.`,
-    out.ddp && `On DDP: ${px(out.ddp)}. ELM sends Art-Net and sACN.`,
-    out.over && `Over the end of a universe: ${px(out.over)}, on ${on(out.on.over)}. Tick Skip ch 511–512 there.`,
-    out.same && `On channels other pixels have: ${px(out.same)}, on ${on(out.on.same)}. ELM takes each channel of a universe once: give them universes of their own.`,
-  ].filter(Boolean);
-  if (!n) { noteBox('Nothing to export for ELM yet', ...why); return; }
-  download(file, text, 'text/csv');
-  if (!why.length) { toast(`${px(n)} exported for ELM. ${where}`, '', 9000); return; }
-  noteBox('Exported for ELM, some left out', `${file} has ${fmtN(n)} of the ${px(n + out.none + out.ddp + out.over + out.same)}. ${where}`, ...why);
 }
