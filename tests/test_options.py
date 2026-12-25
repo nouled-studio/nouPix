@@ -200,6 +200,7 @@ try:
       'several fixtures': "fixtureMenu(E, P.fixtures[0], [P.fixtures[0].id, P.fixtures[5].id, P.fixtures[8].id])",
       'group': "(() => { const g = P.groups[0]; groupMenu(E, g, P.fixtures.filter(f => f.group === g.id)); })()",
       'stage': "canvasMenu(E, 500, 320)",
+      'stage in 3D': "spaceMenu(E)",
       'zone': "zoneMenu(E, P.zones[0])",
       'layer': "layerMenu(E, P.zones[2], P.zones[2].layers[0])",
       'built-in source': "sourceMenu(E, P.sources[0], () => loadSource(P.sources[0].id))",

@@ -417,7 +417,10 @@ function projectMenu(anchor) {
     (window.showSaveFilePicker || /Electron/.test(navigator.userAgent)) && !REMOTE_CLIENT && [ui.autosave ? 'Autosave: on' : 'Autosave: off', () => setAutosave(!ui.autosave), { title: 'Every change goes to the project file a moment later' }],
     !REMOTE_CLIENT && ['Export package…', packageDialog, { title: 'The project and its images and videos in one file, to take it to another computer' }],
     ['Export patch list (CSV)', exportCSV],
-    ['Export pixels (CSV)', exportPixels, { title: 'Every pixel with its place, color order, universe and channel; MADRIX reads it too' }],
+    ['Export pixels (CSV)', null, { sub: [
+      ['For nouPix or MADRIX', exportPixels, { title: 'Every pixel with its place, color order, universe and channel' }],
+      ['For ELM', exportElm, { title: 'A rig in space as a 3D stage, a flat one as a 2D stage, each pixel on its universe and channel' }],
+    ] }],
     '-',
     m && ['Import SVG…', () => $('#fileSvg').click()],
     m && ['Import 3D model…', () => pickFile3d(MODEL_KINDS), { title: 'OBJ, STL, glTF or DXF: its lines and edges as strips, its points as dots' }],
