@@ -34,7 +34,6 @@
 .pp-sheet.on { transform: none; opacity: 1; pointer-events: auto; }
 .pp-lbl { display: flex; justify-content: space-between; margin-bottom: 10px; font: 600 11px var(--label, "Chakra Petch", sans-serif); letter-spacing: .16em; text-transform: uppercase; color: var(--pp-muted); }
 .pp-val { color: var(--pp-text2); letter-spacing: .1em; }
-.pp-hex { font: 400 11px var(--mono, ui-monospace, monospace); letter-spacing: 0; }
 .pp-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .pp-tile { border: 1px solid var(--pp-line2); background: var(--pp-bg2); color: var(--pp-text2) !important; padding: 8px 2px; display: grid; justify-items: center; gap: 4px; cursor: pointer;
   font: 600 9.5px var(--label, "Chakra Petch", sans-serif) !important; letter-spacing: .12em; text-transform: uppercase; }

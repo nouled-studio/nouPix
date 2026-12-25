@@ -115,10 +115,12 @@ function fx3(f, lay) {
   for (let i = 0; i < n; i++) { out[3 * i] = lay[2 * i] - W2; out[3 * i + 1] = H2 - lay[2 * i + 1]; }
   return out;
 }
+// How far point k of a list of x, y, z is from the one before it
+const stepOf3 = (P, k) => Math.hypot(P[3 * k] - P[3 * k - 3], P[3 * k + 1] - P[3 * k - 2], P[3 * k + 2] - P[3 * k - 1]);
 // n points evenly along a polyline in space (closed: back to its first point), from its end when reversed
 function resample3(P, closed, n, rev) {
   const Q = closed ? P.concat(P.slice(0, 3)) : P, m = Q.length / 3, cum = [0], out = new Float32Array(n * 3);
-  for (let k = 1; k < m; k++) cum.push(cum[k - 1] + Math.hypot(Q[3 * k] - Q[3 * k - 3], Q[3 * k + 1] - Q[3 * k - 2], Q[3 * k + 2] - Q[3 * k - 1]));
+  for (let k = 1; k < m; k++) cum.push(cum[k - 1] + stepOf3(Q, k));
   const L = cum[m - 1];
   for (let i = 0, k = 0; i < n; i++) {
     const j = rev ? n - 1 - i : i, d = closed ? j * L / n : (n > 1 ? j * L / (n - 1) : L / 2);

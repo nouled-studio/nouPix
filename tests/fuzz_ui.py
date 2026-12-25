@@ -20,7 +20,32 @@ PICK = """(seed) => {
 DND_SEL_JS = "#fxList li, .list.zones li, .layers li, .scenerow .zhead, .scenerow, .scene, .prow, .outrow"
 DND_SEL = DND_SEL_JS
 DND_COUNT = "document.querySelectorAll(" + repr(DND_SEL_JS) + ").length"
-log = []
+# words the interface should never show: something missing written out
+BROKEN = r"""() => {
+  const bad = t => /^(null|undefined|NaN|\[object \w+\])$|\bNaN\b|\bundefined\b/.test(t), out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) if (bad(n.nodeValue.trim()) && !/^(SCRIPT|STYLE)$/.test(n.parentElement.tagName)) out.push(`${n.parentElement.tagName}.${n.parentElement.className}: ${n.nodeValue.trim().slice(0, 60)}`);
+  for (const i of document.querySelectorAll('input')) if (bad(i.value)) out.push(`input ${i.getAttribute('aria-label')}: ${i.value}`);
+  return out;
+}"""
+SHAPES = ["cube", "pyramid", "arches", "rings", "column", "spiral", "dome", "tubes"]
+def in_space(pg):
+    """one action in the 3D view: a shape added, another mapping, a handle or anything else dragged, orbited, panned, zoomed"""
+    if not pg.evaluate("in3d()"): pg.evaluate("set3dView(true)")
+    k, box = rnd.random(), pg.locator("#view").bounding_box()
+    if k < 0.15:
+        s = rnd.choice(SHAPES); pg.evaluate("s => { if (project.fixtures.length < 250) addShape(s, {}); }", s); return f"3D shape {s}"
+    if k < 0.3:
+        m = rnd.choice(["layout", "flat", "frontal", "cubic", "cylinder", "sphere"]); pg.evaluate("m => { if (selZone()) setSpace({ map: m }); }", m); return f"mapping {m}"
+    if k < 0.36: pg.evaluate("() => { ui.showWiring = !ui.showWiring; redrawStage(); }"); return "3D wiring"
+    if k < 0.42: pg.keyboard.press(rnd.choice(["r", "Shift+R", "ArrowUp", "PageUp", "PageDown", "f"])); return "3D key"
+    hs = pg.evaluate("(() => { const r = cv.getBoundingClientRect(); return handles3.map(h => (h.kind === 'end' ? [h.x, h.y] : h.kind === 'axis' ? [h.x1, h.y1] : h.near.length ? h.near[0] : null)).filter(Boolean).map(p => [r.left + p[0], r.top + p[1]]); })()") if k < 0.62 else []
+    x0, y0 = rnd.choice(hs) if hs else (box["x"] + rnd.uniform(20, box["width"] - 20), box["y"] + rnd.uniform(20, box["height"] - 20))
+    button = "left" if hs or rnd.random() < 0.7 else "right"
+    pg.mouse.move(x0, y0); pg.mouse.down(button=button); pg.mouse.move(x0 + rnd.uniform(-150, 150), y0 + rnd.uniform(-100, 100), steps=4); pg.mouse.up(button=button)
+    if rnd.random() < 0.2: pg.mouse.dblclick(x0, y0)
+    if rnd.random() < 0.2: pg.mouse.wheel(0, rnd.choice([-300, 300]))
+    return f"3D {'handle' if hs else 'drag ' + button}"
+log, broken = [], []
 with sync_playwright() as p:
     br = p.chromium.launch(args=CHROME_ARGS); pg = br.new_page(viewport={"width": 1440, "height": 900})
     errs = []; pg.on("pageerror", lambda e: errs.append(("pageerror", str(e)[:300], len(log))))
@@ -67,6 +92,7 @@ with sync_playwright() as p:
                 if not bb: continue
                 src.drag_to(dst, target_position={"x": min(30, bb["width"] / 2), "y": rnd.uniform(1, max(1.5, bb["height"] - 1))}, timeout=2000)
                 log.append("drag " + pg.evaluate("([a, b]) => { const l = [...document.querySelectorAll(" + repr(DND_SEL_JS) + ")]; return (l[a] ? l[a].className + ' ' + l[a].textContent.trim().slice(0, 12) : '?') + ' -> ' + (l[b] ? l[b].className + ' ' + l[b].textContent.trim().slice(0, 12) : '?'); }", [a, b]))
+            elif kind < 0.44: log.append(in_space(pg))
             else:
                 el = pg.evaluate(PICK, rnd.random())
                 if not el: continue
@@ -85,6 +111,9 @@ with sync_playwright() as p:
                     pg.mouse.click(el["x"], el["y"]) if not mods else loc.click(modifiers=mods, timeout=2000)
                     log.append(f"click {el['tag']} {el['text']!r}")
             if rnd.random() < 0.05: pg.mouse.move(5, 5)  # close menus by moving away
+            if step % 5 == 4:
+                for t in pg.evaluate(BROKEN):
+                    if t not in [b[0] for b in broken]: broken.append((t, len(log)))
             time.sleep(0.03)
         except Exception as e:
             log.append(f"(action failed: {str(e)[:80]})")
@@ -100,6 +129,7 @@ with sync_playwright() as p:
 bridge.terminate(); bridge.communicate()
 drags = sum(1 for l in log if l.startswith("drag ")); failed = sum(1 for l in log if l.startswith("(action failed"))
 bad = {k: v for k, v in integ.items() if k.startswith(("dup", "current", "patched")) and v}
-print(f"seed {SEED}: {STEPS} steps ({drags} drags, {failed} actions failed), errors {len(errs)}, still ticking {alive}, project {'OK' if not bad else 'BROKEN ' + str(bad)} {integ['fixtures']} fx / {integ['zones']} zones / {integ['scenes']} scenes")
+print(f"seed {SEED}: {STEPS} steps ({drags} drags, {failed} actions failed), errors {len(errs) + len(broken)}, still ticking {alive}, project {'OK' if not bad else 'BROKEN ' + str(bad)} {integ['fixtures']} fx / {integ['zones']} zones / {integ['scenes']} scenes")
+for t, at in broken[:8]: print(f"  [broken text] after step {at}: {log[max(0, at - 3):at]} -> {t}")
 for kind, msg, at in errs[:8]:
     print(f"  [{kind}] after step {at}: {log[max(0, at - 3):at]} -> {msg}")

@@ -64,7 +64,7 @@ function playlistTab(z, pl, open) {
     if (e.detail > 1) return;
     foldSoon = setTimeout(toggleOpen, 260);
   });
-  t.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === t) { e.preventDefault(); toggleOpen(); } });
+  onEnter(t, toggleOpen);
   t.addEventListener('dblclick', () => { clearTimeout(foldSoon); ui.playlistRename = pl.id; ui.playlistOpen[z.id] = pl.id; renderDock(); });
   onRightClick(t, e => playlistMenu(at(e), z, pl));
   return t;
@@ -167,7 +167,6 @@ function newPlaylistDialog(z, only = null, edit = null) {
     : z.scenes.map(sc => ({ sc, on: only == null || sc.id === only, time: 30, fade: null }));   // fade null: automatic
   const o = { name: edit ? edit.name : nextPlaylistName(z), fade: edit && edit.fade != null ? edit.fade : project.settings.fade, all: 30 };
   let mode = edit && edit.fade != null ? 'all' : 'scene', endV = edit ? edit.end : 'loop';
-  const close = () => bg.remove();
   const list = h('div', { class: 'ppicks' });
   // move a scene one place earlier or later; the control used keeps the focus, for the next press
   const move = (pk, d, keep) => {
@@ -215,7 +214,7 @@ function newPlaylistDialog(z, only = null, edit = null) {
   const save = () => {
     const chosen = picks.filter(pk => pk.on);
     if (!chosen.length) { toast('Tick at least one scene.', 'warn'); return; }
-    close();
+    box.close();
     const fade = mode === 'all' ? clamp(numOr(o.fade, 2), 0, 60) : null;
     if (!edit) {
       addPlaylist(z, { name: o.name.trim() || nextPlaylistName(z), steps: chosen.map(pk => newStep(pk.sc.id, pk.time, pk.fade)), fade, end: endV, autoplay: auto.checked });
@@ -231,20 +230,15 @@ function newPlaylistDialog(z, only = null, edit = null) {
   };
   name.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
   const auto = h('input', { type: 'checkbox', checked: !!(edit && edit.autoplay) });
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal pmodal', role: 'dialog', 'aria-label': edit ? 'Edit playlist' : 'New playlist' },
-      h('header', null, `${edit ? 'Edit playlist' : 'New playlist'} · ${z.name}`),
-      h('div', { class: 'mb' },
-        row('Name', name),
-        list,
-        row('Play time', h('div', { class: 'pair' }, allTime, h('button', { class: 'btn sm', type: 'button', title: 'Give every ticked scene this play time',
-          onclick: () => { const v = parsePlayTime(allTime.value); if (!(v > 0)) return; picks.forEach(pk => { if (pk.on) pk.time = clamp(Math.round(v * 10) / 10, 0.1, 86400); }); paint(); } }, 'Set for the ticked ones'))),
-        row('Fades', h('div', { class: 'pair' }, seg([['scene', "Each scene's own"], ['all', 'One for all']], mode, v => { mode = v; fadeAll.disabled = v !== 'all'; paint(); }), fadeAll)),
-        row('At the end', selectEl([['loop', 'Loop'], ['stop', 'Stop on the last step'], ...z.playlists.filter(x => x !== edit).map(x => [x.id, 'Then play ' + x.name])], endV, v => { endV = v; }, { aria: 'At the end' })),
-        h('label', { class: 'checkrow' }, auto, 'Play when the project opens')),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: save }, edit ? 'Save' : 'Create playlist'))));
-  uiDocNow().body.append(bg);   // in the window it was asked for from
-  name.focus(); name.select();
+  const box = openBox(`${edit ? 'Edit playlist' : 'New playlist'} · ${z.name}`, [
+    row('Name', name),
+    list,
+    row('Play time', h('div', { class: 'pair' }, allTime, h('button', { class: 'btn sm', type: 'button', title: 'Give every ticked scene this play time',
+      onclick: () => { const v = parsePlayTime(allTime.value); if (!(v > 0)) return; picks.forEach(pk => { if (pk.on) pk.time = clamp(Math.round(v * 10) / 10, 0.1, 86400); }); paint(); } }, 'Set for the ticked ones'))),
+    row('Fades', h('div', { class: 'pair' }, seg([['scene', "Each scene's own"], ['all', 'One for all']], mode, v => { mode = v; fadeAll.disabled = v !== 'all'; paint(); }), fadeAll)),
+    row('At the end', selectEl([['loop', 'Loop'], ['stop', 'Stop on the last step'], ...z.playlists.filter(x => x !== edit).map(x => [x.id, 'Then play ' + x.name])], endV, v => { endV = v; }, { aria: 'At the end' })),
+    h('label', { class: 'checkrow' }, auto, 'Play when the project opens')],
+  [['Cancel'], [edit ? 'Save' : 'Create playlist', save, { main: true, stay: true }]], { cls: 'pmodal', label: edit ? 'Edit playlist' : 'New playlist', focus: name });
 }
 
 /* ---------- every frame ---------- */

@@ -163,7 +163,7 @@ try:
     check("a list in space imported where a rig stands goes beside it", ev("Math.min(...project.fixtures.filter(f => f.name.startsWith('Run')).flatMap(f => [f.a3[0], f.b3[0]]))") > a, a)
 
     # ---- 7. written out, and read back
-    fresh(); ev("""() => { addCube(200, 20); const f = project.fixtures; f[0].order = 'GRB'; f[1].bits = 16; f.push(newFixture('dot', { name: 'Par, "A"', cx: 50, cy: 50, order: 'RGBW' }));
+    fresh(); ev("""() => { addShape('cube', { w: 200, h: 200, d: 200, px: 20 }); const f = project.fixtures; f[0].order = 'GRB'; f[1].bits = 16; f.push(newFixture('dot', { name: 'Par, "A"', cx: 50, cy: 50, order: 'RGBW' }));
       const c = newController({ name: 'C', ip: '10.0.0.9', mode: 'universes', outputs: 2, upo: 4 }); project.controllers.push(c); ensureChains(c); f.slice(0, 8).forEach(x => assign(x.id, c, 0)); f.slice(8, 12).forEach(x => assign(x.id, c, 1)); markGeom(); markPatch(); commit(); ensurePatch(); }""")
     out = ev("pixelCsv()"); R = list(csv.reader(io.StringIO(out))); H = R[0]
     check("a row per pixel, with only what nouPix uses", H == ['Name', 'Group', 'Color Order', 'Universe', 'Channel', 'Position X', 'Position Y', 'Position Z', 'IP', 'Bits'] and len(R) == 1 + 12 * 20 + 1, [H, len(R)])

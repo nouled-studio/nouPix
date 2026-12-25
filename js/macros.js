@@ -58,14 +58,15 @@ function fixMacro(d, o) {
 }
 
 /* ---------- colours ---------- */
-function macroHsvRgb(h, s, v) { const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; }
-function macroRgbHsv(r, g, b) {
+// (0 to 1, the hue in degrees)
+function hsvToRgb(h, s, v) { const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; }
+function rgbToHsv(r, g, b) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
   let h = 0;
   if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [wrap360(h * 60), mx ? d / mx : 0, mx];
 }
-const macroRgb = m => macroHsvRgb(m.h, m.s, m.v);
+const macroRgb = m => hsvToRgb(m.h, m.s, m.v);
 // Part i of a colour macro, from 0 to 1 (the hue too: 0 to 360° as 0 to 1)
 function macroPart(m, i) {
   const k = MACRO_PARTS[m.mode][i][0];
@@ -79,7 +80,7 @@ function macroPartPatch(m, i, x) {
   if ('sv'.includes(k)) return { [k]: x };
   const rgb = macroRgb(m);
   rgb['rgb'.indexOf(k)] = x;
-  const [h, s, v] = macroRgbHsv(...rgb);
+  const [h, s, v] = rgbToHsv(...rgb);
   return { h: s > 0 && v > 0 ? h : m.h, s, v };
 }
 

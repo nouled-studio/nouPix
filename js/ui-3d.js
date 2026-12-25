@@ -21,9 +21,12 @@ const ROOM3 = { lo: [-200, -200, -200], hi: [200, 200, 200], c: [0, 0, 0], size:
 // The rig in the middle, at a distance that shows all of it
 function fit3d() {
   const C = ui.cam3 || (ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0] });
-  const B = bounds3(project.fixtures.filter(f => f._p3)) || ROOM3;
+  const list = project.fixtures.filter(f => f._p3 && f._n), B = bounds3(list) || ROOM3, [x, y, z] = B.c;
+  // as near as the ball round it lets it be, so it stays in view however it is turned
+  let far = list.length ? 0 : Math.hypot(...B.size) / 2;
+  for (const { _p3: P } of list) for (let j = 0; j < P.length; j += 3) far = Math.max(far, Math.hypot(P[j] - x, P[j + 1] - y, P[j + 2] - z));
   C.t = B.c.slice();
-  C.dist = Math.max(200, Math.hypot(...B.size) * 1.5);
+  C.dist = Math.max(200, far * 2.9);
   C.n = project.fixtures.length;
   redrawStage();
 }
@@ -62,14 +65,16 @@ function project3(C, M) {
   const list = project.fixtures.filter(f => f._p3 && f._n), F = focal(), [tx, ty, tz] = C.t, out = [];
   for (const f of list) {
     const P = f._p3, n = f._n, sp = new Float32Array(n * 2);
-    let depth = 0, scale = 0;
+    let depth = 0, scale = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0, j = 0; i < n; i++, j += 3) {   // proj3, without an array for each LED
       const x = P[j] - tx, y = P[j + 1] - ty, z = P[j + 2] - tz, d = C.dist - (M[6] * x + M[7] * y + M[8] * z), s = F / Math.max(d, 1e-3);
-      sp[2 * i] = VW / 2 + (M[0] * x + M[1] * y + M[2] * z) * s; sp[2 * i + 1] = VH / 2 - (M[3] * x + M[4] * y + M[5] * z) * s;
+      const u = VW / 2 + (M[0] * x + M[1] * y + M[2] * z) * s, v = VH / 2 - (M[3] * x + M[4] * y + M[5] * z) * s;
+      sp[2 * i] = u; sp[2 * i + 1] = v;
+      if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v;
       depth += d; scale += s;
     }
     const gap = (n > 1 ? (f.each ? step3(P, n) : Math.hypot(P[3] - P[0], P[4] - P[1], P[5] - P[2])) : (f._pitch || 10)) * scale / n, r = clamp(gap * 0.36, 1.2, 9);
-    out.push({ f, sp, n, r, gap: Math.max(gap, 0.1), depth: depth / n, line: linePath3(f, sp, n, r) });
+    out.push({ f, sp, n, r, gap: Math.max(gap, 0.1), depth: depth / n, line: linePath3(f, sp, n, r), x0, y0, x1, y1 });
   }
   out.sort((a, b) => b.depth - a.depth);
   return (shown3 = { key, of: project.fixtures, list: out, B: bounds3(list) });
@@ -77,7 +82,7 @@ function project3(C, M) {
 // The step most pixels of a path with one at each point take, jumps left out
 function step3(P, n) {
   const d = [];
-  for (let i = 1, by = Math.ceil(n / 200); i < n; i += by) d.push(Math.hypot(P[3 * i] - P[3 * i - 3], P[3 * i + 1] - P[3 * i - 2], P[3 * i + 2] - P[3 * i - 1]));
+  for (let i = 1, by = Math.ceil(n / 200); i < n; i += by) d.push(stepOf3(P, i));
   return d.sort((a, b) => a - b)[d.length >> 1];
 }
 // A fixture's line on screen, through its LEDs but for the ones along a straight stretch
@@ -99,33 +104,51 @@ function draw3d() {
   // fixtures added: all of them in view (removing some leaves the view where it is)
   if (C.n !== project.fixtures.length) { if (project.fixtures.length > (C.n || 0)) fit3d(); else C.n = project.fixtures.length; }
   const M = camM(C);
-  // black in both looks, as the canvas: the LEDs' light reads best on it
-  ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
   const { list: shown, B } = project3(C, M);
   pick3 = shown;
-  drawFloor(C, M, B || ROOM3);
-  drawAxes(M);
-  const patching = ui.showWiring, where = patching ? patchPlaces() : null;
-  for (const s of shown) drawLine3(s, where);
+  // (the floor stays as it was while something is dragged, instead of growing and shrinking under it)
+  if (!floor3 || !drag3 || drag3.kind === 'orbit' || drag3.kind === 'pan') floor3 = B || ROOM3;
+  const patching = ui.showWiring, where = patching ? patchPlaces() : null, looks = shown.map(s => lineLook(s.f, where)), U = under3;
+  const key = [cv.width, cv.height, DPR, ...floor3.lo, ...floor3.size, looks.join()].join('|'), again = U.of === shown && U.look === SC && U.key === key;
+  if (again && U.kept) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(U.cv, 0, 0); ctx.restore(); }
+  else {
+    // black in both looks, as the canvas: the LEDs' light reads best on it
+    ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
+    drawFloor(C, M, floor3);
+    drawAxes(M);
+    shown.forEach((s, i) => drawLine3(s.line, looks[i]));
+    Object.assign(U, { of: shown, look: SC, key, kept: again });   // (kept from the second time on, as the LEDs' map)
+    if (again) keepUnder3();
+  }
   // the LEDs in the colours they send, with a soft glow round the lit ones (none in performance mode)
   for (const s of shown) s.D = s.f._disp;
-  drawDotPicture(shown, { glow: !ui.perf, off: true });
+  drawDotPicture(shown, { glow: !ui.perf, off: true, still: shown3 });
   for (const s of shown) drawOver3(s, where);
   for (const { f, i, pick } of pixelMarks()) { const s = shown.find(s => s.f === f); if (s) drawPixelMark(s.sp[2 * i], s.sp[2 * i + 1], pick); }
-  if (patching) drawCables(shown, where);
+  if (patching) drawCables(shown);
   drawLabels3(shown, where);
   drawHandles3(C, M);
   const z = selZone(), map = spaceMapOf(spaceOf(z).map);
   if (map.id !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(project.zones.length > 1 ? `${z.name} · ${map.name} mapping` : `${map.name} mapping`, 76, VH - 14); }
 }
+// What is under the LEDs (black, the floor, the axes, the fixtures' lines) as one picture while none of it changes: a frame
+// of content draws it at once, not line by line
+const under3 = { cv: null, of: null, look: null, key: '', kept: false };
+function keepUnder3() {
+  const c = under3.cv || (under3.cv = document.createElement('canvas'));
+  if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+  c.getContext('2d', { alpha: false }).drawImage(cv, 0, 0);
+}
 // A grid on the floor under the rig, in round steps
+let floor3 = null;
 function drawFloor(C, M, B) {
   const span = Math.max(B.size[0], B.size[2], 100) * 1.6, step = niceStep(span / 10), y = B.lo[1];
   const x0 = Math.floor((B.c[0] - span / 2) / step) * step, z0 = Math.floor((B.c[2] - span / 2) / step) * step, k = Math.ceil(span / step);
-  ctx.save(); ctx.strokeStyle = withAlpha(SC.canvasInk, 0.14); ctx.lineWidth = 1; ctx.beginPath();
-  const seg = (a, b) => { const A = proj3(C, M, a), Bq = proj3(C, M, b); if (A[2] > 0 && Bq[2] > 0) { ctx.moveTo(A[0], A[1]); ctx.lineTo(Bq[0], Bq[1]); } };
+  ctx.save(); ctx.strokeStyle = withAlpha(SC.canvasInk, 0.14); ctx.lineWidth = 1;
+  // (a stroke for each: all of them as one path, as wide as the stage, takes twice as long to paint)
+  const seg = (a, b) => { const A = proj3(C, M, a), Bq = proj3(C, M, b); if (A[2] > 0 && Bq[2] > 0) { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(Bq[0], Bq[1]); ctx.stroke(); } };
   for (let i = 0; i <= k; i++) { seg([x0 + i * step, y, z0], [x0 + i * step, y, z0 + k * step]); seg([x0, y, z0 + i * step], [x0 + k * step, y, z0 + i * step]); }
-  ctx.stroke(); ctx.restore();
+  ctx.restore();
 }
 // Which way X, Y and Z point, in the corner. They are also the points of view: a click on X looks from the side, on Y
 // from above, on Z from the front, on the middle at an angle (gizmo3 keeps where they are, for down3)
@@ -145,18 +168,16 @@ function drawAxes(M) {
   ctx.restore();
 }
 // A fixture's line, under the LEDs: the output's colour while patching, white when selected, else its group's or grey
-function drawLine3({ f, line }, where) {
-  const sel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, at = where && where.get(f.id);
+// (its colour, how strong, how wide, and whether dashed)
+function lineLook(f, where) {
+  const sel = ui.sel.has(f.id), at = where && where.get(f.id);
+  if (where) return [sel ? SC.canvasSel : at ? at.color : SC.muted, at || sel ? 0.95 : 0.5, 1, !at];
+  return [sel ? SC.canvasSel : fxTag(f) || SC.muted, sel ? 0.95 : ui.hoverFx === f.id ? 0.8 : f.enabled ? 0.35 : 0.2, sel ? 1.5 : 1, !f.enabled];
+}
+function drawLine3(line, [col, alpha, width, dashed]) {
   ctx.save();
-  if (where) {
-    ctx.strokeStyle = sel ? SC.canvasSel : at ? at.color : SC.muted;
-    ctx.globalAlpha = at || sel ? 0.95 : 0.5; ctx.lineWidth = 1;
-    if (!at) ctx.setLineDash([4, 4]);
-  } else {
-    ctx.strokeStyle = sel ? SC.canvasSel : fxTag(f) || SC.muted;
-    ctx.globalAlpha = sel ? 0.95 : hov ? 0.8 : f.enabled ? 0.35 : 0.2; ctx.lineWidth = sel ? 1.5 : 1;
-    if (!f.enabled) ctx.setLineDash([4, 4]);
-  }
+  ctx.strokeStyle = col; ctx.globalAlpha = alpha; ctx.lineWidth = width;
+  if (dashed) ctx.setLineDash([4, 4]);
   ctx.stroke(line);
   ctx.restore();
 }
@@ -193,7 +214,7 @@ function patchPlaces() {
   return m;
 }
 // The data cable from one fixture's last LED to the next one's first, dashed; red where they are far apart (a jump)
-function drawCables(shown, where) {
+function drawCables(shown) {
   const byId = new Map(shown.map(s => [s.f.id, s]));
   ctx.save(); ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
   for (const c of project.controllers) for (const chain of c.chains) {
@@ -213,30 +234,46 @@ function drawCables(shown, where) {
   }
   ctx.restore();
 }
+// A group's name once, over it; a fixture's own when it is in no group, pointed at, or picked out of its group (a few).
+// Where names would cover each other, only those with room (labelRoom), those picked first, then the nearest
 function drawLabels3(shown, where) {
   if (!ui.showLabels && !where) return;
   ctx.save(); ctx.font = '500 11px ' + FONT_UI;
-  // the nearest first, and where many would cover each other only those with room (labelRoom); a few selected always
-  const room = labelRoom(), few = ui.sel.size <= 6, first = few ? shown.filter(s => ui.sel.has(s.f.id)) : [];
-  for (const { f, sp } of [...first, ...shown.slice().reverse().filter(s => !first.includes(s))]) {
-    const n = f._n, m = n >> 1, at = where && where.get(f.id), sel = ui.sel.has(f.id), must = (few && sel) || ui.hoverFx === f.id;
-    const x = sp[2 * m] + 8, y = sp[2 * m + 1] - 8;
+  const room = labelRoom(), few = ui.sel.size <= 6, groups = new Map();
+  for (const s of shown) if (s.f.group != null) { const l = groups.get(s.f.group); if (l) l.push(s); else groups.set(s.f.group, [s]); }
+  for (const [id, l] of groups) if (l.length < 2 || !groupById(id)) groups.delete(id);
+  const whole = new Set([...groups].filter(([, l]) => l.every(s => ui.sel.has(s.f.id))).map(([id]) => id));   // (picked as one)
+  const own = f => ui.hoverFx === f.id || (few && ui.sel.has(f.id) && !whole.has(f.group));
+  // (one picked by itself: under its arrows and rings, not over them)
+  const held = f => ui.sel.size === 1 && ui.sel.has(f.id) && !f.locked && !mappingLocked() && ui.tool === 'select';
+  const name = (s, must) => {
+    const { f, sp } = s, m = f._n >> 1, at = where && where.get(f.id), low = held(f), x = sp[2 * m] + (low ? -ctx.measureText(f.name).width / 2 : 8), y = sp[2 * m + 1] + (low ? RING3 + 18 : -8);
     if (at && room(x, y, '00·00', must)) {
       ctx.font = '600 10px ' + FONT_MONO; ctx.fillStyle = at.color;
       ctx.fillText(`${at.o + 1}·${at.i + 1}`, x, y);
       ctx.font = '500 11px ' + FONT_UI;
     }
-    if (!ui.showLabels || !room(x, y + (at ? 13 : 0), f.name, must)) continue;
-    ctx.fillStyle = sel ? SC.canvasSel : fxTag(f) || SC.canvasInk; ctx.globalAlpha = f.enabled ? 0.9 : 0.5;
+    if (!ui.showLabels || (!must && groups.has(f.group)) || !room(x, y + (at ? 13 : 0), f.name, must)) return;
+    ctx.fillStyle = ui.sel.has(f.id) ? SC.canvasSel : fxTag(f) || SC.canvasInk; ctx.globalAlpha = f.enabled ? 0.9 : 0.5;
     ctx.fillText(f.name, x, y + (at ? 13 : 0));
     ctx.globalAlpha = 1;
+  };
+  for (const s of shown) if (own(s.f)) name(s, true);
+  if (ui.showLabels) for (const [id, l] of groups) {
+    const g = groupById(id), t = groupName(g), w = ctx.measureText(t).width;
+    const x = (Math.min(...l.map(s => s.x0)) + Math.max(...l.map(s => s.x1)) - w) / 2, y = Math.min(...l.map(s => s.y0)) - 12;
+    if (!room(x, y, t, whole.has(id))) continue;
+    ctx.fillStyle = whole.has(id) ? SC.canvasSel : g.tag || SC.canvasInk;
+    ctx.fillText(t, x, y);
   }
+  for (let k = shown.length - 1; k >= 0; k--) if (!own(shown[k].f)) name(shown[k], false);
   ctx.restore();
 }
 
 /* ---------- handles: arrows to move along an axis, rings to turn about one, a strip's ends to drag onto corners ---------- */
 let handles3 = [], hot3 = '';   // hot3: the arrow or ring pointed at (its kind and axis)
-const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], RING3 = 44, ARROW3 = 60;   // on screen: the rings' radius, the arrows' length through them
+const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], mostly = v => [0, 1, 2].reduce((a, q) => (Math.abs(v[q]) > Math.abs(v[a]) ? q : a), 0);   // (which axis a direction runs along most)
+const RING3 = 44, ARROW3 = 60;   // on screen: the rings' radius, the arrows' length through them
 // A point of the ring round an axis, its angle counted as turn3 turns (right-handed)
 const ringAt = (c, q, r, a) => { const p = c.slice(); p[(q + 1) % 3] += Math.cos(a) * r; p[(q + 2) % 3] += Math.sin(a) * r; return p; };
 // The rings, one fine line each, bright on the side towards the eye and fading round the back: one for each axis that turning
@@ -362,10 +399,9 @@ function back3(f, o) {
   if (o.p3) f.p3 = o.p3.slice();
 }
 // the plane through p that faces the camera most: the floor, the front or a side
-function facingPlane() {
-  const M = camM(cam3()), look = [M[6], M[7], M[8]], ax = [0, 1, 2].reduce((a, q) => (Math.abs(look[q]) > Math.abs(look[a]) ? q : a), 0), n = [0, 0, 0];
-  n[ax] = 1;
-  return n;
+function facingPlane() {   // (its normal)
+  const M = camM(cam3());
+  return AXIS3[mostly([M[6], M[7], M[8]])];
 }
 
 /* ---------- picking and the pointer ---------- */
@@ -374,8 +410,8 @@ function hit3(sx, sy) {
   if (!pick3) return null;
   let best = null, bd = 8;
   for (let k = pick3.length - 1; k >= 0; k--) {
-    const { f, sp, r } = pick3[k], n = f._n;
-    if (f.locked) continue;
+    const { f, sp, r, x0, y0, x1, y1 } = pick3[k], n = f._n;
+    if (f.locked || sx < x0 - 20 || sx > x1 + 20 || sy < y0 - 20 || sy > y1 + 20) continue;   // (none of its lights near)
     let d = n === 1 ? Math.hypot(sx - sp[0], sy - sp[1]) - r : Infinity;
     for (let i = 1; i < n && d > 0; i++) d = Math.min(d, distSeg(sx, sy, sp[2 * i - 2], sp[2 * i - 1], sp[2 * i], sp[2 * i + 1]));
     if (closed3(f) && n > 2) d = Math.min(d, distSeg(sx, sy, sp[2 * n - 2], sp[2 * n - 1], sp[0], sp[1]));
@@ -386,8 +422,8 @@ function hit3(sx, sy) {
 // The pixel nearest the pointer on screen, of one fixture or of all
 function pixelAt3(sx, sy, only) {
   let best = null, bd = Infinity;
-  for (const { f, sp, r } of pick3 || []) {
-    if (only && f !== only) continue;
+  for (const { f, sp, r, x0, y0, x1, y1 } of pick3 || []) {
+    if ((only && f !== only) || sx < x0 - 20 || sx > x1 + 20 || sy < y0 - 20 || sy > y1 + 20) continue;
     for (let i = 0; i < f._n; i++) { const d = Math.hypot(sx - sp[2 * i], sy - sp[2 * i + 1]); if (d < bd && d < r + 10) { bd = d; best = { f, i }; } }
   }
   return best;
@@ -476,7 +512,7 @@ function move3d(e, sx, sy) {
     const p = onPlane(ray3(sx, sy), d.plane, d.n);
     if (!p) return;
     let dl = p.map((v, q) => v - d.p0[q]);
-    if (e.shiftKey) { const q = [0, 1, 2].reduce((a, k) => (Math.abs(dl[k]) > Math.abs(dl[a]) ? k : a), 0); dl = dl.map((v, k) => (k === q ? v : 0)); }
+    if (e.shiftKey) { const q = mostly(dl); dl = dl.map((v, k) => (k === q ? v : 0)); }
     dl = dl.map(grid);
     // an end of what moves close to an end of the rest on screen: it clicks onto it (Alt: free)
     if (!e.altKey) {
@@ -491,7 +527,7 @@ function move3d(e, sx, sy) {
   if (d.kind === 'end' && d.moved) {
     let p = onPlane(ray3(sx, sy), d.p0, d.n);
     if (!p) return;
-    if (e.shiftKey) { const dl = p.map((v, q) => v - d.p0[q]), q = [0, 1, 2].reduce((a, k) => (Math.abs(dl[k]) > Math.abs(dl[a]) ? k : a), 0); p = d.p0.map((v, k) => (k === q ? p[k] : v)); }
+    if (e.shiftKey) { const dl = p.map((v, q) => v - d.p0[q]), q = mostly(dl); p = d.p0.map((v, k) => (k === q ? p[k] : v)); }
     const hit = !e.altKey && nearestEnd(d.ends, sx, sy);
     p = hit ? hit.e.p.slice() : p.map(grid);
     back3(d.f, d.orig); make3(d.f);
@@ -520,8 +556,7 @@ function wheel3(e) {
 }
 function dbl3(sx, sy) {
   const f = hit3(sx, sy);
-  if (f) { if (f.group != null && !(ui.sel.size === 1 && ui.sel.has(f.id))) { ui.sel = new Set([f.id]); onSelection(); } focusName('fxName'); }
-  else fit3d();
+  if (f) pickOne(f); else fit3d();
 }
 
 /* ---------- the stage bar's toggle ---------- */
@@ -538,9 +573,10 @@ function update3dUI() {
   const box = $('#v3d');
   if (!box) return;
   box.checked = in3d();
-  // the drawing tools work on the canvas, not in the 3D view
-  $('#rail').classList.toggle('in3d', in3d());
+  // the drawing tools work on the canvas, not in the 3D view, nor what is shown over it: content, guide, grid, zones
+  for (const el of [$('#rail'), $('.stagebar')]) el.classList.toggle('in3d', in3d());
   $('#zoomLbl').style.visibility = in3d() ? 'hidden' : '';   // (its room kept: Fit and the side panel's button stay at the right)
+  $('#btnFit').dataset.tip = in3d() ? 'Fit · F|The whole rig in view.' : 'Fit · F|Shows the whole canvas.';
   // under the fixtures: what to add and what to import, for the view on the stage
   $('#btnAddFx').textContent = in3d() ? '+ Add 3D' : '+ Add';
   const b = $('#btnImportSvg');
@@ -785,9 +821,7 @@ function shapeMenu(anchor) {
 }
 const shapeSets = {};   // each shape's numbers as last given, while nouPix runs
 function shapeDialog(id) {
-  const S = shapeOf(id), set = shapeSets[id] || (shapeSets[id] = Object.assign({}, S.set)), D = uiDocNow(), close = () => { bg.remove(); D.removeEventListener('keydown', key, true); };
-  const ok = () => { close(); addShape(id, set); };
-  const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+  const S = shapeOf(id), set = shapeSets[id] || (shapeSets[id] = Object.assign({}, S.set));
   const pic = h('canvas', { class: 'm3pic', 'aria-label': S.name }), sum = h('p', { class: 'note' });
   const draw = () => {
     const { strips, set: is } = shapeStrips(id, set);
@@ -795,15 +829,9 @@ function shapeDialog(id) {
     sum.textContent = `${strips.length === 1 ? 'One strip' : fmtN(strips.length) + ' strips'} · ${fmtN(strips.length * is.px)} pixels`;
   };
   const cell = label => ([k, letter, min, max]) => { const size = 'whdt'.includes(k); return numInput(set, k, { prefix: letter, min, max, int: !size, step: size ? 10 : 1, aria: letter ? `${label} ${letter}` : label, onInput: draw }); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal shape3', role: 'dialog', 'aria-label': S.name },
-      h('header', null, S.name),
-      h('div', { class: 'mb' }, pic, S.rows.map(([label, ...cells]) => row(label, ...cells.map(cell(label)))), sum),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', id: 'shapeOk', onclick: ok }, 'Add'))));
-  D.body.append(bg);
-  D.addEventListener('keydown', key, true);
+  const rows = S.rows.map(([label, ...cells]) => row(label, ...cells.map(cell(label))));
+  openBox(S.name, [pic, rows, sum], [['Cancel'], ['Add', () => addShape(id, set), { main: true, id: 'shapeOk' }]], { cls: 'shape3', enter: true, focus: rows[0].querySelector('input') });
   draw();
-  bg.querySelector('input').focus();
 }
 
 /* ---------- the Inspector: a place in space ---------- */

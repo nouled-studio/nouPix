@@ -115,7 +115,7 @@ function midiHint(short) {
   return !L.on ? ['Press Learn, move a control on your controller, then choose what it should move.']
     : L.pending ? [h('b', null, midiKeyFull(L.pending)), ' moved: choose what it should move in its list, or click it here or in the main window.']
       : L.target ? ['Now move the control for ', h('b', null, midiTargetLabel(L.target)), '.']
-        : ['Move a control on your controller, then choose what it should move: in its list, a macro here, or anything in the main window (Master, Blackout, a zone\'s level, a scene, a playlist, an effect\'s control). Or the other way round. While learning, controls learn instead of playing, but the one just learnt plays; Esc stops learning.'];
+        : ['Move a control, then choose what it moves: in its list, or click it here or in the main window. Esc stops.'];
 }
 function midiRedraw() {
   if (!project || REMOTE_CLIENT) return;
@@ -172,15 +172,8 @@ function loadMapsFile() {
     const k = data.maps.length;
     if (!project.midi.maps.length) { midiLoadMaps(data, false); return; }
     // with mappings here already: in their place, or as well
-    const close = () => bg.remove();
-    const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-      h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Load mappings' },
-        h('header', null, 'Load mappings'),
-        h('div', { class: 'mb' }, h('p', null, `${f.name} has ${k} mapping${k === 1 ? '' : 's'}. Put them in place of the ${project.midi.maps.length} here, or add them?`)),
-        h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),
-          h('button', { class: 'btn', type: 'button', onclick: () => { close(); midiLoadMaps(data, true); } }, 'Add'),
-          h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); midiLoadMaps(data, false); } }, 'Replace'))));
-    D.body.append(bg);
+    openBox('Load mappings', h('p', null, `${f.name} has ${k} mapping${k === 1 ? '' : 's'}. Put them in place of the ${project.midi.maps.length} here, or add them?`),
+      [['Cancel'], ['Add', () => midiLoadMaps(data, true)], ['Replace', () => midiLoadMaps(data, false), 'main']], { doc: D });
   });
   D.body.append(inp);
   inp.click();
@@ -195,25 +188,15 @@ const ctlAny = () => CTL_ALL.some(ctlUsed);
 // on? Yes goes on learning that control; Not now (or Esc) doesn't ask about that input again until learning starts again.
 let ctlOffShut = null;
 function ctlOffBox() {
-  const a = midi.offAsk, D = midiDoc() || document, name = CTL_NAMES[a.proto];
-  const close = () => { bg.remove(); D.removeEventListener('keydown', key, true); ctlOffShut = null; };
-  const yes = () => { close(); ctlOffEnable(); }, no = () => { close(); ctlOffDecline(); };
-  const key = e => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); no(); }
-    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); yes(); }
-  };
+  const a = midi.offAsk, name = CTL_NAMES[a.proto];
   const what = a.key ? `You moved ${midiKeyFull(a.key)}. ` : '';
-  const bg = h('div', { class: 'modal-bg ctloff', onclick: e => { if (e.target === bg) no(); } },
-    h('div', { class: 'modal p-' + a.proto, role: 'alertdialog', 'aria-label': `${name} is off` },
-      h('header', null, h('i', { class: 'pdot' }), `${name} is off`),
-      h('div', { class: 'mb' }, h('p', null, `${what}While ${name} is off, its controls do nothing and can't be learnt. Turn ${name} on?`),
-        a.key ? h('p', { class: 'note' }, 'It then goes on learning this control: click what it should move.') : null),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: no }, 'Not now'),
-        h('button', { class: 'btn primary', type: 'button', onclick: yes }, `Turn ${name} on`))));
-  D.body.append(bg);
-  D.addEventListener('keydown', key, true);
-  ctlOffShut = close;
-  bg.querySelector('.btn.primary').focus();
+  const box = openBox([h('i', { class: 'pdot' }), `${name} is off`], [
+    h('p', null, `${what}While ${name} is off, its controls do nothing and can't be learnt. Turn ${name} on?`),
+    a.key ? h('p', { class: 'note' }, 'It then goes on learning this control: click what it should move.') : null],
+  [['Not now', ctlOffDecline], [`Turn ${name} on`, ctlOffEnable, 'main']],
+  { cls: 'p-' + a.proto, label: `${name} is off`, alert: true, enter: true, doc: midiDoc() || document, onClose: out => { ctlOffShut = null; if (out) ctlOffDecline(); } });
+  box.el.classList.add('ctloff');
+  ctlOffShut = box.close;
 }
 // The kinds of input in use: on, or with mappings
 function ctlProtos() {
@@ -248,7 +231,7 @@ function oscSection() {
   return h('div', { class: 'cin p-osc' + (ui.oscOn ? '' : ' dis') },
     h('h3', { class: 'cinhead' }, h('span', { class: 'led', 'data-led': CTL_PORTS.osc }), 'OSC', h('span', { class: 'fill' }), ctlSwitch(ui.oscOn, 'OSC on', v => setCtlIn({ oscOn: v }))),
     ui.oscOn ? [row('Port', numInput(port, 'v', { int: true, min: 1, max: 65535, aria: 'OSC port', onCommit: () => setCtlIn({ oscPort: port.v }) })), state,
-      h('button', { class: 'btn sm ghost', type: 'button', onclick: oscHelp }, 'Addresses…')] : null);
+      gbtn({ text: 'Addresses…', cls: 'cinmore', title: 'The OSC addresses that work without learning', onclick: oscHelp })] : null);
 }
 function dmxInSection() {
   const d = ctlin.dmx, sacn = ui.dmxInProto === 'sacn', uni = { v: ui.dmxInUni + (sacn ? 1 : 0) };
@@ -268,15 +251,10 @@ function dmxInSection() {
 }
 // The OSC addresses that need no learning, for this project
 function oscHelp() {
-  const D = uiDocNow(), close = () => bg.remove();
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal wide oschelp', role: 'dialog', 'aria-label': 'OSC addresses' },
-      h('header', null, 'OSC addresses'),
-      h('div', { class: 'mb' },
-        h('p', null, `Send to ${thisComputer()}, port ${ui.oscPort}. Any address can be learnt: press Learn, send it, then click what it should move. These work without learning; a zone, scene, playlist, cue list or timeline by its name or its number from 1.`),
-        h('div', { class: 'oscl' }, oscAddresses().map(([a, d]) => h('div', { class: 'oscr' }, h('code', null, a), h('span', null, d))))),
-      h('footer', null, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'OK'))));
-  D.body.append(bg);
+  openBox('OSC addresses', [
+    h('p', null, `Send to ${thisComputer()}, port ${ui.oscPort}. Any address can be learnt: press Learn, send it, then click what it should move. These work without learning; a zone, scene, playlist, cue list or timeline by its name or its number from 1.`),
+    h('div', { class: 'oscl' }, oscAddresses().map(([a, d]) => h('div', { class: 'oscr' }, h('code', null, a), h('span', null, d))))],
+  [['OK', null, 'main']], { cls: 'wide oschelp' });
 }
 
 /* ---------- what the MIDI window shows ---------- */
@@ -483,7 +461,6 @@ const VC_DEFAULT = {
   osc: { f: [1, 2, 3, 4, 5, 6, 7, 8].map(i => '/vc/fader/' + i), p: [1, 2, 3, 4, 5, 6, 7, 8].map(i => '/vc/pad/' + i) },
   dmx: { f: [1, 2, 3, 4, 5, 6, 7, 8], p: [9, 10, 11, 12, 13, 14, 15, 16] },
 };
-const VC_PADS = VC_DEFAULT.midi.p;   // the pads' notes at first (keys 1 to 8 play pads 1 to 8 whatever they send)
 const vcVals = new Map([...Array(VC_N).keys()].map(i => [i, 0])), vcDown = new Set();   // by fader, 0 to 127; pads held
 let vcHeld = false;   // a fader held or a name typed in: the window isn't built again under the pointer
 const vcMode = () => (VC_MODES.includes(ui.vcMode) ? ui.vcMode : 'midi');
@@ -587,8 +564,8 @@ function midiVc() {
       vcHeld = true; vcFader(i, at(e.clientY));
       const win = track.ownerDocument.defaultView;
       const move = ev => vcFader(i, at(ev.clientY));
-      const up = () => { win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', up); win.removeEventListener('pointercancel', up); if (vcHeld) { vcHeld = false; updateMidiUI(); } };
-      win.addEventListener('pointermove', move); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+      const up = () => { if (vcHeld) { vcHeld = false; updateMidiUI(); } };
+      followPointer(win, move, up);
     });
     track.addEventListener('wheel', e => { e.preventDefault(); vcFader(i, vcVals.get(i) + (e.deltaY < 0 ? 4 : -4)); }, { passive: false });
     track.addEventListener('keydown', e => { const d = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); vcFader(i, vcVals.get(i) + d * (e.shiftKey ? 10 : 1)); } });

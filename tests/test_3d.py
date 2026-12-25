@@ -140,6 +140,10 @@ try:
     check("dragging empty space turns the view", ev("ui.cam3.yaw") != yaw)
     d0 = ev("ui.cam3.dist"); pg.mouse.move(700, 350); pg.mouse.wheel(0, 300); frame()
     check("scrolling zooms", ev("ui.cam3.dist") > d0)
+    fit = ev("""() => { const C = cam3(), was = [C.yaw, C.pitch], room = [], share = []; fit3d();
+      for (let yaw = 0; yaw < 360; yaw += 30) for (const pitch of [-60, 0, 25, 85]) { C.yaw = yaw; C.pitch = pitch; drawView(); const L = shown3.list, m = k => Math.min(...L.map(s => s[k])), M = k => Math.max(...L.map(s => s[k]));
+        room.push(m('x0'), m('y0'), VW - M('x1'), VH - M('y1')); share.push((M('y1') - m('y0')) / VH); } [C.yaw, C.pitch] = was; drawView(); return [Math.round(Math.min(...room)), +Math.min(...share).toFixed(2), +Math.max(...share).toFixed(2)]; }""")
+    check("Fit: the rig fills the stage, all of it in view however it is turned", fit[0] >= 10 and fit[1] > 0.4 and fit[2] > 0.65, fit)
 
     # handles: a strip's end dragged onto another's corner clicks onto it; an arrow moves along its axis only
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection(); setCamView('iso'); fit3d()"); frame(); frame()

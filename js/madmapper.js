@@ -172,24 +172,16 @@ async function importMadDialog(file) {
   const what = [kinds.circle && `${kinds.circle} ring${kinds.circle > 1 ? 's' : ''}`, kinds.line && `${kinds.line} line${kinds.line > 1 ? 's' : ''}`, kinds.grid && `${kinds.grid} matri${kinds.grid > 1 ? 'ces' : 'x'}`].filter(Boolean).join(', ');
   const px = rig.fixtures.reduce((a, f) => a + f.n, 0);
   const opt = { patch: true, flip: false };
-  const D = uiDocNow(), close = () => bg.remove();
   const tick = (key, text, tip) => { const i = h('input', { type: 'checkbox', checked: opt[key], id: 'mad_' + key }); i.addEventListener('change', () => { opt[key] = i.checked; }); return h('label', { class: 'checkrow', for: 'mad_' + key, 'data-tip': tip }, i, text); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal madimp', role: 'dialog', 'aria-label': 'Import .mad file' },
-      h('header', null, 'Import .mad file (beta)'),
-      h('div', { class: 'mb' },
-        h('p', null, `${file.name}: ${rig.fixtures.length} fixtures (${what}), ${fmtN(px)} pixels.`),
-        rig.devices.length ? h('div', { class: 'maddevs' }, h('p', { class: 'note' }, 'Devices in it:'),
-          ...rig.devices.map(d => h('div', { class: 'mono' }, `${d.name} · ${d.ip} · U ${universeList([...d.unis].sort((a, b) => a - b))}`)))
-          : h('p', { class: 'note' }, 'No devices in it: the controllers come without an address, to type in the Patch tab.'),
-        tick('patch', 'Patch: a Manual controller per device, each fixture at its universe and channel', 'Patch|As the file sends it. Off: only the fixtures.'),
-        tick('flip', 'Flip upside down', 'Flip|If the layout comes in upside down.'),
-        rig.notes.length ? h('details', { class: 'madnotes' }, h('summary', null, `${rig.notes.length} note${rig.notes.length > 1 ? 's' : ''}`), ...rig.notes.map(t => h('div', null, t))) : null),
-      h('footer', null,
-        h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),
-        h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); importMad(rig, opt); } }, 'Import'))));
-  D.body.append(bg);
-  bg.querySelector('.btn.primary').focus();
+  openBox('Import .mad file (beta)', [
+    h('p', null, `${file.name}: ${rig.fixtures.length} fixtures (${what}), ${fmtN(px)} pixels.`),
+    rig.devices.length ? h('div', { class: 'maddevs' }, h('p', { class: 'note' }, 'Devices in it:'),
+      ...rig.devices.map(d => h('div', { class: 'mono' }, `${d.name} · ${d.ip} · U ${universeList([...d.unis].sort((a, b) => a - b))}`)))
+      : h('p', { class: 'note' }, 'No devices in it: the controllers come without an address, to type in the Patch tab.'),
+    tick('patch', 'Patch: a Manual controller per device, each fixture at its universe and channel', 'Patch|As the file sends it. Off: only the fixtures.'),
+    tick('flip', 'Flip upside down', 'Flip|If the layout comes in upside down.'),
+    rig.notes.length ? h('details', { class: 'madnotes' }, h('summary', null, `${rig.notes.length} note${rig.notes.length > 1 ? 's' : ''}`), ...rig.notes.map(t => h('div', null, t))) : null],
+  [['Cancel'], ['Import', () => importMad(rig, opt), 'main']], { cls: 'madimp', label: 'Import .mad file' });
 }
 
 // The fixtures made on the stage, fitted to the canvas; the patch as Manual controllers; one step of undo

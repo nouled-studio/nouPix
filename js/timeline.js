@@ -254,14 +254,11 @@ function tlDetectBeat(buf) {
   const bar = 4 * 60 / fine, lat = (N / 2 - hop / 2) / sr, t0 = (((ph + j0 * P) * hop / sr + lat) % bar + bar) % bar;
   return { bpm: fine, t0: Math.round(t0 * 1000) / 1000, conf, weak: conf < 1.6 };
 }
-// The grid in bars: beats from the timeline's first downbeat (beat0), 4 to the bar
-const tlBeat = T => 60 / T.bpm;
 // Keyframes: a clip's curves, each the clip's level ({ kind: 'level' }) or a control of an effect of its scene
 // ({ kind: 'param', src, ctl }), with keys { t (seconds from the clip's start), v, ease: 'linear' | 'ease' | 'in' | 'out' |
 // 'hold' }. Numbers, colours and points move from key to key (straight; eased in and out; ease in, starting slowly;
 // ease out, ending slowly); switches and lists step at each key, as does a key on Hold. Before the first key and after
 // the last, the curve stays at their values.
-const TL_EASES = ['linear', 'ease', 'in', 'out', 'hold'];
 // A share of the way from one key to the next (or through a fade) as its ease shapes it
 function tlEaseF(e, f) {
   if (e === 'ease') return f * f * (3 - 2 * f);
@@ -271,7 +268,6 @@ function tlEaseF(e, f) {
 }
 // A clip's fades, each shaped as a key's ease (c.fadeInEase, c.fadeOutEase: 'linear' when absent): how much of its level
 // shows t seconds into it (0 at its edges)
-const TL_FADE_EASES = ['linear', 'ease', 'in', 'out'];
 const tlFadeIn = (c, t) => (c.fadeIn > 0 ? tlEaseF(c.fadeInEase, clamp(t / c.fadeIn, 0, 1)) : 1);
 const tlFadeOut = (c, t) => (c.fadeOut > 0 ? 1 - tlEaseF(c.fadeOutEase, clamp(1 - (c.dur - t) / c.fadeOut, 0, 1)) : 1);
 const tlFadeAt = (c, t) => Math.min(tlFadeIn(c, t), tlFadeOut(c, t));

@@ -172,49 +172,74 @@ function drawDots(f, dispOverride) {
 // for each costs thousands of fills a frame. Here they are written into one picture, only as large as they reach, and
 // drawn at once. Their glow is a second, very small picture (a cell about as wide as an LED's glow) drawn large and
 // smooth over the stage, so it costs next to nothing however many there are.
-const dotPic = { cv: null, img: null, buf: null, gcv: null, gimg: null };
+// While they stay where they are (still: the same object as the last time; all of them drawn, so what is lit doesn't change
+// which one is seen at a point), which LED each point shows is kept (dotMap): a frame of content only writes its colours.
+const dotPic = { cv: null, img: null, buf: null, still: null, key: '', map: null };
 // list: { sp: each LED's place on screen, n, D: its colours, r: its radius, gap: the space between two }; off: draw the
 // ones that are off too
-function drawDotPicture(list, { glow = false, off = false } = {}) {
-  const W = cv.width, H = cv.height;
+function drawDotPicture(list, { glow = false, off = false, still = null } = {}) {
+  const P = dotPic, key = [cv.width, cv.height, DPR, glow].join('|'), again = !!still && P.still === still && P.key === key;
+  if (!again) { P.map = null; P.still = still; P.key = key; }
+  ctx.save(); ctx.shadowBlur = 0; ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // the map from the second time on, so while the view turns none is made for a single frame
+  const map = again ? P.map || (P.map = dotMap(list)) : null, box = map ? map.box : dotBox(list);
+  if (box) {
+    if (glow) drawDotGlow(list, box, again);
+    if (map) writeKept(list, map); else writeDots(list, box, off);
+    P.cv.getContext('2d').putImageData(P.img, 0, 0, 0, 0, box.w, box.h);
+    ctx.drawImage(P.cv, 0, 0, box.w, box.h, box.x, box.y, box.w, box.h);
+  }
+  ctx.restore();
+}
+// The part of the stage the LEDs in view reach, in its own points, and how wide a cell of their glow is; null when none is.
+// A little past its edges, so the small dots there are whole in it (writeDots)
+function dotBox(list) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, sum = 0, count = 0;
   for (const { sp, n, r } of list) {
-    const m = r * DPR + 2;
+    const m = r * DPR + 2, W = cv.width + m, H = cv.height + m;
     for (let i = 0; i < n; i++) {
       const x = sp[2 * i] * DPR, y = sp[2 * i + 1] * DPR;
-      if (!(x > -m && y > -m && x < W + m && y < H + m)) continue;
+      if (!(x > -m && y > -m && x < W && y < H)) continue;
       if (x - m < x0) x0 = x - m; if (x + m > x1) x1 = x + m; if (y - m < y0) y0 = y - m; if (y + m > y1) y1 = y + m;
       sum += r; count++;
     }
   }
-  if (!count) return;
-  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(W, Math.ceil(x1)); y1 = Math.min(H, Math.ceil(y1));
-  const w = x1 - x0, hh = y1 - y0;
-  if (w < 1 || hh < 1) return;
-  ctx.save(); ctx.shadowBlur = 0; ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (glow) drawDotGlow(list, x0, y0, w, hh, clamp(Math.round(sum / count * 2.6 * DPR), 4, 48));
-  // kept from frame to frame: a new one only when they reach further, or much less far
-  const P = dotPic, up = v => Math.ceil(v / 128) * 128;
+  if (!count) return null;
+  const past = 2 * SMALL_DOT + 4;
+  x0 = Math.max(-past, Math.floor(x0)); y0 = Math.max(-past, Math.floor(y0)); x1 = Math.min(cv.width + past, Math.ceil(x1)); y1 = Math.min(cv.height + past, Math.ceil(y1));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, cell: clamp(Math.round(sum / count * 2.6 * DPR), 4, 48) };
+}
+// Each LED in view written into the picture in its colour, or, for the map (ids), as which one of them all it is
+function writeDots(list, box, off, ids = false) {
+  const P = dotPic, up = v => Math.ceil(v / 128) * 128, w = up(box.w), h = up(box.h);
+  // the picture is kept from frame to frame: a new one only when they reach further, or much less far
   if (!P.cv) P.cv = document.createElement('canvas');
-  if (!P.img || P.img.width < w || P.img.height < hh || P.img.width * P.img.height > 4 * up(w) * up(hh)) {
-    P.cv.width = up(w); P.cv.height = up(hh);
-    P.img = new ImageData(up(w), up(hh)); P.buf = new Uint32Array(P.img.data.buffer);
+  if (!P.img || P.img.width < box.w || P.img.height < box.h || P.img.width * P.img.height > 4 * w * h) {
+    P.cv.width = w; P.cv.height = h;
+    P.img = new ImageData(w, h); P.buf = new Uint32Array(P.img.data.buffer);
   }
-  const buf = P.buf, S = P.img.width, dark = off ? packed(SC.dot) : 0;
-  buf.fill(0, 0, S * hh);
+  const buf = P.buf, S = P.img.width, dark = packed(SC.dot);
+  buf.fill(0, 0, S * box.h);
+  let led = 0;
   for (const { sp, n, D, r } of list) {
-    const R = Math.max(0.5, r * DPR), round = R >= 1, full = (R - 0.5) * (R - 0.5), edge = (R + 0.5) * (R + 0.5);
-    for (let i = 0, j = 0; i < n; i++, j += 3) {
-      const lit = D && D[j] + D[j + 1] + D[j + 2] > 6;
-      if (!lit && !off) continue;
-      const cx = sp[2 * i] * DPR - x0, cy = sp[2 * i + 1] * DPR - y0;
-      const ax = Math.max(0, Math.floor(cx - R)), bx = Math.min(w - 1, Math.ceil(cx + R) - 1), ay = Math.max(0, Math.floor(cy - R)), by = Math.min(hh - 1, Math.ceil(cy + R) - 1);
-      const rgb = lit ? (D[j + 2] << 16) | (D[j + 1] << 8) | D[j] : dark, solid = (255 << 24) | rgb;
-      for (let y = ay; y <= by; y++) {
-        const dy = y + 0.5 - cy;
-        for (let x = ax, k = y * S + ax; x <= bx; x++, k++) {
-          const dx = x + 0.5 - cx, d = dx * dx + dy * dy;
-          if (!round || d <= full) buf[k] = solid;
+    const R = Math.max(0.5, r * DPR), m = R + 2, W = cv.width + m, H = cv.height + m, own = R <= SMALL_DOT ? new Array(16) : null, size = Math.round(R * 4);
+    const full = (R - 0.5) * (R - 0.5), edge = (R + 0.5) * (R + 0.5);
+    for (let i = 0, j = 0; i < n; i++, j += 3, led++) {
+      const lit = D && D[j] + D[j + 1] + D[j + 2] > 6, x = sp[2 * i] * DPR, y = sp[2 * i + 1] * DPR;
+      if ((!lit && !off) || !(x > -m && y > -m && x < W && y < H)) continue;
+      const rgb = ids ? led : lit ? (D[j + 2] << 16) | (D[j + 1] << 8) | D[j] : dark, solid = 0xff000000 | rgb, cx = x - box.x, cy = y - box.y;
+      if (own) {   // small: from its stamp
+        const X = cx | 0, Y = cy | 0, q = ((cy - Y) * 4 | 0) * 4 + ((cx - X) * 4 | 0), k0 = Y * S + X, { at, a, whole } = own[q] || (own[q] = dotStamp(size, q, S)), to = at.length;
+        for (let p = 0; p < whole; p++) buf[k0 + at[p]] = solid;
+        for (let p = whole; p < to; p++) { const k = k0 + at[p]; if (buf[k] >>> 24 < a[p]) buf[k] = (a[p] << 24) | rgb; }
+        continue;
+      }
+      const ax = Math.max(0, Math.floor(cx - R)), bx = Math.min(box.w - 1, Math.ceil(cx + R) - 1), ay = Math.max(0, Math.floor(cy - R)), by = Math.min(box.h - 1, Math.ceil(cy + R) - 1);
+      for (let v = ay; v <= by; v++) {
+        const dy = v + 0.5 - cy;
+        for (let u = ax, k = v * S + ax; u <= bx; u++, k++) {
+          const dx = u + 0.5 - cx, d = dx * dx + dy * dy;
+          if (d <= full) buf[k] = solid;
           else if (d < edge) {   // the circle's edge, as smooth as a filled one
             const a = Math.round((R + 0.5 - Math.sqrt(d)) * 255);
             if (buf[k] >>> 24 < a) buf[k] = (a << 24) | rgb;
@@ -223,34 +248,90 @@ function drawDotPicture(list, { glow = false, off = false } = {}) {
       }
     }
   }
-  P.cv.getContext('2d').putImageData(P.img, 0, 0, 0, 0, w, hh);
-  ctx.drawImage(P.cv, 0, 0, w, hh, x0, y0, w, hh);
-  ctx.restore();
 }
-function drawDotGlow(list, x0, y0, w, hh, cell) {
-  const P = dotPic, gw = Math.ceil(w / cell) + 4, gh = Math.ceil(hh / cell) + 4, X = x0 - 2 * cell, Y = y0 - 2 * cell;
-  if (!P.gcv) P.gcv = document.createElement('canvas');
-  if (!P.gimg || P.gimg.width !== gw || P.gimg.height !== gh) { P.gcv.width = gw; P.gcv.height = gh; P.gimg = new ImageData(gw, gh); }
-  const G = P.gimg.data;   // adding past 255 stays at 255
-  for (let k = 0; k < G.length; k += 4) { G[k] = G[k + 1] = G[k + 2] = 0; G[k + 3] = 255; }
-  for (const { sp, n, D, gap } of list) {
-    if (!D) continue;
-    const gain = 0.34 * Math.min(1, gap * DPR / cell);   // LEDs closer together than a cell share it
-    for (let i = 0, j = 0; i < n; i++, j += 3) {
-      if (D[j] + D[j + 1] + D[j + 2] <= 6) continue;
-      const u = (sp[2 * i] * DPR - X) / cell - 0.5, v = (sp[2 * i + 1] * DPR - Y) / cell - 0.5, cx = Math.floor(u), cy = Math.floor(v);
-      if (!(cx >= 0 && cy >= 0 && cx < gw - 1 && cy < gh - 1)) continue;
-      const fx = u - cx, fy = v - cy, k = 4 * (cy * gw + cx);
-      for (let q = 0; q < 4; q++) {
-        const a = gain * (q & 1 ? fx : 1 - fx) * (q & 2 ? fy : 1 - fy), o = k + (q & 1 ? 4 : 0) + (q & 2 ? 4 * gw : 0);
-        G[o] += D[j] * a; G[o + 1] += D[j + 1] * a; G[o + 2] += D[j + 2] * a;
+// A small dot as the points of the picture it covers, counted from the one its middle is in (row: how many there are in a row),
+// the whole ones first, then its edge, and how much of each: there may be thousands of them, all alike. Made once for each size
+// and place of its middle within that point, both by quarters of a point
+const SMALL_DOT = 12, dotStamps = { row: 0, of: new Map() };
+function dotStamp(size, q, row) {
+  if (dotStamps.row !== row) { dotStamps.row = row; dotStamps.of.clear(); }
+  const key = size * 16 + q, made = dotStamps.of.get(key);
+  if (made) return made;
+  const R = size / 4, cx = ((q & 3) + 0.5) / 4, cy = ((q >> 2) + 0.5) / 4, whole = [], edge = [];
+  for (let y = Math.floor(cy - R - 0.5); y < cy + R + 0.5; y++) for (let x = Math.floor(cx - R - 0.5); x < cx + R + 0.5; x++) {
+    // (less than two points across it can't look round: a square)
+    const a = R < 1 ? (x >= Math.floor(cx - R) && x < cx + R && y >= Math.floor(cy - R) && y < cy + R ? 255 : 0) : Math.round(clamp(R + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy), 0, 1) * 255);
+    if (a) (a === 255 ? whole : edge).push([y * row + x, a]);
+  }
+  const all = whole.concat(edge), t = { at: Int32Array.from(all, e => e[0]), a: Uint8Array.from(all, e => e[1]), whole: whole.length };
+  dotStamps.of.set(key, t);
+  return t;
+}
+// Which LED each point of the picture shows, and how much of it
+function dotMap(list) {
+  const box = dotBox(list);
+  if (!box) return { box };
+  writeDots(list, box, true, true);
+  const { buf, img } = dotPic, all = img.width * box.h;
+  let n = 0;
+  for (let k = 0; k < all; k++) if (buf[k]) n++;
+  const at = new Uint32Array(n), a = new Uint8Array(n), of = new Uint32Array(n);
+  for (let k = 0, p = 0; k < all; k++) if (buf[k]) { at[p] = k; a[p] = buf[k] >>> 24; of[p++] = buf[k] & 0xffffff; }
+  return { box, at, a, of, col: new Uint32Array(list.reduce((m, s) => m + s.n, 0)) };
+}
+function writeKept(list, { at, a, of, col }) {
+  const buf = dotPic.buf, dark = packed(SC.dot);
+  let led = 0;
+  for (const { n, D } of list) for (let i = 0, j = 0; i < n; i++, j += 3) col[led++] = D && D[j] + D[j + 1] + D[j + 2] > 6 ? (D[j + 2] << 16) | (D[j + 1] << 8) | D[j] : dark;
+  for (let p = 0; p < at.length; p++) buf[at[p]] = (a[p] << 24) | col[of[p]];
+}
+// Their glow: each LED's light shared over the four cells round it, in a picture a cell to a point, drawn large. Which cells
+// (to) and how much of it goes to each (by) stay the same while the LEDs do (kept)
+const dotGlow = { cv: null, half: null, img: null, sum: null, to: null, by: null };
+function drawDotGlow(list, box, kept) {
+  const G = dotGlow, cell = box.cell, w = Math.ceil(box.w / cell) + 4, h = Math.ceil(box.h / cell) + 4, X = box.x - 2 * cell, Y = box.y - 2 * cell, row = 3 * w;
+  if (!G.cv) G.cv = document.createElement('canvas');
+  if (!G.img || G.img.width !== w || G.img.height !== h) { G.cv.width = w; G.cv.height = h; G.img = new ImageData(w, h); G.sum = new Float32Array(3 * w * h); }
+  if (!kept) {
+    const total = list.reduce((m, s) => m + s.n, 0);
+    if (!G.to || G.to.length !== total) { G.to = new Int32Array(total); G.by = new Float32Array(4 * total); }
+    let led = 0;
+    for (const { sp, n, gap } of list) {
+      const gain = 0.34 * Math.min(1, gap * DPR / cell);   // LEDs closer together than a cell share it
+      for (let i = 0; i < n; i++, led++) {
+        const u = (sp[2 * i] * DPR - X) / cell - 0.5, v = (sp[2 * i + 1] * DPR - Y) / cell - 0.5, cx = Math.floor(u), cy = Math.floor(v), fx = u - cx, fy = v - cy, b = 4 * led;
+        G.to[led] = cx >= 0 && cy >= 0 && cx < w - 1 && cy < h - 1 ? 3 * (cy * w + cx) : -1;
+        G.by[b] = gain * (1 - fx) * (1 - fy); G.by[b + 1] = gain * fx * (1 - fy); G.by[b + 2] = gain * (1 - fx) * fy; G.by[b + 3] = gain * fx * fy;
       }
     }
   }
-  P.gcv.getContext('2d').putImageData(P.gimg, 0, 0);
-  ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(P.gcv, X, Y, gw * cell, gh * cell);
-  ctx.globalCompositeOperation = 'source-over';
+  const { to, by, sum } = G, px = G.img.data;
+  sum.fill(0);
+  let led = 0;
+  for (const { n, D } of list) {
+    if (!D) { led += n; continue; }
+    for (let i = 0, j = 0; i < n; i++, j += 3, led++) {
+      const r = D[j], g = D[j + 1], b = D[j + 2], o = to[led], q = o + row;
+      if (o < 0 || r + g + b <= 6) continue;
+      const k = by[4 * led], l = by[4 * led + 1], m = by[4 * led + 2], e = by[4 * led + 3];
+      sum[o] += r * k; sum[o + 1] += g * k; sum[o + 2] += b * k; sum[o + 3] += r * l; sum[o + 4] += g * l; sum[o + 5] += b * l;
+      sum[q] += r * m; sum[q + 1] += g * m; sum[q + 2] += b * m; sum[q + 3] += r * e; sum[q + 4] += g * e; sum[q + 5] += b * e;
+    }
+  }
+  // each cell's colour at its fullest, as see-through as it is dim: laid over black it is the light itself
+  for (let k = 0, o = 0; k < sum.length; k += 3, o += 4) {
+    const m = Math.max(sum[k], sum[k + 1], sum[k + 2]), q = m ? 255 / m : 0;
+    px[o] = sum[k] * q; px[o + 1] = sum[k + 1] * q; px[o + 2] = sum[k + 2] * q; px[o + 3] = m;
+  }
+  G.cv.getContext('2d').putImageData(G.img, 0, 0);
+  const W = w * cell, H = h * cell;
+  if (DPR < 2) { ctx.imageSmoothingEnabled = true; ctx.drawImage(G.cv, X, Y, W, H); return; }
+  // on a sharp screen smooth at half its points, then twice as large: half the work, and nobody can tell
+  const c = G.half || (G.half = document.createElement('canvas')), a = Math.ceil(W / 2), b = Math.ceil(H / 2);
+  if (c.width < a || c.height < b || c.width * c.height > 4 * a * b) { c.width = Math.ceil(a / 64) * 64; c.height = Math.ceil(b / 64) * 64; }
+  const x = c.getContext('2d');
+  x.globalCompositeOperation = 'copy'; x.imageSmoothingEnabled = true; x.drawImage(G.cv, 0, 0, W / 2, H / 2);
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(c, 0, 0, a, b, X, Y, 2 * a, 2 * b); ctx.imageSmoothingEnabled = true;
 }
 // A colour of the look as the picture holds it (blue, green, red)
 function packed(col) {
@@ -1121,9 +1202,7 @@ cv.addEventListener('dblclick', e => {
   if (hd && one && one.type === 'path' && hd.id[0] === 'v') { toggleSmooth(one, +hd.id.slice(1)); return; }
   const [x, y] = toC(...evPos(e));
   const f = hitFixture(x, y);
-  if (!f) return;
-  if (f.group != null && !(ui.sel.size === 1 && ui.sel.has(f.id))) { ui.sel = new Set([f.id]); onSelection(); }   // into its group: just this one
-  focusName('fxName');
+  if (f) pickOne(f);
 });
 cv.addEventListener('wheel', e => {
   e.preventDefault();

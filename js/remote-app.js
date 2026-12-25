@@ -16,7 +16,7 @@
     for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
     return e;
   };
-  let ws = null, token = sessionStorage.getItem('olm.remote.token'), role = null, state = null, stateAt = 0, hostOn = false, bye = '', retry = null, relogged = false;
+  let ws = null, token = sessionStorage.getItem('olm.remote.token'), state = null, stateAt = 0, hostOn = false, bye = '', retry = null, relogged = false;
   const ICON = {
     // the same shapes as the app's ICONS (util.js), scaled from its 16 grid to 24
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.75 4.2v15.6L19.5 12z"/></svg>',
@@ -115,7 +115,7 @@
     ws.onopen = status;
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.t === 'hello') { role = m.role; hostOn = m.host; relogged = false; status(); }
+      if (m.t === 'hello') { hostOn = m.host; relogged = false; status(); }
       else if (m.t === 'denied') { token = null; sessionStorage.removeItem('olm.remote.token'); if (!relogged) { relogged = true; ws.onclose = null; ws.close(); connect(); } }
       else if (m.t === 'host') { hostOn = m.on; status(); }
       else if (m.t === 'bye') { bye = m.reason || 'Disconnected.'; token = null; sessionStorage.removeItem('olm.remote.token'); status(); }

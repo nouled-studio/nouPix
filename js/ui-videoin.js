@@ -54,7 +54,7 @@ function videoProcSection(src) {
 function ambilightSection(L, src) {
   const p = ambiParams(L, src);
   // kept on the layer: while dragging (wr), and as a step of undo with the panel drawn again (put)
-  const wr = (k, v) => { (L.params[src.id] = Object.assign({}, L.params[src.id] || {}))[k] = v; };
+  const wr = (k, v) => setParam(L, src, k, v);
   const put = (k, v) => { wr(k, v); commit(); renderRight(); };
   const holder = k => ({ get v() { return ambiParams(L, src)[k]; }, set v(x) { wr(k, x); } });
   const sl = (label, k, fmt, tip, more = {}) => tipRow(sliderRow(label, holder(k), 'v', Object.assign({ min: AMBI_RANGES[k][0], max: AMBI_RANGES[k][1], step: 0.01, fmt, onCommit: () => commit() }, more)), tip);

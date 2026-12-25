@@ -114,7 +114,6 @@ function bayDrag(row, key) {
       bayWires();
     };
     const up = () => {
-      doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerup', up);
       if (!moved) return;
       // into its place, then the new order
       row.classList.add('settling'); row.style.transform = `translateY(${(to - from) * step}px)`;
@@ -126,7 +125,7 @@ function bayDrag(row, key) {
         midiSetOrder(keys.concat(bayKeys().filter(k => !keys.includes(k))));
       }, 140);
     };
-    doc.addEventListener('pointermove', move); doc.addEventListener('pointerup', up);
+    followPointer(doc, move, up);
   });
 }
 function bayTargets() {
@@ -140,7 +139,7 @@ function bayTargets() {
     const subs = z.scenes.map(sc => bayRow(`sc:${z.id}:${sc.id}`, sc.name, 'sub'))
       .concat(z.scenes.length ? [bayRow('nx:' + z.id, 'Next scene', 'sub'), bayRow('sv:' + z.id, 'Scene by value', 'sub')] : [])
       .concat(z.playlists.flatMap(pl => [bayRow(`pl:${z.id}:${pl.id}`, pl.name + ' (playlist)', 'sub'), bayRow(`pn:${z.id}:${pl.id}`, pl.name + ' · next step', 'sub'), bayRow(`pv:${z.id}:${pl.id}`, pl.name + ' · step by value', 'sub')]));
-    rows.push(bayGroup('z:' + z.id, head, subs, open.has('z:' + z.id) ? 0 : subs.length ? `${z.scenes.length} scene${z.scenes.length === 1 ? '' : 's'}, ${z.playlists.length} playlist${z.playlists.length === 1 ? '' : 's'}` : 0));
+    rows.push(bayGroup('z:' + z.id, head, subs, open.has('z:' + z.id) ? 0 : subs.length ? [[z.scenes, 'scene'], [z.playlists, 'playlist']].filter(([l]) => l.length).map(([l, w]) => `${l.length} ${w}${l.length === 1 ? '' : 's'}`).join(', ') : 0));
   }
   if (project.cueLists.length || project.timelines.length) {
     rows.push(h('h3', null, 'Cue lists and timelines'));
@@ -221,7 +220,6 @@ function bayDrawStart(e) {
   bay.sel = null;
   const move = ev => { bay.drag.x = ev.clientX; bay.drag.y = ev.clientY; bay.drag.drop = bayDropAt(D, ev.clientX, ev.clientY, from); bayWires(); };
   const up = ev => {
-    D.removeEventListener('pointermove', move); D.removeEventListener('pointerup', up);
     const drop = bayDropAt(D, ev.clientX, ev.clientY, from);
     bay.drag = null; bay.dragged = true;
     setTimeout(() => { bay.dragged = false; }, 0);
@@ -229,7 +227,7 @@ function bayDrawStart(e) {
     else if (drop && drop.why) toast(drop.why, 'err');
     bayWires();
   };
-  D.addEventListener('pointermove', move); D.addEventListener('pointerup', up);
+  followPointer(D, move, up);
   bayWires();
 }
 // What letting go here would do: { el, ok, make } for a row the wire fits, { el, why } for one it doesn't

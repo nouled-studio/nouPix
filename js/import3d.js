@@ -334,7 +334,6 @@ async function import3dDialog(file) {
   if (!model.parts.length) { toast(`${file.name}: nothing in it to make fixtures of.`, 'warn'); return; }
   const rows = modelRows(modelShapes(model.parts)), B = boxOf3(model.parts.flatMap(P => { const b = boxOf3(P.pts); return [b.lo, b.hi]; }));
   const opt = { up: model.up, unit: guessUnit(Math.max(...B.hi.map((v, q) => v - B.lo[q])), model.unit) };
-  const D = uiDocNow(), close = () => bg.remove();
   const up = p => (opt.up === 'z' ? [p[0], p[2], -p[1]] : p);
   const unitM = () => MODEL_UNITS.find(u => u[0] === opt.unit)[2];
   const size = h('span', { class: 'mono' }), sum = h('p', { class: 'note' }), pic = h('canvas', { class: 'm3pic', 'aria-label': 'The model' });
@@ -367,22 +366,15 @@ async function import3dDialog(file) {
     r.cap = h('small');
     return h('div', { class: 'm3part' }, h('div', { class: 'm3name' }, h('b', { title: r.name }, r.name), r.cap), asSeg, px);
   };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal m3imp', role: 'dialog', 'aria-label': 'Import 3D model' },
-      h('header', null, 'Import 3D model'),
-      h('div', { class: 'mb' },
-        h('p', null, file.name, ': ', size),
-        pic,
-        row('Up', seg([['y', 'Y'], ['z', 'Z']], opt.up, v => { opt.up = v; refresh(); })),
-        row('Units', selectEl(MODEL_UNITS.map(u => [u[0], u[1]]), opt.unit, v => { opt.unit = v; refresh(); }, { aria: 'The file’s units' })),
-        h('div', { class: 'm3parts' }, rows.map(partRow)),
-        sum),
-      h('footer', null,
-        h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),
-        h('button', { class: 'btn primary', type: 'button', id: 'm3ok', onclick: () => { close(); import3d(file.name, rows, up, pixelsOf); } }, 'Import'))));
-  D.body.append(bg);
+  openBox('Import 3D model', [
+    h('p', null, file.name, ': ', size),
+    pic,
+    row('Up', seg([['y', 'Y'], ['z', 'Z']], opt.up, v => { opt.up = v; refresh(); })),
+    row('Units', selectEl(MODEL_UNITS.map(u => [u[0], u[1]]), opt.unit, v => { opt.unit = v; refresh(); }, { aria: 'The file’s units' })),
+    h('div', { class: 'm3parts' }, rows.map(partRow)),
+    sum],
+  [['Cancel'], ['Import', () => import3d(file.name, rows, up, pixelsOf), { main: true, id: 'm3ok' }]], { cls: 'm3imp' });
   refresh();
-  bg.querySelector('.btn.primary').focus();
 }
 // The model at an angle, its strips as thin lines and its dots as small squares, what is skipped faint
 function drawModelPic(cv2, rows, up) {

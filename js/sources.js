@@ -168,6 +168,11 @@ const speedMax = inp => Math.max(Math.abs(inp.MIN ?? 0), Math.abs(inp.MAX ?? 1))
 // faster, so a value stored before plays exactly as it did (it just reads as a third of the slider).
 const SPEED_BOOST = 3;
 const speedTop = inp => speedMax(inp) * SPEED_BOOST;
+// A number an effect only takes whole (blobs, arms, steps: floor(count + 0.5) wherever it uses it): its slider goes by ones
+function takesWhole(src, inp) {
+  const code = sourceCode(src).replace(/^\s*\/\*[\s\S]*?\*\//, ''), all = code.match(new RegExp(`\\b${inp.NAME}\\b`, 'g')) || [];
+  return all.length > 0 && (code.match(new RegExp(`\\bfloor\\(\\s*${inp.NAME}\\s*(\\+\\s*0?\\.5\\s*)?\\)`, 'g')) || []).length === all.length;
+}
 // A float called speed that the shader multiplies with TIME (every built-in one does)
 const isSpeedInput = (src, inp, code = sourceCode(src)) => inp.TYPE === 'float' && /^speed$/i.test(inp.NAME) && (!!src.builtin || SPEED_USE.test(code));
 const speedClocks = new Map();   // layer id | source id -> { tau, t }
@@ -213,6 +218,12 @@ function applyParams(rt, L, src) {
     try { rt.R.setValue(name, ph); } catch (e) { /* not used */ }
   }
 }
+// How big a picture of pw × ph is drawn in w × h: stretched to it, filling it, or all of it inside
+function fitted(fit, pw, ph, w, h) {
+  if (fit === 'stretch') return [w, h];
+  const s = (fit === 'fill' ? Math.max : Math.min)(w / pw, h / ph);
+  return [pw * s, ph * s];
+}
 function drawMedia(src, w, h) {
   const top = mediaCanvas.height - h;
   mctx.clearRect(0, top, w, h);
@@ -222,11 +233,7 @@ function drawMedia(src, w, h) {
   if (isDeviceSource(src)) return drawProcessed(el, src, w, h, top);   // a camera or video input, through its processing
   const iw = el.videoWidth || el.naturalWidth || el.width, ih = el.videoHeight || el.naturalHeight || el.height;   // a video, an image, or a stream's canvas
   if (!iw || !ih) return false;
-  let dw = w, dh = h;
-  if (src.fit !== 'stretch') {
-    const s = src.fit === 'fill' ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
-    dw = iw * s; dh = ih * s;
-  }
+  const [dw, dh] = fitted(src.fit, iw, ih, w, h);
   mctx.save(); mctx.beginPath(); mctx.rect(0, top, w, h); mctx.clip();
   let ok = true;
   try { mctx.drawImage(el, (w - dw) / 2, top + (h - dh) / 2, dw, dh); } catch (e) { ok = false; }

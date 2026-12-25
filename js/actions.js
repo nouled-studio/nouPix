@@ -164,23 +164,22 @@ function setXfadeOn(on) {
   commit(); renderRight();
   if (on) xfFitAdvice();
 }
+// Zones over the whole canvas
+function coverCanvas(...zs) {
+  for (const z of zs) Object.assign(z, { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH });
+  commit(); renderRight();
+}
 // The crossfader works best when A and B both cover the whole canvas, so each lights every fixture: if they don't,
 // say so, with a way to do it now
 function xfFitAdvice() {
   const p = xfZones(), s = project.settings;
   const part = p && p.filter(z => z.x !== 0 || z.y !== 0 || z.w !== s.compW || z.h !== s.compH);
   if (!part || !part.length) return;
-  const close = () => bg.remove();
-  const fill = () => { close(); for (const z of p) Object.assign(z, { x: 0, y: 0, w: s.compW, h: s.compH }); commit(); renderRight(); toast(`${p[0].name} and ${p[1].name} cover the whole canvas. ${MOD}Z undoes.`); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'X-Fader' },
-      h('header', null, 'X-Fader'),
-      h('div', { class: 'mb' },
-        h('p', null, 'The X-Fader mixes two zones with one fader: A on the left, B on the right. Live, it fades from one look to the next (a DJ set, a concert).'),
-        h('p', null, `Make ${p[0].name} (A) and ${p[1].name} (B) full size, so the fade reaches every light?`)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Not now'),
-        mappingLocked() ? null : h('button', { class: 'btn primary', type: 'button', onclick: fill }, 'Make both full size'))));
-  uiDocNow().body.append(bg);   // in the window it was asked for from
+  const fill = () => { coverCanvas(...p); toast(`${p[0].name} and ${p[1].name} cover the whole canvas. ${MOD}Z undoes.`); };
+  openBox('X-Fader', [
+    h('p', null, 'The X-Fader mixes two zones with one fader: A on the left, B on the right. Live, it fades from one look to the next (a DJ set, a concert).'),
+    h('p', null, `Make ${p[0].name} (A) and ${p[1].name} (B) full size, so the fade reaches every light?`)],
+  [['Not now'], !mappingLocked() && ['Make both full size', fill, 'main']]);
 }
 // How it fades: mix, dip or cut (XF_MODES)
 function setXfadeMode(mode) {
@@ -1036,20 +1035,14 @@ function setSceneOnOpen(z, sc, on) {
 // Emptying the media library of all but this project's files (other projects that use them then ask to relink)
 function cleanLibraryDialog() {
   const keep = [...new Set(project.sources.map(s => s.media).concat(project.timelines.flatMap(T => T.audios.map(A => A.media))).filter(Boolean))];
-  const close = () => bg.remove();
   const go = async () => {
-    close();
     try {
       const r = await (await fetch('/media/clean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keep }) })).json();
       toast(`Removed ${r.removed} file${r.removed === 1 ? '' : 's'} from the media library (${fmtBytes(r.freed)}).`); renderRight();
     } catch (e) { toast('Could not clean the media library: ' + e.message, 'err'); }
   };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Clean the media library' },
-      h('header', null, 'Clean the media library'),
-      h('div', { class: 'mb' }, h('p', null, `This removes every image and video in the library that ${project.name} doesn't use. Other projects that use them will ask to relink them (or open from their package). Your original files aren't touched.`)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn danger-t', type: 'button', onclick: go }, 'Remove'))));
-  uiDocNow().body.append(bg);
+  openBox('Clean the media library', h('p', null, `This removes every image and video in the library that ${project.name} doesn't use. Other projects that use them will ask to relink them (or open from their package). Your original files aren't touched.`),
+    [['Cancel'], ['Remove', go, 'danger']]);
 }
 
 /* ---------- stacking order ---------- */
@@ -1097,7 +1090,7 @@ function pasteFixtures(d, point) {
   if (!isClip(d)) return;
   const ids = new Set(project.fixtures.map(f => f.id)), names = new Set(project.fixtures.map(f => f.name));
   const gnames = new Set(project.groups.map(g => groupName(g)));
-  const gmap = new Map((Array.isArray(d.groups) ? d.groups : []).filter(g => isObj(g) && isId(g.id)).map((g, i) => [String(g.id),
+  const gmap = new Map((Array.isArray(d.groups) ? d.groups : []).filter(g => isObj(g) && isId(g.id)).map(g => [String(g.id),
     { id: uid(), name: typeof g.name === 'string' && g.name ? (gnames.has(g.name) ? nextCopyName(g.name, gnames) : g.name) : nextGroupName(), tag: isTag(g.tag) ? g.tag : '', open: true,
       ...(Number.isFinite(g.rot) && g.rot ? { rot: wrap180(g.rot) } : {}) }]));
   const list = d.fixtures.filter(f => isObj(f) && TYPE_LABEL[f.type]).map((f0, i) => {
@@ -1246,8 +1239,8 @@ function setPaletteColor(id, hex, live = false) {
   paletteRepaint(id);
   if (live) commitSoft(); else commit({ lists: false });
 }
-function renamePalette(P, name) { if (name && name.trim()) { P.name = name.trim().slice(0, 60); commit({ lists: false }); } }
-function renamePaletteColor(c, name) { if (name && name.trim()) { c.name = name.trim().slice(0, 60); commit({ lists: false }); } }
+// A palette's name, or one of its colours'
+function renamePalette(x, name) { if (name && name.trim()) { x.name = name.trim().slice(0, 60); commit({ lists: false }); } }
 // Removed: what linked to it keeps its colour, linked to nothing
 function removePaletteColor(id) {
   const hit = palColor(id);
@@ -1346,7 +1339,6 @@ function addShape(id, given) {
   markGeom(); rebuildGeometry(); commit(); renderRight(); redrawStage();
   toast(`${name} added: ${list.length === 1 ? `one strip of ${fmtN(set.px)} pixels.` : `${list.length} strips of ${fmtN(set.px)} pixels.`}` + (in3d() ? '' : ' The 3D view on the stage bar shows it in space.'));
 }
-const addCube = (size, px) => addShape('cube', { w: size, h: size, d: size, px });
 function move3Sel(d) {
   const list = selected().filter(f => !f.locked);
   if (!list.length) return;

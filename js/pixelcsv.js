@@ -177,32 +177,24 @@ async function importCsvDialog(file) {
   const { runs, split } = csvRuns(data), R = data.rows, px = R.reduce((a, r) => a + r.n, 0), at = R.filter(r => r.u != null && r.proto !== 'kinet');
   // a file in pixels counts Y from the top, as MADRIX does; one in metres, or a 3D stage of ELM's, from the ground
   const opt = { up: data.up, ip: '', orders: {} };
-  const D = uiDocNow(), close = () => bg.remove(), pic = h('canvas', { class: 'm3pic', 'aria-label': 'The pixels' });
+  const pic = h('canvas', { class: 'm3pic', 'aria-label': 'The pixels' });
   const draw = () => drawCsvPic(pic, runs, opt.up, data.away);
   const kinds = [...new Set(R.filter(r => !r.order).map(r => r.per))].filter(p => p > 1).sort(), unis = new Set(at.map(r => `${r.ip}|${r.u}`)), noIp = at.some(r => !parseIP(r.ip));
   const plural = (n, w) => `${fmtN(n)} ${w}${n === 1 ? '' : 's'}`;
   const ipIn = h('input', { type: 'text', placeholder: '192.168.1.50', id: 'csvIp', 'aria-label': 'Controller IP' });
   ipIn.addEventListener('input', () => { opt.ip = ipIn.value.trim(); });
   const several = R.filter(r => r.n > 1).length;
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal m3imp', role: 'dialog', 'aria-label': 'Import pixels' },
-      h('header', null, 'Import pixels'),
-      h('div', { class: 'mb' },
-        h('p', null, `${file.name}${data.by ? `, from ${data.by}` : ''}: ${plural(px, 'pixel')} in ${plural(runs.length, 'fixture')}` + (at.length ? `, on ${plural(unis.size, 'universe')}.` : ', with no addresses: patch them after.')),
-        pic,
-        row('Up', seg([['down', '−Y'], ['y', 'Y'], ['z', 'Z']], opt.up, v => { opt.up = v; draw(); })),
-        kinds.map(p => row(kinds.length > 1 ? `Color order, ${p} ch` : 'Color order', selectEl(ORDERS.filter(o => o.length === p).map(o => [o, orderLabel(o)]), csvOrder(p), v => { opt.orders[p] = v; }, { aria: `Color order of ${p} channels` }))),
-        noIp ? row('Controller IP', ipIn) : null,
-        data.notes.map(t => h('p', { class: 'note' }, t)),
-        several ? h('p', { class: 'note' }, `${plural(several, 'row')} hold several pixels: the file says only where their middle is, so check which way they lie.`) : null,
-        data.skipped ? h('p', { class: 'note' }, `${plural(data.skipped, 'row')} without a position left out.`) : null),
-      h('footer', null,
-        h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'),
-        h('button', { class: 'btn primary', type: 'button', id: 'csvOk', onclick: () => { close(); importPixels(file.name, data, runs, split, opt); } }, 'Import'))));
-  D.body.append(bg);
-  bg.addEventListener('keydown', e => { if (e.key === 'Escape') close(); else if (e.key === 'Enter' && e.target === ipIn) $('#csvOk', bg).click(); });
+  openBox('Import pixels', [
+    h('p', null, `${file.name}${data.by ? `, from ${data.by}` : ''}: ${plural(px, 'pixel')} in ${plural(runs.length, 'fixture')}` + (at.length ? `, on ${plural(unis.size, 'universe')}.` : ', with no addresses: patch them after.')),
+    pic,
+    row('Up', seg([['down', '−Y'], ['y', 'Y'], ['z', 'Z']], opt.up, v => { opt.up = v; draw(); })),
+    kinds.map(p => row(kinds.length > 1 ? `Color order, ${p} ch` : 'Color order', selectEl(ORDERS.filter(o => o.length === p).map(o => [o, orderLabel(o)]), csvOrder(p), v => { opt.orders[p] = v; }, { aria: `Color order of ${p} channels` }))),
+    noIp ? row('Controller IP', ipIn) : null,
+    data.notes.map(t => h('p', { class: 'note' }, t)),
+    several ? h('p', { class: 'note' }, `${plural(several, 'row')} hold several pixels: the file says only where their middle is, so check which way they lie.`) : null,
+    data.skipped ? h('p', { class: 'note' }, `${plural(data.skipped, 'row')} without a position left out.`) : null],
+  [['Cancel'], ['Import', () => importPixels(file.name, data, runs, split, opt), { main: true, id: 'csvOk' }]], { cls: 'm3imp', enter: true });
   draw();
-  bg.querySelector('.btn.primary').focus();
 }
 const csvOrder = per => ['W', 'WC', 'RGB', 'RGBW'][per - 1];
 // Where a row is in space: X right, Y up, Z to the front; MADRIX counts Y down from the top and Z away from the front, ELM

@@ -3,17 +3,7 @@
 // intensity, RGB and HSV sliders, a hex box, lighting presets, the project's colour palettes and recent colours; the
 // window that keeps the palettes (openPalettes).
 
-/* ---------- colour math (0–1, hue in degrees) ---------- */
-function hsvToRgb(h, s, v) {
-  const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
-  return [f(5), f(3), f(1)];
-}
-function rgbToHsv(r, g, b) {
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
-  let h = 0;
-  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx];
-}
+/* ---------- colours written ---------- */
 const toHex = c => '#' + c.slice(0, 3).map(x => Math.round(clamp(x, 0, 1) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
 function fromHex(s) {
   let m = /^#?([0-9a-f]{6})$/i.exec(s.trim());
@@ -211,31 +201,22 @@ function openColorPicker(anchor, o) {
   const overwrite = hit => {
     const id = hit.c.id, hex = toHex(rgb), u = paletteUses(id);
     const where = [u.scenes ? `${u.scenes} scene${u.scenes === 1 ? '' : 's'}` : '', u.live ? `${u.live} layer${u.live === 1 ? '' : 's'} playing now` : ''].filter(Boolean).join(' and ');
-    const close = () => { bg.remove(); D.removeEventListener('keydown', key, true); };
     // (its name can change in the same go)
     const nameIn = h('input', { type: 'text', class: 'owname', value: hit.c.name, 'aria-label': 'Name of the colour', maxlength: 60 });
     const ok = () => {
-      close();
       const nm = nameIn.value.trim();
       if (nm && nm !== hit.c.name) hit.c.name = nm.slice(0, 60);
       setPaletteColor(id, hex);
       if (o.link) o.link.set(id);
       done(); renderRight(); showPalNote();
     };
-    const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'Enter') { e.preventDefault(); ok(); } };
     const card = (hx, label) => h('div', { class: 'owc' }, h('i', { style: { background: hx } }), h('span', { class: 'mono' }, hx), h('small', null, label));
-    const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-      h('div', { class: 'modal owmodal', role: 'alertdialog', 'aria-label': `Overwrite ${hit.c.name}?` },
-        h('header', null, `Overwrite ${hit.c.name}?`),
-        h('div', { class: 'mb' },
-          h('div', { class: 'owrow' }, card(hit.c.hex, 'Now'), h('span', { class: 'owarr' }, '→'), card(hex, 'Becomes')),
-          row('Name', nameIn),
-          h('p', null, h('b', null, hit.c.name), ` in ${hit.P.name}. `, where ? `Everything using it changes with it: ${where}.` : 'Nothing else uses it now.'),
-          h('p', { class: 'muted' }, 'This colour follows it again. Undo takes it back.')),
-        h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: ok }, 'Overwrite'))));
-    D.body.append(bg);
-    D.addEventListener('keydown', key, true);
-    nameIn.focus(); nameIn.select();
+    openBox(`Overwrite ${hit.c.name}?`, [
+      h('div', { class: 'owrow' }, card(hit.c.hex, 'Now'), h('span', { class: 'owarr' }, '→'), card(hex, 'Becomes')),
+      row('Name', nameIn),
+      h('p', null, h('b', null, hit.c.name), ` in ${hit.P.name}. `, where ? `Everything using it changes with it: ${where}.` : 'Nothing else uses it now.'),
+      h('p', { class: 'muted' }, 'This colour follows it again. Undo takes it back.')],
+    [['Cancel'], ['Overwrite', ok, 'main']], { cls: 'owmodal', alert: true, enter: true, focus: nameIn, doc: D });
   };
   const pickPal = c => {
     lift(); keep = true; fromRGB(fromHex(c.hex)); keep = false;
@@ -405,11 +386,8 @@ function ruleColors(rule, hue) {
 // from the moods, from colour theory, or empty. focus: a palette colour to show first; adding: opened at Add a palette.
 function openPalettes(focus, adding) {
   closeColorPicker();
-  const D = uiDocNow();
   const st = { add: 'moods', rule: 'triadic', hue: 0 };
   const body = h('div', { class: 'mb' });
-  const close = () => { closeColorPicker(); bg.remove(); D.removeEventListener('keydown', key, true); renderRight(); };
-  const key = e => { if (e.key === 'Escape' && !colorPop) { e.preventDefault(); close(); } };
   const uses = id => { const u = paletteUses(id); return u.scenes || u.live ? [u.scenes ? `${u.scenes} scene${u.scenes === 1 ? '' : 's'}` : '', u.live ? `${u.live} playing` : ''].filter(Boolean).join(' · ') : 'Not used'; };
   const chips = list => h('div', { class: 'cpchips' }, list.map(([n, x]) => h('i', { class: 'cpchip', title: n, style: { background: x } })));
   function draw() {
@@ -424,7 +402,7 @@ function openPalettes(focus, adding) {
         const sw = colorRow(c.name, () => fromHex(c.hex).concat(1), v => setPaletteColor(c.id, toHex(v), true), () => { setPaletteColor(c.id, c.hex); draw(); }, 'pal:' + c.id);
         const r = h('div', { class: 'palc' + (c.id === focus ? ' focus' : '') },
           sw.querySelector('.cswatch'),
-          h('input', { type: 'text', value: c.name, 'aria-label': 'Colour name', maxlength: 60, onchange: e => { renamePaletteColor(c, e.target.value); draw(); } }),
+          h('input', { type: 'text', value: c.name, 'aria-label': 'Colour name', maxlength: 60, onchange: e => { renamePalette(c, e.target.value); draw(); } }),
           h('span', { class: 'muted uses' }, uses(c.id)),
           h('button', { class: 'x', type: 'button', 'aria-label': 'Remove ' + c.name, onclick: () => { const u = paletteUses(c.id); const go = () => { removePaletteColor(c.id); draw(); }; if (u.scenes || u.live) confirmBox(`Remove ${c.name}?`, 'What uses it keeps its colour, no longer linked.', 'Remove', go); else go(); } }, '×'));
         return r;
@@ -457,11 +435,6 @@ function openPalettes(focus, adding) {
     // (opened to add one: at its ready-made palettes)
     if (adding) { adding = false; body.querySelector('.paladd').scrollIntoView({ block: 'start' }); }
   }
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal wide palwin', role: 'dialog', 'aria-label': 'Colour palettes' },
-      h('header', null, 'Colour palettes'), body,
-      h('footer', null, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Done'))));
-  D.body.append(bg);
-  D.addEventListener('keydown', key, true);
+  openBox('Colour palettes', body, [['Done', null, 'main']], { cls: 'wide palwin', onClose: () => { closeColorPicker(); renderRight(); } });
   draw();
 }

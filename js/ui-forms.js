@@ -3,6 +3,14 @@
 // reorder by dragging, and the animation of rows that move.
 
 /* ---------- form helpers ---------- */
+// A drag followed to its end, over an element that holds the pointer or its window: move(e) as it goes, up(e) once
+function followPointer(el, move, up) {
+  const on = [['pointermove', move], ['pointerup', end], ['pointercancel', end]];
+  function end(e) { for (const [t, f] of on) el.removeEventListener(t, f); up(e); }
+  for (const [t, f] of on) el.addEventListener(t, f);
+}
+// Enter on something that is no button plays it as a click does
+const onEnter = (el, fn) => el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); fn(e); } });
 let binders = [];
 function syncInspector() { for (const b of binders) b(); }
 const row = (label, ...ctl) => h('div', { class: 'row' }, typeof label === 'string' ? h('span', { class: 'lbl' }, label) : label, ctl.length > 1 ? h('div', { class: 'pair' }, ctl) : ctl[0]);
@@ -71,8 +79,7 @@ function scrub(text, obj, key, o = {}) {
       if (o.onInput) o.onInput(obj[key]);
       syncInspector();
     };
-    const up = () => { lab.removeEventListener('pointermove', mv); lab.removeEventListener('pointerup', up); if (moved && o.onCommit) o.onCommit(); };
-    lab.addEventListener('pointermove', mv); lab.addEventListener('pointerup', up);
+    followPointer(lab, mv, () => { if (moved && o.onCommit) o.onCommit(); });
   });
   return lab;
 }
@@ -90,34 +97,44 @@ function selectEl(options, value, onChange, o = {}) {
   s.addEventListener('change', () => onChange(s.value));
   return s;
 }
-// A window asking to confirm something that can't be taken back by itself (Ctrl Z still can): Enter or the button does
-// it, Esc or Cancel doesn't
-function confirmBox(title, text, okLabel, onOk) {
-  const close = () => { bg.remove(); D.removeEventListener('keydown', key, true); };
-  const ok = () => { close(); onOk(); };
-  const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.key === 'Enter') { e.preventDefault(); ok(); } };
-  const D = uiDocNow();
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'alertdialog', 'aria-label': title },
-      h('header', null, title), h('div', { class: 'mb' }, h('p', null, text)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary danger', type: 'button', onclick: ok }, okLabel))));
+// A window over the page the user works in: its title, what it holds and its buttons. Every one is made here, so they all
+// close the same way: a button, Esc, or a click outside (one that began outside too: text picked past its edge doesn't).
+// kids: what goes in its body, or the body itself (a .mb, drawn again later). buttons: [text, does, how]; does runs once
+// the window has closed (none: it only closes); how: 'main' (the red one), 'danger', or an object with either, stay (it
+// doesn't close) and the button's own attributes. o: cls, label (its name for screen readers, else the title), alert;
+// enter: Enter presses the main button wherever the keys are; focus: a field to start in, its text picked (false: the keys
+// stay where they were, for a window that opens by itself); onClose(out): it closed, out by Esc or a click outside; doc
+function openBox(title, kids, buttons, o = {}) {
+  const D = o.doc || uiDocNow(), body = isEl(kids) && kids.classList.contains('mb') ? kids : h('div', { class: 'mb' }, kids);
+  let main = null, pressed = null;
+  const close = out => { D.removeEventListener('keydown', key, true); if (!bg.isConnected) return; bg.remove(); if (o.onClose) o.onClose(out === true); };
+  const key = e => {
+    if (!bg.isConnected) { close(); return; }
+    if ((e.key !== 'Escape' && !(e.key === 'Enter' && o.enter && main)) || $$('.modal-bg', D).pop() !== bg || listOpen(e.target)) return;   // (only the one on top)
+    if (e.key === 'Enter' && e.target !== main && e.target.closest('button, textarea, a')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') close(true); else main.click();
+  };
+  const btns = buttons.filter(Boolean).map(([text, does, how]) => {
+    const { main: red, danger, stay, ...attrs } = typeof how === 'string' ? { [how]: true } : how || {};
+    const b = h('button', Object.assign({ class: 'btn' + (red ? ' primary' + (danger ? ' danger' : '') : danger ? ' danger-t' : ''), type: 'button', onclick: () => { if (!stay) close(); if (does) does(b); } }, attrs), text);
+    if (red) main = b;
+    return b;
+  });
+  const bg = h('div', { class: 'modal-bg', onpointerdown: e => { pressed = e.target; }, onclick: e => { if (e.target === bg && (!pressed || pressed === bg)) close(true); pressed = null; } },
+    h('div', { class: 'modal' + (o.cls ? ' ' + o.cls : ''), role: o.alert ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-label': o.label || title }, h('header', null, title), body, h('footer', null, btns)));
   D.body.append(bg);
   D.addEventListener('keydown', key, true);
-  bg.querySelector('.btn.primary').focus();
+  const f = o.focus === false ? null : o.focus || main || btns[btns.length - 1];
+  if (f) { f.focus(); if (f.select) f.select(); }
+  return { el: bg, body, close, main };
 }
-// A window telling something worth knowing, its paragraphs in turn: OK, Enter or Esc closes it
-function noteBox(title, ...paras) {
-  const close = () => { bg.remove(); D.removeEventListener('keydown', key, true); };
-  const key = e => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); } };
-  const D = uiDocNow();
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal note', role: 'dialog', 'aria-label': title },
-      h('header', null, title), h('div', { class: 'mb' }, ...paras.map(t => h('p', null, t))),
-      h('footer', null, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'OK'))));
-  D.body.append(bg);
-  D.addEventListener('keydown', key, true);
-  bg.querySelector('.btn.primary').focus();
-}
+// A drop-down list showing its choices: Esc closes that first
+const listOpen = el => { try { return el.matches('select:open'); } catch (e) { return false; } };
+// A window asking to confirm something that can't be taken back by itself (Ctrl Z still can)
+const confirmBox = (title, text, okLabel, onOk) => openBox(title, h('p', null, text), [['Cancel'], [okLabel, onOk, { main: true, danger: true }]], { alert: true, enter: true });
+// A window telling something worth knowing, its paragraphs in turn
+const noteBox = (title, ...paras) => openBox(title, paras.map(t => h('p', null, t)), [['OK', null, 'main']], { cls: 'tell', enter: true });
 // A short explanation of a row, shown on pointing at its label, instead of text in the panel
 function tipRow(el, text) {
   const lab = el.classList.contains('checkrow') ? el : el.firstElementChild;

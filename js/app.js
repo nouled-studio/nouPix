@@ -131,24 +131,16 @@ function updDraw() {
 }
 // The download finished with its window closed: a small one says so, with Install now and Later
 function updateReadyDialog() {
-  const close = () => bg.remove();
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal updmodal', role: 'dialog', 'aria-label': 'New version downloaded' },
-      h('header', null, `${updDl.name || 'The new version'} is downloaded`),
-      h('div', { class: 'mb' }, updStatus()),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Later'))));
-  updDl.box = bg;
-  uiDocNow().body.append(bg);
+  updDl.box = openBox(`${updDl.name || 'The new version'} is downloaded`, updStatus(), [['Later']], { cls: 'updmodal', label: 'New version downloaded', focus: false }).el;
   updDraw();
 }
 function updateDialog(latest, mine, rel) {
-  const close = () => bg.remove(), shown = Date.now();
-  const file = updateAsset(rel), cmds = updateCommands();
-  const go = url => { window.open(Date.now() - shown > UPDATE_STALE ? LATEST_PAGE : url, '_blank'); close(); };
+  const shown = Date.now(), file = updateAsset(rel), cmds = updateCommands();
+  const go = url => { window.open(Date.now() - shown > UPDATE_STALE ? LATEST_PAGE : url, '_blank'); box.close(); };
   // in the app: the file comes into Downloads here, the window staying open to show it
   const fetchHere = () => {
     if (updDl.state === 'loading' && updDl.name === file.name) return;
-    Object.assign(updDl, { name: file.name, state: 'loading', got: 0, total: 0, file: '', box: bg });
+    Object.assign(updDl, { name: file.name, state: 'loading', got: 0, total: 0, file: '', box: box.el });
     window.open(file.url, '_blank');
     updDraw();
   };
@@ -159,30 +151,26 @@ function updateDialog(latest, mine, rel) {
   };
   // the release's notes as plain text: GitHub writes them in Markdown (**bold**, ## heads, `code`)
   const notes = String(rel.body || '').replace(/\r/g, '').replace(/\*\*|`/g, '').replace(/^#+\s*/gm, '').trim().slice(0, 4000);
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal updmodal', role: 'dialog', 'aria-label': 'New version' },
-      h('header', null, `nouPix ${latest} is available`),
-      h('div', { class: 'mb' },
-        cmds ? h('p', null, `You have ${mine}, running from its source. To update it, stop nouPix and run this in a terminal: your projects and settings stay.`)
-          : h('p', null, `You have ${mine}. Download the new version, then install it over this one: your projects and settings stay.`),
-        cmds ? h('pre', { class: 'updcmd', 'aria-label': 'Commands to update' }, cmds) : null,
-        file && appDownloads() ? updStatus() : null,
-        notes ? h('div', { class: 'updnotes' }, notes) : null,
-        h('p', { class: 'note updsup' }, 'nouPix is free. ', h('a', { href: SPONSOR_URL, target: '_blank', rel: 'noopener' }, 'Sponsors help keep new versions coming.'))),
-      h('footer', null,
-        h('button', { class: 'btn', type: 'button', title: "Don't tell me about this version again", onclick: () => { ui.updateSkip = latest; savePrefs(); close(); } }, 'Skip this version'),
-        h('button', { class: 'btn', type: 'button', onclick: close }, 'Later'),
-        // from the source: the release's page beside the commands; the app: its file for this computer, straight away
-        cmds ? h('button', { class: 'btn', type: 'button', title: 'The release on GitHub, with the apps for Windows and Mac', onclick: () => go(LATEST_PAGE) }, 'Open GitHub') : null,
-        cmds ? h('button', { class: 'btn primary', type: 'button', onclick: copy }, 'Copy commands')
-          : h('button', { class: 'btn primary', type: 'button', 'data-dl': '', title: file ? file.name : 'The release on GitHub', onclick: () => {
-            const stale = Date.now() - shown > UPDATE_STALE;
-            if (file && !stale && appDownloads()) { fetchHere(); return; }
-            go(file ? file.url : LATEST_PAGE);
-            if (file && !stale) toast(`Downloading ${file.name}. Quit nouPix before you install it.`);
-          } }, 'Download'))));
-  if (file && appDownloads() && updDl.name === file.name) updDl.box = bg;   // one on its way already: shown here too
-  uiDocNow().body.append(bg);
+  const get = () => {
+    const stale = Date.now() - shown > UPDATE_STALE;
+    if (file && !stale && appDownloads()) { fetchHere(); return; }
+    go(file ? file.url : LATEST_PAGE);
+    if (file && !stale) toast(`Downloading ${file.name}. Quit nouPix before you install it.`);
+  };
+  // (it can open by itself, so the keys stay where they were)
+  const box = openBox(`nouPix ${latest} is available`, [
+    cmds ? h('p', null, `You have ${mine}, running from its source. To update it, stop nouPix and run this in a terminal: your projects and settings stay.`)
+      : h('p', null, `You have ${mine}. Download the new version, then install it over this one: your projects and settings stay.`),
+    cmds ? h('pre', { class: 'updcmd', 'aria-label': 'Commands to update' }, cmds) : null,
+    file && appDownloads() ? updStatus() : null,
+    notes ? h('div', { class: 'updnotes' }, notes) : null,
+    h('p', { class: 'note updsup' }, 'nouPix is free. ', h('a', { href: SPONSOR_URL, target: '_blank', rel: 'noopener' }, 'Sponsors help keep new versions coming.'))],
+  [['Skip this version', () => { ui.updateSkip = latest; savePrefs(); }, { title: "Don't tell me about this version again" }], ['Later'],
+    // from the source: the release's page beside the commands; the app: its file for this computer, straight away
+    cmds && ['Open GitHub', () => go(LATEST_PAGE), { stay: true, title: 'The release on GitHub, with the apps for Windows and Mac' }],
+    cmds ? ['Copy commands', copy, { main: true, stay: true }] : ['Download', get, { main: true, stay: true, 'data-dl': '', title: file ? file.name : 'The release on GitHub' }]],
+  { cls: 'updmodal', label: 'New version', focus: false });
+  if (file && appDownloads() && updDl.name === file.name) updDl.box = box.el;   // one on its way already: shown here too
   updDraw();
 }
 // ---------- Supporting nouPix: free, nothing locked. Once in a while, on this computer only (nothing sent anywhere), a
@@ -225,24 +213,14 @@ function supportTick() { if (!supportWhyNot()) supportAsk(); }
 const openSponsor = () => window.open(SPONSOR_URL, '_blank', 'noopener');
 // The window: Support nouPix (the page, then 180 days), Later (30 days; Esc and a click outside too), Don't ask again
 function supportAsk() {
-  const wait = days => { ui.supportNext = Date.now() + days * DAY_MS; savePrefs(); };
-  const close = how => {
-    bg.remove(); document.removeEventListener('keydown', key, true);
-    if (how === 'never') { ui.supportNever = true; savePrefs(); } else wait(SUPPORT_WAIT[how]);
+  const answer = how => {
+    if (how === 'never') ui.supportNever = true; else ui.supportNext = Date.now() + SUPPORT_WAIT[how] * DAY_MS;
+    savePrefs();
     if (ui.rightTab === 'settings') renderRight();
   };
-  const key = e => { if (e.key === 'Escape') { e.preventDefault(); close('later'); } };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close('later'); } },
-    h('div', { class: 'modal note support', role: 'dialog', 'aria-label': 'Enjoying nouPix?' },
-      h('header', null, 'Enjoying nouPix?'),
-      h('div', { class: 'mb' }, h('p', null, 'nouPix is free and open source. If it helps your work, you can support it on GitHub Sponsors. Every bit keeps it going.')),
-      h('footer', null,
-        h('button', { class: 'btn', type: 'button', onclick: () => close('never') }, 'Don’t ask again'),
-        h('button', { class: 'btn', type: 'button', onclick: () => close('later') }, 'Later'),
-        h('button', { class: 'btn primary', type: 'button', onclick: () => { openSponsor(); close('sponsor'); } }, 'Support nouPix'))));
-  document.body.append(bg);
-  document.addEventListener('keydown', key, true);
-  bg.querySelector('.btn.primary').focus();
+  openBox('Enjoying nouPix?', h('p', null, 'nouPix is free and open source. If it helps your work, you can support it on GitHub Sponsors. Every bit keeps it going.'),
+    [['Don’t ask again', () => answer('never')], ['Later', () => answer('later')], ['Support nouPix', () => { openSponsor(); answer('sponsor'); }, 'main']],
+    { cls: 'tell support', doc: document, onClose: out => { if (out) answer('later'); } });
 }
 // The look: black (the default) or white, one click away in the top bar and in Settings. It is this computer's
 // (ui.theme, with the preferences); the MIDI and Scenes windows follow, and the stage reads its colours again.
@@ -333,8 +311,6 @@ const slowText = () => `Running at ${Math.round(outStats.rate)} of ${project.set
 const PERF_ABOUT = 'Draws the stage and the previews 20 times a second and 3D without glow. The lights still get every frame.';
 // What helps, best first: performance mode, then half the canvas
 function slowDialog() {
-  const close = () => { bg.remove(); document.removeEventListener('keydown', key, true); };
-  const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
   const body = h('div', { class: 'mb' });
   const fill = () => {
     const half = mappingLocked() || REMOTE_CLIENT ? null : halfCanvas(), s = project.settings;
@@ -348,12 +324,7 @@ function slowDialog() {
     ].filter(Boolean));
   };
   fill();
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal note', role: 'dialog', 'aria-label': 'Running slow' },
-      h('header', null, 'Running slow'), body, h('footer', null, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'OK'))));
-  document.body.append(bg);
-  document.addEventListener('keydown', key, true);
-  bg.querySelector('.btn.primary').focus();
+  openBox('Running slow', body, [['OK', null, 'main']], { cls: 'tell', doc: document });
 }
 function updateStatus() {
   const px = project.fixtures.reduce((a, f) => a + (f._n || 0), 0);
@@ -419,7 +390,7 @@ function initUI() {
     el.addEventListener('input', () => { ui[key] = isRange ? parseFloat(el.value) : el.checked; savePrefs(); });
   };
   bindView('#vContent', 'showContent'); bindView('#vContentOp', 'contentOp', true);
-  bindView('#vGuide', 'showGuide');   // its opacity is in Settings → Stage
+  bindView('#vGuide', 'showGuide');   // its opacity is in Settings → Canvas
   bindView('#vGrid', 'showGrid'); bindView('#vSnap', 'snap'); bindView('#vLabels', 'showLabels'); bindView('#vWiring', 'showWiring'); bindView('#vZones', 'showZones');
   $('#btnFit').addEventListener('click', fitView);
   initTips();
@@ -448,12 +419,11 @@ function initUI() {
     const apply = () => { raf = 0; ui.dockH = clamp(h0 - (y - y0), 120, Math.round(innerHeight * 0.7)); ui.dockCollapsed = false; $('#dock').classList.remove('collapsed'); $('#dock').style.setProperty('--bottom-h', ui.dockH + 'px'); };
     const mv = ev => { y = ev.clientY; if (!raf) raf = requestAnimationFrame(apply); };
     const up = () => {
-      for (const t of ['pointermove', 'pointerup', 'pointercancel']) grip.removeEventListener(t, t === 'pointermove' ? mv : up);
       if (raf) { cancelAnimationFrame(raf); apply(); }
       holdStage(false); savePrefs();
     };
     holdStage(true);
-    grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+    followPointer(grip, mv, up);
   });
   // the sources' height, dragged on their top edge like the bottom panel's; double-click for the usual height
   const left = $('.left'), sgrip = $('#srcGrip');
@@ -463,8 +433,7 @@ function initUI() {
     sgrip.setPointerCapture(e.pointerId);
     const y0 = e.clientY, h0 = $('.left .sources').getBoundingClientRect().height, H = left.getBoundingClientRect().height || 1;
     const mv = ev => srcH((h0 - (ev.clientY - y0)) / H);
-    const up = () => { sgrip.removeEventListener('pointermove', mv); sgrip.removeEventListener('pointerup', up); savePrefs(); };
-    sgrip.addEventListener('pointermove', mv); sgrip.addEventListener('pointerup', up);
+    followPointer(sgrip, mv, savePrefs);
   });
   sgrip.addEventListener('dblclick', () => { srcH(0.42); savePrefs(); });
   const onFile = (id, fn) => $(id).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) fn(f); });
@@ -509,7 +478,7 @@ function onKey(e) {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProjectFile(e.shiftKey); return; }
   if (typing) return;
-  if ($('.modal-bg')) { if (e.key === 'Escape') $('.modal-bg').remove(); return; }
+  if ($('.modal-bg')) return;   // (a window over the page takes its own keys: openBox)
   const k = e.key.toLowerCase();
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   // an operator can't change the mapping: no keys that edit fixtures or switch to a drawing tool

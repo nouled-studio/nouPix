@@ -62,8 +62,9 @@ function watchDoc(d) { for (const t of ['pointerdown', 'keydown', 'focusin']) d.
 const uiDocNow = () => (uiDoc !== document && uiDoc.defaultView && !uiDoc.defaultView.closed ? uiDoc : document);
 watchDoc(document);
 function toast(msg, kind = '', ms = kind === 'err' ? 6000 : 3200) {
-  const t = h('div', { class: 'toast ' + kind, role: 'status' }, msg);
-  ($('#toasts', uiDocNow()) || $('#toasts')).append(t);
+  const t = h('div', { class: 'toast ' + kind, role: 'status' }, msg), box = $('#toasts', uiDocNow()) || $('#toasts');
+  const again = $$('.toast', box).find(o => o.textContent === t.textContent);   // said again: in its place, not one over the other
+  if (again) again.replaceWith(t); else box.append(t);
   setTimeout(() => t.remove(), ms);
   return t;
 }

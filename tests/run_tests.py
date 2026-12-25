@@ -87,6 +87,7 @@ SUITES = [   # name, function, part of --quick
     ("e2e", lambda: counted(run(["test_e2e.py"], 900)), True),
     ("fade", last_line("test_fade.py", [], 600, lambda l: l.startswith("PASS")), True),
     ("ui", simple("test_ui.py", 8143, 600), True),
+    ("ux", simple("test_ux.py", 8335, 200), True),
     ("robust", simple("test_robust.py", 8144, 1200), True),
     ("bridge", bridge, True),
     ("bridge2", last_line("test_bridge2.py", ["8145"], 300, lambda l: "ALL PASS" in l), True),

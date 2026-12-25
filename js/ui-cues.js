@@ -224,7 +224,8 @@ function cueMenu(anchor, L, c) {
     ['Move up', () => moveCue(L, c, -1), { disabled: i === 0 }],
     ['Move down', () => moveCue(L, c, 1), { disabled: i === L.cues.length - 1 }],
     ['Duplicate', () => duplicateCue(L, c)],
-    ['Delete', () => deleteCue(L, c)],
+    '-',
+    ['Delete', () => deleteCue(L, c), { danger: true }],
   ]);
 }
 // In Scenes: a cue list or a timeline as a tile in the Scenes panel (its own row there, Cue lists or Timelines)
@@ -237,22 +238,14 @@ function cueListMenu(anchor, L) {
   menu(anchor, [
     [L.tile ? 'Remove from Scenes' : 'Add to Scenes', () => { setTile(L, !L.tile); refreshCues(); }],
     ['Rename…', () => renameCueList(L)],
-    ['Delete', () => confirmBox(`Delete ${L.name}?`, `Its ${L.cues.length} cue${L.cues.length === 1 ? '' : 's'} go with it. ${MOD}Z brings it back.`, 'Delete', () => deleteCueList(L))],
+    '-',
+    ['Delete', () => confirmBox(`Delete ${L.name}?`, `Its ${L.cues.length} cue${L.cues.length === 1 ? '' : 's'} go with it. ${MOD}Z brings it back.`, 'Delete', () => deleteCueList(L)), { danger: true }],
   ]);
 }
 function renameCueList(L) {
-  const tmp = { name: L.name };
-  const close = () => bg.remove();
-  const save = () => { L.name = tmp.name.trim() || L.name; close(); commit({ lists: false }); refreshCues(); };
-  const nameIn = textInput(tmp, 'name', { aria: 'Cue list name' });
-  nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Rename cue list' },
-      h('header', null, 'Cue list'),
-      h('div', { class: 'mb' }, row('Name', nameIn)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save'))));
-  uiDocNow().body.append(bg);
-  nameIn.focus(); nameIn.select();
+  const tmp = { name: L.name }, nameIn = textInput(tmp, 'name', { aria: 'Cue list name' });
+  const save = () => { L.name = tmp.name.trim() || L.name; commit({ lists: false }); refreshCues(); };
+  openBox('Cue list', row('Name', nameIn), [['Cancel'], ['Save', save, 'main']], { label: 'Rename cue list', enter: true, focus: nameIn });
 }
 // The fade of the cue playing on its row, and the time left before one goes by itself, once a frame
 function drawCueProgress() {

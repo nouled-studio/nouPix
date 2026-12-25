@@ -46,7 +46,7 @@ function renderInspector(body) {
   const space = space3Section([f]);   // none for a flat fixture on the canvas
   if (space) body.append(space);
 
-  const G = [];
+  const G = [], centre = () => { if (flat) G.push(row('Centre', numInput(f, 'cx', geo({ prefix: 'X' })), numInput(f, 'cy', geo({ prefix: 'Y' })))); };
   if (f.type === 'line' && flat) {
     // Start, length and angle, and end, kept in step. A strip with its pitch locked snaps to whole pixels: typing its
     // start keeps its end, anything else keeps its start.
@@ -60,7 +60,7 @@ function renderInspector(body) {
     G.push(ang);
     G.push(row('End', numInput(f, 'x2', geo({ prefix: 'X', onInput: live('start') })), numInput(f, 'y2', geo({ prefix: 'Y', onInput: live('start') }))));
   } else if (f.type === 'circle') {
-    if (flat) G.push(row('Centre', numInput(f, 'cx', geo({ prefix: 'X' })), numInput(f, 'cy', geo({ prefix: 'Y' }))));
+    centre();
     const oval = isOval(f), R = { get ry() { return ryOf(f); }, set ry(v) { f.ry = v; } };
     const live = () => { fitPitch(f); markGeom(); syncInspector(); };   // a circle's Y follows its X; a locked one snaps
     G.push(tipRow(row('Radius', numInput(f, 'r', geo({ prefix: 'X', min: 1, step: 0.5, aria: 'Horizontal radius', onInput: live })),
@@ -71,7 +71,7 @@ function renderInspector(body) {
     G.push(numRow('Sweep °', f, 'sweep', geo({ min: 1, max: 360, step: 1, onInput: live })));
     G.push(row('Direction', seg([[false, 'Clockwise'], [true, 'Counter-CW']], f.ccw, v => { f.ccw = v === true || v === 'true'; markGeom(); commit(); })));
   } else if (f.type === 'matrix') {
-    if (flat) G.push(row('Centre', numInput(f, 'cx', geo({ prefix: 'X' })), numInput(f, 'cy', geo({ prefix: 'Y' }))));
+    centre();
     G.push(row('Size', numInput(f, 'w', geo({ prefix: 'W', min: 1 })), numInput(f, 'h', geo({ prefix: 'H', min: 1 }))));
     if (flat) G.push(numRow('Rotation °', f, 'rot', geo({ min: -180, max: 180, step: 1 })));
     G.push(row('Pixels', numInput(f, 'cols', geo({ prefix: 'C', int: true, min: 1, max: 1024, aria: 'Columns' })), numInput(f, 'rows', geo({ prefix: 'R', int: true, min: 1, max: 1024, aria: 'Rows' }))));
@@ -80,7 +80,7 @@ function renderInspector(body) {
     G.push(row('Runs along', seg([['H', 'Rows'], ['V', 'Columns']], f.dir, v => { f.dir = v; markGeom(); commit(); })));
     G.push(checkRow('Zigzag (snake) wiring', f, 'snake', () => { markGeom(); commit(); }));
   } else if (f.type === 'dot') {
-    if (flat) G.push(row('Centre', numInput(f, 'cx', geo({ prefix: 'X' })), numInput(f, 'cy', geo({ prefix: 'Y' }))));
+    centre();
     G.push(tipRow(numRow('Size', f, 'size', geo({ min: 1, max: 10000, step: 1 })), 'One pixel, drawn as big as the light it stands for: a PAR, a wall washer, a big pixel module. It takes the colour at its centre.'));
   } else if (f.type === 'path') {
     if (flat) G.push(tipRow(row('Shape', h('span', { class: 'readonly' }, `${f.pts.length / 2} points${f.ctl ? ', curved' : ''}`)), 'Drag the points on the stage. Double-click a point to make it smooth or a corner; drag a handle to shape the curve, with Alt to move it on its own.'));
@@ -220,25 +220,28 @@ function tunableRows(f) {
 }
 function trimRows(list) {
   const one = list.length === 1, tmp = list[0].trim.slice();
-  // tunable white: a trim for the warm channel and one for the cold
-  if (list.every(f => isTunable(f.order))) return [['Warm trim', 0], ['Cold trim', 1]].map(([label, i]) =>
-    sliderRow(label, one ? list[0].trim : tmp, i, { min: 0, max: 1, step: 0.01, fmt: pct, onInput: v => { if (!one) list.forEach(f => { f.trim[i] = v; }); }, onCommit: commit }));
-  const hasW = list.some(f => f.order.includes('W') && !isTunable(f.order));
-  return [['Red trim', 0], ['Green trim', 1], ['Blue trim', 2], ['White trim', 3]].filter(([, i]) => i < 3 || hasW).map(([label, i]) =>
+  // tunable white: a trim for the warm channel and one for the cold; else white's only where there is some
+  const trims = list.every(f => isTunable(f.order)) ? ['Warm trim', 'Cold trim'] : ['Red trim', 'Green trim', 'Blue trim', ...(list.some(f => f.order.includes('W') && !isTunable(f.order)) ? ['White trim'] : [])];
+  return trims.map((label, i) =>
     sliderRow(label, one ? list[0].trim : tmp, i, { min: 0, max: 1, step: 0.01, fmt: pct, onInput: v => { if (!one) list.forEach(f => { f.trim[i] = v; }); }, onCommit: commit }));
 }
 function outputSection(list) {
-  const f = list[0];
-  // one fixture, or several all on the same output: show where they are
+  const f = list[0], SEVERAL = '*', on = new Set(list.map(x => (x._patch ? x._patch.ctrl.id : '')));
+  // one fixture, or several all on the same output: show where they are; on several outputs or controllers, say so
   const cur = f._patch && list.every(x => x._patch && x._patch.ctrl === f._patch.ctrl && x._patch.out === f._patch.out) ? f._patch : null;
-  const ctrlOpts = [['', 'Not patched'], ...project.controllers.map(c => [c.id, `${ctrlLetter(c)} · ${c.name}`])];
-  let ctrlId = cur ? cur.ctrl.id : (list.length > 1 && project.controllers[0] ? '' : '');
+  let ctrlId = on.size === 1 ? [...on][0] : SEVERAL;
+  const outs = !cur && ctrlId && ctrlId !== SEVERAL ? ctrlId : null;   // all on this controller, on several of its outputs
+  const ctrlOpts = [...(ctrlId === SEVERAL ? [[SEVERAL, 'Several']] : []), ['', 'Not patched'], ...project.controllers.map(c => [c.id, `${ctrlLetter(c)} · ${c.name}`])];
   const outSel = h('select', { 'aria-label': 'Output' });
+  const go = list.length > 1 ? h('button', { class: 'btn', type: 'button', onclick: () => apply() }, `Patch ${list.length} fixtures in list order`) : null;
+  // (several: patched only once a controller and an output are chosen)
+  const ready = () => { if (go) { go.disabled = !ctrlById(ctrlId) || outSel.value === ''; go.title = go.disabled ? 'Choose a controller and an output first' : ''; } };
   const fillOuts = () => {
-    const c = ctrlById(ctrlId);
-    outSel.replaceChildren(...(c ? c.chains.map((_, i) => h('option', { value: String(i) }, 'OUT ' + (i + 1))) : [h('option', { value: '' }, '—')]));
+    const c = ctrlById(ctrlId), several = ctrlId === SEVERAL || ctrlId === outs;
+    outSel.replaceChildren(...(!c || several ? [h('option', { value: '' }, several ? 'Several' : '—')] : []), ...(c ? c.chains.map((_, i) => h('option', { value: String(i) }, 'OUT ' + (i + 1))) : []));
     outSel.disabled = !c;
     if (cur && c === cur.ctrl) outSel.value = String(cur.out);
+    ready();
   };
   const apply = () => {
     const c = ctrlById(ctrlId);
@@ -250,7 +253,7 @@ function outputSection(list) {
   };
   const cs = selectEl(ctrlOpts, ctrlId, v => { ctrlId = v; fillOuts(); if (list.length === 1 || !v) apply(); }, { aria: 'Controller' });
   fillOuts();
-  outSel.addEventListener('change', () => { if (list.length === 1) apply(); });
+  outSel.addEventListener('change', () => { if (list.length === 1) apply(); else ready(); });
   const manual = cur ? cur.ctrl.mode === 'manual' : !!(ctrlById(ctrlId) && ctrlById(ctrlId).mode === 'manual');
   const kids = [row('Controller', cs)];
   if (!manual) kids.push(row('Output', outSel));
@@ -265,13 +268,13 @@ function outputSection(list) {
     const chain = cur.ctrl.chains[cur.out], ids = list.map(x => x.id), pos = ids.map(id => chain.indexOf(id)).sort((a, b) => a - b);
     const first = pos[0], last = pos[pos.length - 1], b = (txt, title, fn, off) => h('button', { class: 'btn', type: 'button', title, disabled: off, onclick: fn }, txt);
     kids.push(row('Order', h('span', { class: 'readonly' }, list.length === 1 ? `#${first + 1} of ${chain.length} on OUT ${cur.out + 1}` : `#${first + 1}–${last + 1} of ${chain.length} on OUT ${cur.out + 1}`)),
-      h('div', { class: 'actions' },
-        b('↑ Earlier', 'One place earlier on the output (Alt ↑)', () => moveOnOutput(ids, -1), first === 0),
-        b('↓ Later', 'One place later on the output (Alt ↓)', () => moveOnOutput(ids, 1), last === chain.length - 1),
-        b('To start', 'First on the output', () => moveToOutputEdge(ids, false), first === 0 && last === ids.length - 1),
-        b('To end', 'Last on the output', () => moveToOutputEdge(ids, true), last === chain.length - 1 && first === chain.length - ids.length)));
+      h('div', { class: 'actions four' },
+        b('Earlier', 'One place earlier on the output (Alt ↑)', () => moveOnOutput(ids, -1), first === 0),
+        b('Later', 'One place later on the output (Alt ↓)', () => moveOnOutput(ids, 1), last === chain.length - 1),
+        b('First', 'First on the output', () => moveToOutputEdge(ids, false), first === 0 && last === ids.length - 1),
+        b('Last', 'Last on the output', () => moveToOutputEdge(ids, true), last === chain.length - 1 && first === chain.length - ids.length)));
   }
-  if (list.length > 1) kids.push(h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: apply }, `Patch ${list.length} fixtures in list order`)));
+  if (go) kids.push(h('div', { class: 'actions' }, go));
   if (list.length === 1) {
     const box = h('div', { class: 'addr' });
     const upd = () => {
@@ -421,7 +424,7 @@ function renderZoneInspector(body) {
     row('Size', numInput(z, 'w', g({ prefix: 'W', min: 1, aria: 'Zone width' })), numInput(z, 'h', g({ prefix: 'H', min: 1, aria: 'Zone height' }))),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', disabled: !ui.sel.size, title: ui.sel.size ? '' : 'Select fixtures first (Select tool, V)', onclick: () => fitZone(z) }, 'Fit to selected fixtures'),
-      h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(z, { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH }); commit(); renderRight(); } }, 'Whole canvas'))));
+      h('button', { class: 'btn', type: 'button', onclick: () => coverCanvas(z) }, 'Whole canvas'))));
   const inside = fixturesInZone(z), over = zoneAbove(i);
   body.append(sec('Lights in this zone',
     inside.list.length ? h('div', { class: 'chipsline' }, inside.list.map(f => h('span', { class: 'badge' }, f.name))) : h('p', { class: 'note' }, 'No fixtures inside this zone yet.'),
@@ -429,8 +432,8 @@ function renderZoneInspector(body) {
   body.append(sec('Content and order',
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => { ui.rightTab = 'content'; renderRight(); } }, 'Edit layers'),
-      h('button', { class: 'btn', type: 'button', disabled: i === project.zones.length - 1, onclick: () => moveZone(z, 1) }, 'Move up'),
-      h('button', { class: 'btn', type: 'button', disabled: i === 0, onclick: () => moveZone(z, -1) }, 'Move down')),
+      h('button', { class: 'btn', type: 'button', title: 'Over the zone above it', disabled: i === project.zones.length - 1, onclick: () => moveZone(z, 1) }, 'Up'),
+      h('button', { class: 'btn', type: 'button', title: 'Under the zone below it', disabled: i === 0, onclick: () => moveZone(z, -1) }, 'Down')),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', onclick: () => duplicateZone(z) }, 'Duplicate'),
       h('button', { class: 'btn danger-t', type: 'button', onclick: () => deleteZone(z) }, 'Delete zone'))));
@@ -529,8 +532,8 @@ function renderContentTab(body) {
         const pre = anglePresets(label, holder, min, max, v => { holder.v = v; set(v); syncInspector(); commit(); });
         ctl.push(sliderRow(label, holder, 'v', { min, max, step: 1, notch: 5, wrap: max - min === 360, fmt: v => fmtV(Math.round(v * 10) / 10) + '°', onInput: () => pre._sync(), onCommit: commit, midi: t }), pre);
       } else if (inp.TYPE === 'float' || inp.TYPE === 'int') {
-        const min = inp.MIN ?? 0, max = inp.MAX ?? 1;
-        ctl.push(sliderRow(label, holder, 'v', { min, max, step: inp.TYPE === 'int' ? 1 : (max - min) / 500, int: inp.TYPE === 'int', fmt: v => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)), onCommit: commit, midi: t }));
+        const min = inp.MIN ?? 0, max = inp.MAX ?? 1, whole = inp.TYPE === 'int' || takesWhole(src, inp);
+        ctl.push(sliderRow(label, holder, 'v', { min, max, step: whole ? 1 : (max - min) / 500, int: whole, fmt: v => (whole || Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)), onCommit: commit, midi: t }));
       } else if (inp.TYPE === 'long') {
         const vals = inp.VALUES || [], labs = inp.LABELS || vals;
         // (a choice others are shown by draws the tab again, so they come and go)
@@ -801,16 +804,11 @@ function openOutputSettings(again) {
   const s = project.settings;
   const sw = h('input', { type: 'checkbox', id: 'outputOn', checked: ui.outputOn });
   sw.addEventListener('change', () => { setOutput(sw.checked); sw.checked = ui.outputOn; });
-  const rows = [tipRow(h('label', { class: 'checkrow', for: 'outputOn' }, sw, 'Art-Net/sACN enabled'), 'On every time nouPix opens. Switch it off while another console drives the lights.'),
+  const rows = [tipRow(h('label', { class: 'checkrow', for: 'outputOn' }, sw, 'Art-Net/sACN/DDP enabled'), 'On every time nouPix opens. Switch it off while another console drives the lights.'),
     frameRateRow(s), ...protocolRows(s)];
   if (outSetEl && outSetEl.isConnected) { outSetEl.replaceChildren(...rows); return; }
-  const close = () => { bg.remove(); outSetEl = null; if (ui.rightTab === 'settings') renderRight(); };
   outSetEl = h('div', { class: 'mb outset' }, rows);
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Output settings' },
-      h('header', null, 'Output settings'), outSetEl,
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Done'))));
-  uiDocNow().body.append(bg);
+  openBox('Output settings', outSetEl, [['Done']], { onClose: () => { outSetEl = null; if (ui.rightTab === 'settings') renderRight(); } });
 }
 
 /* ---------- selection ---------- */
@@ -832,6 +830,11 @@ function showLeft(on) {
   $('#btnLeft').setAttribute('aria-pressed', String(!ui.leftHidden));
   savePrefs();
   if (project && !ui.leftHidden && sideOpen('left')) renderSides();
+}
+// A fixture double-clicked, on the canvas or in space: into its group, just this one, its name ready to type
+function pickOne(f) {
+  if (f.group != null && !(ui.sel.size === 1 && ui.sel.has(f.id))) { ui.sel = new Set([f.id]); onSelection(); }
+  focusName('fxName');
 }
 // Rename: open the Inspector (showing the panel if it is hidden) with the name selected
 function focusName(id) { if (ui.rightHidden) showRight(true); ui.rightTab = 'inspector'; renderRight(); const i = $('#' + id); if (i) { i.focus(); i.select(); } }
@@ -861,7 +864,7 @@ function rotateRow(sel) {
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') rotateSel(numOr(tmp.deg, 0)); });
   return [
     row('Rotate', h('div', { class: 'rotbtns' }, b(['rotL', '90°'], -90, 'Turn 90° counter-clockwise (Shift R)'), b(['rotL', '15°'], -15, 'Turn 15° counter-clockwise'), b(['rotR', '15°'], 15, 'Turn 15° clockwise'), b(['rotR', '90°'], 90, 'Turn 90° clockwise (R)'))),
-    row('By', h('div', { class: 'rotbtns' }, inp, h('span', { class: 'muted', style: { alignSelf: 'center' } }, '°'), h('button', { class: 'btn', type: 'button', disabled: off, onclick: () => rotateSel(numOr(tmp.deg, 0)) }, 'Rotate'))),
+    row('By °', h('div', { class: 'rotbtns' }, inp, h('button', { class: 'btn', type: 'button', disabled: off, onclick: () => rotateSel(numOr(tmp.deg, 0)) }, 'Rotate'))),
     ...sizeRows(sel)];
 }
 // Several fixtures: their size together, along their frame. With Keep proportions, one value sets both.

@@ -19,8 +19,7 @@ function highlightMenu(anchor) {
 function streamPicker(src, only = src ? null : '') {
   let timer = 0;
   const list = h('div', { class: 'vlist', role: 'listbox', 'aria-label': 'Streams' });
-  const close = () => { clearInterval(timer); streams.onFound = null; bg.remove(); };
-  const pick = s => { close(); setStreamSource(src, s.proto, s.name); };
+  const pick = s => { box.close(); setStreamSource(src, s.proto, s.name); };
   const draw = () => {
     // only: the stream kind asked for (an NDI or OMT tile), or every kind
     const kinds = Object.keys(STREAM_PROTOS).filter(p => !only || p === only);
@@ -35,16 +34,12 @@ function streamPicker(src, only = src ? null : '') {
       class: 'vrow' + (src && src.stream === s.name ? ' on' : ''), type: 'button', role: 'option', onclick: () => pick(s) },
       h('span', { class: 'ic' }, icon('stream')), h('span', { class: 'nm' }, s.name), h('span', { class: 'meta' }, STREAM_PROTOS[s.proto]))), ...missing);
   };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal vmodal', role: 'dialog', 'aria-label': 'Stream' },
-      h('header', null, src ? 'Stream for ' + src.name : only ? `Add an ${STREAM_PROTOS[only]} stream` : 'Add an NDI or OMT stream'),
-      h('div', { class: 'mb' }, list,
-        h('p', { class: 'note' }, `Programs sending ${only ? STREAM_PROTOS[only] : 'NDI or OMT'} show here.`)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'))));
+  const done = () => { clearInterval(timer); streams.onFound = null; };
+  const box = openBox(src ? 'Stream for ' + src.name : only ? `Add an ${STREAM_PROTOS[only]} stream` : 'Add an NDI or OMT stream',
+    [list, h('p', { class: 'note' }, `Programs sending ${only ? STREAM_PROTOS[only] : 'NDI or OMT'} show here.`)], [['Cancel']], { cls: 'vmodal', label: 'Stream', onClose: done });
   streams.onFound = draw;
   draw(); findStreams();
-  timer = setInterval(() => { if (!bg.isConnected) close(); else findStreams(); }, 1500);
-  uiDocNow().body.append(bg);
+  timer = setInterval(() => { if (!box.el.isConnected) done(); else findStreams(); }, 1500);
 }
 
 /* ---------- exporting a package ---------- */
@@ -64,35 +59,23 @@ async function packageDialog() {
   });
   const missing = list.filter(s => sizes[s.media] == null);
   const fname = fileName().replace(/\.noupix$/, '.noupixpkg');
-  const close = () => bg.remove();
-  const go = async () => { btn.disabled = true; try { if (await exportPackage(fname)) close(); else btn.disabled = false; } catch (e) { toast('Could not export: ' + e.message, 'err'); btn.disabled = false; } };
-  const btn = h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Export');
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal pkmodal', role: 'dialog', 'aria-label': 'Export package' },
-      h('header', null, 'Export package'),
-      h('div', { class: 'mb' },
-        h('p', null, 'One file with the project and its images and videos, to open on another computer: ' + fname),
-        h('div', { class: 'pklist' }, h('div', { class: 'pkrow' }, h('span', { class: 'ic' }, icon('isf')), h('span', { class: 'nm' }, 'The project, with its shaders'), h('span', { class: 'meta' }, fmtBytes(proj))), ...rows),
-        h('div', { class: 'pkrow total' }, h('span'), h('span', { class: 'nm' }, 'Total'), h('span', { class: 'meta', 'data-total': '' }, fmtBytes(total))),
-        missing.length ? h('p', { class: 'note warn' }, `${missing.map(s => s.name).join(', ')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the media library, so ${missing.length === 1 ? 'it doesn’t' : 'they don’t'} go in the package: relink ${missing.length === 1 ? 'it' : 'them'} first (right-click → Relink file…).`) : null),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), btn)));
-  uiDocNow().body.append(bg);
+  const go = async btn => { btn.disabled = true; try { if (await exportPackage(fname)) box.close(); else btn.disabled = false; } catch (e) { toast('Could not export: ' + e.message, 'err'); btn.disabled = false; } };
+  const box = openBox('Export package', [
+    h('p', null, 'One file with the project and its images and videos, to open on another computer: ' + fname),
+    h('div', { class: 'pklist' }, h('div', { class: 'pkrow' }, h('span', { class: 'ic' }, icon('isf')), h('span', { class: 'nm' }, 'The project, with its shaders'), h('span', { class: 'meta' }, fmtBytes(proj))), ...rows),
+    h('div', { class: 'pkrow total' }, h('span'), h('span', { class: 'nm' }, 'Total'), h('span', { class: 'meta', 'data-total': '' }, fmtBytes(total))),
+    missing.length ? h('p', { class: 'note warn' }, `${missing.map(s => s.name).join(', ')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the media library, so ${missing.length === 1 ? 'it doesn’t' : 'they don’t'} go in the package: relink ${missing.length === 1 ? 'it' : 'them'} first (right-click → Relink file…).`) : null],
+  [['Cancel'], ['Export', go, { main: true, stay: true }]], { cls: 'pkmodal' });
 }
 
 /* ---------- SVG import dialog ---------- */
 function importSvgDialog(file) {
   const opt = { fixtures: true, guide: true, pitch: 10 };
-  const close = () => bg.remove();
-  const go = async () => { close(); await importSvg(file, opt); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Import SVG' },
-      h('header', null, 'Import ' + file.name),
-      h('div', { class: 'mb' },
-        checkRow('Create fixtures from the shapes', opt, 'fixtures'),
-        checkRow('Also use the SVG as the guide image', opt, 'guide'),
-        tipRow(numRow('Pixel pitch', opt, 'pitch', { min: 0.5, max: 500, step: 0.5 }), 'The spacing between LEDs: it sets each fixture\'s pixel count, which you can change afterwards.')),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Import'))));
-  document.body.append(bg);
+  openBox('Import ' + file.name, [
+    checkRow('Create fixtures from the shapes', opt, 'fixtures'),
+    checkRow('Also use the SVG as the guide image', opt, 'guide'),
+    tipRow(numRow('Pixel pitch', opt, 'pitch', { min: 0.5, max: 500, step: 0.5 }), 'The spacing between LEDs: it sets each fixture\'s pixel count, which you can change afterwards.')],
+  [['Cancel'], ['Import', () => importSvg(file, opt), 'main']], { label: 'Import SVG', doc: document });
 }
 
 /* ---------- menus ---------- */
@@ -312,7 +295,7 @@ function zoneMenu(e, z) {
   menu(at(e), [
     { head: z.name },
     ['Edit layers', () => { ui.rightTab = 'content'; showRight(true); renderRight(); }],
-    ['Rename, color, area…', () => renameZone(z)],
+    ['Rename, colour, area…', () => renameZone(z)],
     ['Store a scene', () => storeScene(z)],
     ['Stop: fade to black', () => stopZone(z), { disabled: !z.layers.length && !z.scene }],
     ['Playlists', null, { sub: [
@@ -323,7 +306,7 @@ function zoneMenu(e, z) {
     '-',
     [hidden ? 'Show (opacity 100%)' : 'Hide (opacity 0)', () => { setZoneOpacity(z, hidden ? 1 : 0); commit(); }],
     ['Fit to selected fixtures', () => fitZone(z), { disabled: !ui.sel.size }],
-    ['Cover the whole canvas', () => { Object.assign(z, { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH }); commit(); renderRight(); }],
+    ['Cover the whole canvas', () => coverCanvas(z)],
     '-',
     ['Move up', () => moveZone(z, 1), { disabled: i === last }],
     ['Move down', () => moveZone(z, -1), { disabled: i === 0 }],

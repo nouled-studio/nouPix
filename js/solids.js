@@ -9,12 +9,13 @@
 const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   len: a => Math.hypot(a[0], a[1], a[2]), to: (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], unit: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, far: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) };
 
+// A direction at right angles to one
+const across = n => v3.unit(v3.cross(n, Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0]));
 // The edge between two places of n, whichever way it goes, as one number
 const edgeOf = (a, b, n) => (a < b ? a * n + b : b * n + a);
 // Points at the same place are one (a mesh repeats them per face): id, each point's place; at, the places
 function weldPoints(pts) {
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of pts) for (let q = 0; q < 3; q++) { if (p[q] < lo[q]) lo[q] = p[q]; if (p[q] > hi[q]) hi[q] = p[q]; }
+  const { lo, hi } = boxOf3(pts);
   const eps = Math.max(1e-12, Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-6), seen = new Map(), at = [], id = new Int32Array(pts.length);
   pts.forEach((p, i) => {
     const k = Math.round((p[0] - lo[0]) / eps) + ',' + Math.round((p[1] - lo[1]) / eps) + ',' + Math.round((p[2] - lo[2]) / eps);
@@ -284,7 +285,7 @@ function sharpCorners(P, cut, closed) {
 // points there
 function straight(P, pts) {
   for (let again = 0; again < 3; again++) {
-    const n = v3.unit(v3.sub(P[1], P[0])), u = v3.unit(v3.cross(n, Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), w = v3.cross(n, u), at = pts.map(p => [v3.dot(p, n), v3.dot(p, u), v3.dot(p, w)]), { lo, hi } = pieceBox(at), L = hi[0] - lo[0];
+    const n = v3.unit(v3.sub(P[1], P[0])), u = across(n), w = v3.cross(n, u), at = pts.map(p => [v3.dot(p, n), v3.dot(p, u), v3.dot(p, w)]), { lo, hi } = pieceBox(at), L = hi[0] - lo[0];
     P = [lo[0], hi[0]].map(x => { const b = pieceBox(at.filter(p => Math.abs(p[0] - x) <= 0.08 * L)), c = [x, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2]; return [0, 1, 2].map(q => n[q] * c[0] + u[q] * c[1] + w[q] * c[2]); });
   }
   return P;
@@ -295,14 +296,13 @@ function flatFaces(piece, at) {
   const N = piece.faces.map(f => { let n = [0, 0, 0]; for (let i = 1; i + 1 < f.length; i++) { const c = v3.cross(v3.sub(at[f[i]], at[f[0]]), v3.sub(at[f[i + 1]], at[f[0]])); n = [n[0] + c[0], n[1] + c[1], n[2] + c[2]]; } return { n: v3.unit(n), a: v3.len(n) / 2 }; });
   const n = N.reduce((a, b) => (b.a > a.a ? b : a)).n, all = N.reduce((s, x) => s + x.a, 0), side = [1, -1].map(k => piece.faces.filter((_, i) => v3.dot(N[i].n, n) * k > 0.98)), area = [1, -1].map(k => N.reduce((s, x) => s + (v3.dot(x.n, n) * k > 0.98 ? x.a : 0), 0));
   if (area[0] + area[1] < 0.6 * all) return null;
-  const u = v3.unit(v3.cross(n, Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), w = v3.cross(n, u), on = p => [v3.dot(p, n), v3.dot(p, u), v3.dot(p, w)], b = pieceBox(piece.faces.flat().map(v => on(at[v])));
+  const u = across(n), w = v3.cross(n, u), on = p => [v3.dot(p, n), v3.dot(p, u), v3.dot(p, w)], b = pieceBox(piece.faces.flat().map(v => on(at[v])));
   if (b.hi[0] - b.lo[0] > 0.12 * Math.min(b.hi[1] - b.lo[1], b.hi[2] - b.lo[2])) return null;
   const one = area[0] >= area[1] ? side[0] : side[1], x = pieceBox(one.flat().map(v => on(at[v]))), by = b.c[0] - x.c[0];
   return { faces: one, by: [n[0] * by, n[1] * by, n[2] * by] };
 }
 // How big the box around points is, corner to corner, and its middle
 function pieceBox(pts) {
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of pts) for (let q = 0; q < 3; q++) { if (p[q] < lo[q]) lo[q] = p[q]; if (p[q] > hi[q]) hi[q] = p[q]; }
+  const { lo, hi } = boxOf3(pts);
   return { size: v3.far(lo, hi), c: v3.to(lo, hi, 0.5), lo, hi };
 }

@@ -19,14 +19,14 @@ try:
     ev = pg.evaluate
     frame = lambda ms=250: pg.wait_for_timeout(ms)
     # the colour on the stage at a point (css pixels), drawn now with every LED as given
-    helpers = lambda: ev("""() => { window.tAt = (x, y) => Array.from(ctx.getImageData(Math.round(x * DPR), Math.round(y * DPR), 1, 1).data).slice(0, 3);
+    helpers = lambda: ev("""() => { window.tAt = (x, y) => Array.from(ctx.getImageData(Math.floor(x * DPR), Math.floor(y * DPR), 1, 1).data).slice(0, 3);
       window.tNear = (a, b, d = 12) => a.every((v, i) => Math.abs(v - b[i]) <= d);
       window.tLight = (r, g, b) => { for (const f of project.fixtures) for (let i = 0; i < f._n; i++) { f._disp[3 * i] = r; f._disp[3 * i + 1] = g; f._disp[3 * i + 2] = b; } }; }""")
     helpers()
 
     # ---- 1. the 3D view's picture
     ev("""() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('P'), replacer))); ui.seen3 = true; ui.showLabels = false;
-      addCube(300, 100); ui.sel.clear(); onSelection(); set3dView(true); }"""); frame()
+      addShape('cube', { w: 300, h: 300, d: 300, px: 100 }); ui.sel.clear(); onSelection(); set3dView(true); }"""); frame()
     mid = "(() => { const s = shown3.list[0]; return [s.sp[2 * 50], s.sp[2 * 50 + 1]]; })()"
     check("3D: an LED shows in the colour it sends", ev(f"() => {{ tLight(200, 40, 10); drawView(); const p = {mid}; return tNear(tAt(...p), [200, 40, 10]); }}"))
     dark = ev(f"() => {{ tLight(0, 0, 0); drawView(); return [tAt(...{mid}), SC.dot]; }}")
@@ -36,6 +36,15 @@ try:
     check("the view turned: worked out again, the same as each LED by itself", ev("""() => { const a = shown3; ui.cam3.yaw += 20; drawView();
       const C = cam3(), M = camM(C), s = shown3.list[3], P = s.f._p3, q = proj3(C, M, [P[30], P[31], P[32]]); return a !== shown3 && Math.hypot(q[0] - s.sp[20], q[1] - s.sp[21]) < 0.05; }"""))
     check("a fixture moved: worked out again", ev("() => { const a = shown3; ui.sel = new Set([project.fixtures[0].id]); move3Sel([50, 0, 0]); rebuildGeometry(); drawView(); ui.sel.clear(); return a !== shown3; }"))
+    # what is kept from frame to frame (which LED each point shows, what is under them) against the same drawn anew: every point
+    # of the stage alike, with colours at random, a quarter of the LEDs off
+    same = ev("""() => { const lights = seed => { let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; for (const f of project.fixtures) for (let i = 0; i < f._n; i++) f._disp.set(rnd() < 0.25 ? [0, 0, 0] : [rnd() * 256, rnd() * 256, rnd() * 256], 3 * i); };
+      const pic = () => new Uint32Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer), out = {}, one = project.fixtures[5];
+      const ways = { still: () => {}, 'a strip pointed at': () => { ui.hoverFx = one.id; }, 'one picked': () => { ui.hoverFx = null; ui.sel = new Set([one.id]); }, 'one off': () => { ui.sel.clear(); one.enabled = false; }, 'the wiring': () => { one.enabled = true; ui.showWiring = true; },
+        'the white look': () => { ui.showWiring = false; setTheme('light'); drawView(); }, nearer: () => { setTheme('dark'); ui.cam3.dist *= 0.5; }, further: () => { ui.cam3.dist *= 8; }, 'performance mode': () => { ui.cam3.dist /= 4; ui.perf = true; } };
+      for (const w in ways) { ways[w](); lights(7); drawView(); drawView(); drawView(); const kept = [!!dotPic.map, under3.kept]; lights(11); drawView(); const a = pic(); dotPic.still = under3.of = null; drawView(); const b = pic(); let n = 0, lit = 0; for (let k = 0; k < a.length; k++) { if (a[k] !== b[k]) n++; if ((b[k] & 0xffffff) > 0x202020) lit++; } out[w] = [n, lit > 200, ...kept]; }
+      ui.perf = false; fit3d(); drawView(); return out; }""")
+    check("what is kept while the view stays still shows the same, point by point, as all drawn anew", len(same) == 9 and all(v == [0, True, True, True] for v in same.values()), same)
     beside = "(() => { const s = shown3.list[0], a = [s.sp[0], s.sp[1]], b = [s.sp[2 * 99], s.sp[2 * 99 + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [s.sp[100] - (b[1] - a[1]) / L * (s.r + 2.5), s.sp[101] + (b[0] - a[0]) / L * (s.r + 2.5)]; })()"
     glow = ev(f"() => {{ tLight(255, 0, 0); drawView(); return tAt(...{beside}); }}")
     check("a soft glow beside a lit strip", glow[0] >= 15 and glow[1] < 12, glow)
@@ -75,7 +84,7 @@ try:
     check("said once", pg.locator('.toast .slowmsg').count() == 0 and pg.is_visible('#slowBtn'))
 
     # ---- 5. the window, and half the canvas with the layout on it
-    ev("""() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('H'), replacer))); addCube(300, 12); addFixture(newFixture('line', { id: 'LK', x1: 100, y1: 100, x2: 400, y2: 100, pixels: 31, pitchLock: 10 })); addFixture(newFixture('circle', { id: 'CI', cx: 700, cy: 300, r: 80, pixels: 40 }));
+    ev("""() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('H'), replacer))); addShape('cube', { w: 300, h: 300, d: 300, px: 12 }); addFixture(newFixture('line', { id: 'LK', x1: 100, y1: 100, x2: 400, y2: 100, pixels: 31, pitchLock: 10 })); addFixture(newFixture('circle', { id: 'CI', cx: 700, cy: 300, r: 80, pixels: 40 }));
       addFixture(newFixture('dot', { id: 'DO', cx: 900, cy: 500, size: 40 })); addFixture(newFixture('matrix', { id: 'MA', cx: 300, cy: 400, w: 100, h: 60, cols: 10, rows: 6 }));
       addZone({ x: 500, y: 0, w: 500, h: 320 }); ui.sel.clear(); onSelection(); commit(); }"""); frame()
     snap = "() => { rebuildGeometry(); return { pts: project.fixtures.map(f => Array.from(f._pts)), p3: project.fixtures.map(f => Array.from(fx3(f, f._pts))), n: project.fixtures.map(f => f._n), z: project.zones.map(z => [z.x, z.y, z.w, z.h]), s: [project.settings.compW, project.settings.compH, project.settings.grid] }; }"

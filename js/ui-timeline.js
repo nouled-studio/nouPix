@@ -108,12 +108,12 @@ function renderTimeline(body) {
     gbtn({ icon: 'snap', label: 'Snap', cls: 'tlsnap', title: 'Snap: clips and markers snap to the grid, the playhead and other clips', on: tlSnap, onclick: e => { tlSnap = !tlSnap; const b = e.currentTarget; b.classList.toggle('on', tlSnap); b.setAttribute('aria-pressed', String(tlSnap)); } }),
     h('span', { class: 'fill' }),
     // the zoom: these sliders, or the bars under and beside the tracks (their ends dragged)
-    h('span', { class: 'tlzlbl', title: 'Zoom in time', html: lineIcon('hzoom') }),
-    h('input', { type: 'range', class: 'tlzoom', min: 4, max: 240, step: 1, value: ui.tlZoom, 'aria-label': 'Zoom', title: 'Zoom in time (or the bar under the tracks, or Ctrl + scroll)',
-      oninput: e => tlZoomTo(+e.target.value), onchange: () => savePrefs() }),
-    h('span', { class: 'tlzlbl', title: 'Track height', html: lineIcon('vzoom') }),
-    h('input', { type: 'range', class: 'tlzoom tlvzoom', min: 30, max: 160, step: 1, value: tlRow(), 'aria-label': 'Track height', title: 'Track height (or the bar beside the tracks, or Alt + scroll)',
-      oninput: e => tlRowTo(+e.target.value), onchange: () => savePrefs() }),
+    h('span', { class: 'tlgrp' }, h('span', { class: 'tlzlbl', title: 'Zoom in time', html: lineIcon('hzoom') }),
+      h('input', { type: 'range', class: 'tlzoom', min: 4, max: 240, step: 1, value: ui.tlZoom, 'aria-label': 'Zoom', title: 'Zoom in time (or the bar under the tracks, or Ctrl + scroll)',
+        oninput: e => tlZoomTo(+e.target.value), onchange: () => savePrefs() })),
+    h('span', { class: 'tlgrp' }, h('span', { class: 'tlzlbl', title: 'Track height', html: lineIcon('vzoom') }),
+      h('input', { type: 'range', class: 'tlzoom tlvzoom', min: 30, max: 160, step: 1, value: tlRow(), 'aria-label': 'Track height', title: 'Track height (or the bar beside the tracks, or Alt + scroll)',
+        oninput: e => tlRowTo(+e.target.value), onchange: () => savePrefs() })),
     gbtn({ icon: 'fit', label: 'Fit', title: 'Fit: every clip in view, the tracks filling the panel', onclick: () => tlFit(T) }),
     sep(),
     gbtn({ icon: 'marker', label: '+ Marker', title: 'A marker at the playhead: Drop, Break, Build up… (M)', onclick: () => markerDialog(T, null, mine ? tlPos() : 0) }),
@@ -168,8 +168,8 @@ function tlTracks(T, mine) {
     e.preventDefault(); ruler.setPointerCapture(e.pointerId); tlDrag = true;
     const at = ev => tlSeek(T, (ev.clientX - ruler.getBoundingClientRect().left) / ui.tlZoom);
     at(e);
-    const mv = ev => at(ev), up = () => { ruler.removeEventListener('pointermove', mv); ruler.removeEventListener('pointerup', up); ruler.removeEventListener('pointercancel', up); tlDrag = false; refreshTimeline(); };
-    ruler.addEventListener('pointermove', mv); ruler.addEventListener('pointerup', up); ruler.addEventListener('pointercancel', up);
+    const mv = ev => at(ev), up = () => { tlDrag = false; refreshTimeline(); };
+    followPointer(ruler, mv, up);
   });
   grid.append(h('div', { class: 'tlrow tlhead-row' }, h('div', { class: 'tllabel' }), ruler));
   const section = name => h('div', { class: 'tlrow tlsec' }, h('div', { class: 'tllabel' }, name), h('div', { class: 'tllane', style: { width: W + 'px' } }));
@@ -210,7 +210,7 @@ function tlTracks(T, mine) {
         oninput: e => { A.vol = +e.target.value; tlAudioSync(T, tlPos(), tl.playing && tl.id === T.id, false); }, onchange: () => commit({ lists: false }) })) : null;
     const label = h('div', { class: 'tllabel tlalabel' }, h('span', { class: 'tlz', title: A ? A.name : '' }, fold ? '' : A ? A.name.replace(/\.[a-z0-9]+$/i, '') : 'No audio'), volBox);
     if (A) onRightClick(label, e => audioMenu(e, T, A));
-    grid.append(h('div', { class: 'tlrow' + (fold ? ' afold' : '') + (i ? ' sub' : '') }, label, alane));
+    grid.append(h('div', { class: 'tlrow' + (fold ? ' afold' : A ? '' : ' anone') + (i ? ' sub' : '') }, label, alane));
   });
   grid.append(section('Zones'));
   // the zones
@@ -290,9 +290,16 @@ function paintClip(el, c) {
   el.querySelector('.tlfin').style.left = fi + 'px';
   el.querySelector('.tlfout').style.left = w - fo + 'px';
 }
+// A clip or an audio track picked, its element shown so without drawing the panel again
+function tlPick(id, el) {
+  if (ui.tlSel === id) return;
+  ui.tlSel = id;
+  for (const o of $$('.tlclip.sel', el.ownerDocument)) o.classList.remove('sel');
+  el.classList.add('sel');
+}
 function clipEl(T, z, c) {
   const sc = z.scenes.find(s => s.id === c.scene);
-  const open = tlIsOpen(c), keyed = !!(c.curves && c.curves.length), level = tlLevelCurve(c);
+  const open = tlIsOpen(c), keyed = !!(c.curves && c.curves.length);
   const el = h('div', { class: 'tlclip' + (ui.tlSel === c.id ? ' sel' : '') + (open ? ' open' : '') + (keyed ? ' keyed' : ''), 'data-clip': c.id, style: z.tag ? { '--tag': z.tag } : null,
     title: `${sc ? sc.name : '?'}: ${fmtTime(c.start)} for ${fmtV(Math.round(c.dur * 100) / 100)} s. Drag to move, its edges to resize, the top corners for its fades, double-click for its keyframes. Right-click for more.` },
     h('span', { class: 'tlin' }, h('span', { class: 'tlhdr' }, sc ? sc.name : '?'),
@@ -322,7 +329,7 @@ function clipEl(T, z, c) {
       const kel = [...el.querySelectorAll('.tllevel .tlkey')].find(k => { const q = k.getBoundingClientRect(); return e.clientX >= q.left - 1 && e.clientX <= q.right + 1 && e.clientY >= q.top - 1 && e.clientY <= q.bottom + 1; });
       if (kel) { pressKey(e, T, z, c, el, kel); return; }
     }
-    if (ui.tlSel !== c.id) { ui.tlSel = c.id; for (const o of $$('.tlclip.sel', el.ownerDocument)) o.classList.remove('sel'); el.classList.add('sel'); }
+    tlPick(c.id, el);
     // its neighbours on its lane bound it; dragged up or down onto another lane with room, it goes there
     const clips = T.tracks[z.id], x0 = e.clientX, y0 = e.clientY, o = { start: c.start, dur: c.dur, fadeIn: c.fadeIn, fadeOut: c.fadeOut, lane: c.lane || 0 };
     // its keys stay where they are in time when its start is trimmed
@@ -362,7 +369,6 @@ function clipEl(T, z, c) {
       if (tlIsOpen(c)) paintKeys(el, T, z, c);
     };
     const up = () => {
-      for (const t of ['pointermove', 'pointerup', 'pointercancel']) win.removeEventListener(t, t === 'pointermove' ? mv : up);
       tlDrag = false;
       // a click alone only picks it (drawn already): drawn again, a double-click would land on another element
       if (moved) { tl.clips[z.id] = undefined; commit({ lists: false }); refreshTimeline(); }
@@ -370,7 +376,7 @@ function clipEl(T, z, c) {
     };
     // on the window: moved to another lane, the clip leaves its place in the page and the browser lets go of it
     const win = el.ownerDocument.defaultView;
-    win.addEventListener('pointermove', mv); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+    followPointer(win, mv, up);
   });
   // (the clip holds the pointer once pressed, so a double-click on its picture comes here: a level key; on its header,
   // its control tracks folded or unfolded, or with none yet, what to animate)
@@ -405,7 +411,7 @@ function audioEl(T, A) {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     const part = e.target.classList.contains('tledge') ? (e.target.classList.contains('l') ? 'l' : 'r') : 'move';
-    if (ui.tlSel !== A.id) { ui.tlSel = A.id; for (const o of $$('.tlclip.sel', el.ownerDocument)) o.classList.remove('sel'); el.classList.add('sel'); }
+    tlPick(A.id, el);
     tlKeys.clear();
     const x0 = e.clientX, o = { start: A.start, trim: A.trim, dur: A.dur }, file = tlAudioFile(A), kt = (A.curves || []).map(cv => cv.keys.map(k => k.t));
     let moved = false;
@@ -431,13 +437,12 @@ function audioEl(T, A) {
       if (part !== 'move') paintLevel(el, T, null, A);
     };
     const up = () => {
-      for (const t of ['pointermove', 'pointerup', 'pointercancel']) win.removeEventListener(t, t === 'pointermove' ? mv : up);
       tlDrag = false;
       if (moved) { commit({ lists: false }); if (tl.id === T.id) tlAudioSync(T, tlPos(), tl.playing); refreshTimeline(); }
       else if (tlPending) refreshTimeline();
     };
     const win = el.ownerDocument.defaultView;
-    win.addEventListener('pointermove', mv); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+    followPointer(win, mv, up);
   });
   el.addEventListener('dblclick', e => {
     e.stopPropagation();
@@ -474,7 +479,8 @@ function clipMenu(anchor, T, z, c) {
     tlParamCurves(c).length ? [tlIsOpen(c) ? 'Fold its controls' : 'Unfold its controls', () => tlToggleOpen(c)] : null,
     ['Scene', null, { sub: z.scenes.map(sc => [sc.name, () => { c.scene = sc.id; tl.clips[z.id] = undefined; commit({ lists: false }); refreshTimeline(); }, { key: sc.id === c.scene ? '✓' : '' }]) }],
     ['Duplicate after it', () => duplicateClip(T, z, c)],
-    ['Delete', () => deleteClip(T, z, c), { key: 'Del' }],
+    '-',
+    ['Delete', () => deleteClip(T, z, c), { key: 'Del', danger: true }],
   ]);
 }
 // A loop marker dragged on the ruler
@@ -487,8 +493,8 @@ function dragMark(e, T, k, m, ruler) {
     const band = ruler.querySelector('.tlloop');
     if (band) { band.style.left = T.loop.a * ui.tlZoom + 'px'; band.style.width = (T.loop.b - T.loop.a) * ui.tlZoom + 'px'; }
   };
-  const up = () => { m.removeEventListener('pointermove', mv); m.removeEventListener('pointerup', up); m.removeEventListener('pointercancel', up); tlDrag = false; commit({ lists: false }); refreshTimeline(); };
-  m.addEventListener('pointermove', mv); m.addEventListener('pointerup', up); m.addEventListener('pointercancel', up);
+  const up = () => { tlDrag = false; commit({ lists: false }); refreshTimeline(); };
+  followPointer(m, mv, up);
 }
 // An audio track's waveform: its peaks worked out once per file (in the background), drawn at the zoom (the whole
 // file, moved left by its trim)
@@ -523,24 +529,15 @@ function waveform(A) {
 function timelineMenu(anchor, T) {
   menu(anchor, [
     [T.tile ? 'Remove from Scenes' : 'Add to Scenes', () => { setTile(T, !T.tile); refreshTimeline(); }],
-    ['Rename…', () => timelineDialog(T)],
-    ['Length…', () => timelineDialog(T)],
-    ['Delete', () => confirmBox(`Delete ${T.name}?`, `Its clips go with it. ${MOD}Z brings it back.`, 'Delete', () => deleteTimeline(T))],
+    ['Name and length…', () => timelineDialog(T)],
+    '-',
+    ['Delete', () => confirmBox(`Delete ${T.name}?`, `Its clips go with it. ${MOD}Z brings it back.`, 'Delete', () => deleteTimeline(T)), { danger: true }],
   ]);
 }
 function timelineDialog(T) {
-  const tmp = { name: T.name, length: T.length };
-  const close = () => bg.remove();
-  const save = () => { T.name = tmp.name.trim() || T.name; setTimelineLength(T, tmp.length); close(); commit({ lists: false }); refreshTimeline(); };
-  const nameIn = textInput(tmp, 'name', { aria: 'Timeline name' });
-  nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Timeline' },
-      h('header', null, 'Timeline'),
-      h('div', { class: 'mb' }, row('Name', nameIn), numRow('Length (s)', tmp, 'length', { min: 1, max: 36000, step: 1 })),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save'))));
-  uiDocNow().body.append(bg);
-  nameIn.focus(); nameIn.select();
+  const tmp = { name: T.name, length: T.length }, nameIn = textInput(tmp, 'name', { aria: 'Timeline name' });
+  const save = () => { T.name = tmp.name.trim() || T.name; setTimelineLength(T, tmp.length); commit({ lists: false }); refreshTimeline(); };
+  openBox('Timeline', [row('Name', nameIn), numRow('Length (s)', tmp, 'length', { min: 1, max: 36000, step: 1 })], [['Cancel'], ['Save', save, 'main']], { enter: true, focus: nameIn });
 }
 // Once a frame: the playhead and the time, the view following the playhead while it plays
 function drawTimelineHead() {
@@ -843,11 +840,10 @@ function dragKeys(e, T, z, c, el, items, inTime, held) {
     if (tl.id === T.id) tlApply(T, tlPos(), false);
   };
   const up = () => {
-    for (const t of ['pointermove', 'pointerup', 'pointercancel']) win.removeEventListener(t, t === 'pointermove' ? mv : up);
     tlDrag = false;
     if (moved) { commit({ lists: false }); tlKeysChanged(T); }
   };
-  win.addEventListener('pointermove', mv); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+  followPointer(win, mv, up);
 }
 // A box dragged over a clip's keys picks the ones in it (with Shift, as well as those picked); a click alone lets go
 function boxSelect(e, el, c) {
@@ -866,13 +862,12 @@ function boxSelect(e, el, c) {
     }
     for (const k of all) k.classList.toggle('sel', tlKeys.has(k._key));
   };
-  const up = () => { band.remove(); for (const t of ['pointermove', 'pointerup', 'pointercancel']) win.removeEventListener(t, t === 'pointermove' ? mv : up); };
+  const up = () => { band.remove(); };
   mv(e);
-  win.addEventListener('pointermove', mv); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+  followPointer(win, mv, up);
 }
 // A colour key's colour, in nouPix's colour picker beside the key: the band and the light follow as it is picked, one step
 // of undo when let go
-const TL_BAND = 14;
 function colorKeyPicker(T, z, c, cv, k, anchor) {
   const inp = tlCurveInput(cv);
   const repaint = () => {
@@ -921,14 +916,8 @@ function curveMenu(anchor, T, z, c) {
 // A key's value typed or chosen, as its control takes it
 function keyDialog(T, c, cv, k) {
   const tmp = { src: cv.kind === 'level' ? '' : cv.src, ctl: cv.kind === 'level' ? '' : cv.ctl, value: Array.isArray(k.v) ? k.v.slice() : k.v };
-  const close = () => bg.remove();
-  const save = () => { k.v = cv.kind === 'level' ? clamp(+tmp.value || 0, 0, 1) : tmp.value; close(); commit({ lists: false }); tlKeysChanged(T); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Key' },
-      h('header', null, tlCurveName(cv, tlCurveInput(cv)) + ' at ' + fmtTime(c.start + k.t)),
-      h('div', { class: 'mb' }, row('Value', valueEditor(tmp, fn => e => fn(e.target)))),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save'))));
-  uiDocNow().body.append(bg);
+  const save = () => { k.v = cv.kind === 'level' ? clamp(+tmp.value || 0, 0, 1) : tmp.value; commit({ lists: false }); tlKeysChanged(T); };
+  openBox(tlCurveName(cv, tlCurveInput(cv)) + ' at ' + fmtTime(c.start + k.t), row('Value', valueEditor(tmp, fn => e => fn(e.target))), [['Cancel'], ['Save', save, 'main']], { label: 'Key' });
 }
 // The audio's tempo and first downbeat (worked out with its waveform): the grid in bars from them
 function tlDetect(T, asked, A = T.audios[0]) {
@@ -981,12 +970,11 @@ function markerEl(T, m) {
       if (line) line.style.left = TL_LABEL + m.t * ui.tlZoom + 'px';
     };
     const up = () => {
-      for (const t of ['pointermove', 'pointerup', 'pointercancel']) win.removeEventListener(t, t === 'pointermove' ? mv : up);
       tlDrag = false;
       if (moved) { T.markers.sort((a, b) => a.t - b.t); commit({ lists: false }); refreshTimeline(); }
       else tlSeek(T, m.t);
     };
-    win.addEventListener('pointermove', mv); win.addEventListener('pointerup', up); win.addEventListener('pointercancel', up);
+    followPointer(win, mv, up);
   });
   el.addEventListener('dblclick', e => { e.stopPropagation(); markerDialog(T, m); });
   onRightClick(el, e => menu(e, [
@@ -1002,25 +990,18 @@ function markerEl(T, m) {
 // A marker's name (or one of the usual ones) and colour; a new one at a time
 function markerDialog(T, m, t) {
   const tmp = { name: m ? m.name : '', tag: m ? m.color : '' };
-  const close = () => bg.remove();
   const save = () => {
     const name = tmp.name.trim();
     if (m) { m.name = name || m.name; m.color = tmp.tag; commit({ lists: false }); refreshTimeline(); }
     else addMarker(T, t, name, tmp.tag);
-    close();
   };
   const nameIn = textInput(tmp, 'name', { aria: 'Marker name' });
   nameIn.placeholder = 'Marker ' + ((T.markers || []).length + 1);
-  nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') close(); });
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Marker' },
-      h('header', null, m ? 'Marker' : 'New marker at ' + fmtTime(t)),
-      h('div', { class: 'mb' }, row('Name', nameIn),
-        h('div', { class: 'tlpresets' }, MARKER_NAMES.map(n => h('button', { type: 'button', class: 'btn sm', onclick: () => { tmp.name = n; nameIn.value = n; nameIn.focus(); } }, n))),
-        row('Colour', tagSwatches(tmp, 'Marker colour', () => {}))),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: save }, m ? 'Save' : 'Add'))));
-  uiDocNow().body.append(bg);
-  nameIn.focus(); nameIn.select();
+  openBox(m ? 'Marker' : 'New marker at ' + fmtTime(t), [
+    row('Name', nameIn),
+    h('div', { class: 'tlpresets' }, MARKER_NAMES.map(n => h('button', { type: 'button', class: 'btn sm', onclick: () => { tmp.name = n; nameIn.value = n; nameIn.focus(); } }, n))),
+    row('Colour', tagSwatches(tmp, 'Marker colour', () => {}))],
+  [['Cancel'], [m ? 'Save' : 'Add', save, 'main']], { label: 'Marker', enter: true, focus: nameIn });
 }
 // M: a marker at the playhead while the timeline shows
 function tlMarkerKey(e) {
@@ -1138,8 +1119,8 @@ function zoomBar(T, dir) {
       }
       tlBarsSync(true);
     };
-    const up = () => { bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); bar.classList.remove('drag'); tlDrag = false; savePrefs(); };
-    bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+    const up = () => { bar.classList.remove('drag'); tlDrag = false; savePrefs(); };
+    followPointer(bar, mv, up);
   });
   return bar;
 }

@@ -107,7 +107,6 @@ function openScenesWindow() {
   midiCapture(d);   // learning picks a scene or a playlist there too
   // the keys that play: 1–9 the selected zone's scenes (Shift cuts), B blackout; and undo, redo, save
   w.addEventListener('keydown', e => {
-    if ($('.modal-bg', d) && e.key === 'Escape') { $('.modal-bg', d).remove(); return; }   // a dialog there, even from its field
     if (typingIn(e.target) || $('.modal-bg', d)) return;
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), digit = /^Digit([1-9])$/.exec(e.code);
     if (e.key === 'Escape' && midi.learn.on) midiSetLearn(false);
@@ -156,7 +155,6 @@ function openPanelWindow(k) {
   if (k === 'timeline') { d.addEventListener('keydown', tlDeleteKey, true); d.addEventListener('keydown', tlMarkerKey, true); }
   d.addEventListener('focusout', () => setTimeout(() => { if (k === 'timeline' ? tlPending && !tlDrag : cuesPending) panelRefresh(k); }), true);
   w.addEventListener('keydown', e => {
-    if ($('.modal-bg', d) && e.key === 'Escape') { $('.modal-bg', d).remove(); return; }
     if (typingIn(e.target) || $('.modal-bg', d)) return;
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
@@ -308,7 +306,8 @@ function tabsInView(row) {
   const strip = row && row.querySelector('.tabstrip'), on = strip && strip.querySelector('.on');
   if (!strip) return;
   requestAnimationFrame(() => {
-    if (on) { const a = on.offsetLeft - strip.offsetLeft, b = a + on.offsetWidth; if (a < strip.scrollLeft) strip.scrollLeft = a - 24; else if (b > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = b - strip.clientWidth + 24; }
+    // (with the buttons after it that say where its panel goes)
+    if (on) { const next = on.nextElementSibling, end = next && next.matches('.mplaces') ? next : on, a = on.offsetLeft - strip.offsetLeft, b = end.offsetLeft - strip.offsetLeft + end.offsetWidth; if (a < strip.scrollLeft) strip.scrollLeft = a - 24; else if (b > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = b - strip.clientWidth + 34; }
     if (strip._hshow) strip._hshow();
   });
 }
@@ -338,12 +337,11 @@ function initSides() {
       };
       const mv = ev => { x = ev.clientX; if (!raf) raf = requestAnimationFrame(apply); };
       const up = () => {
-        for (const t of ['pointermove', 'pointerup', 'pointercancel']) grip.removeEventListener(t, t === 'pointermove' ? mv : up);
         if (raf) { cancelAnimationFrame(raf); apply(); }
         grip.classList.remove('on'); holdStage(false); savePrefs();
       };
       holdStage(true, true);
-      grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+      followPointer(grip, mv, up);
     });
   }
 }
@@ -387,21 +385,10 @@ function sceneMenu(anchor, z, sc) {
   ]);
 }
 function editScene(sc) {
-  const tmp = { name: sc.name, fade: sc.fade, tag: sc.tag || '' };
-  const close = () => bg.remove();
-  const save = () => { sc.name = tmp.name.trim() || sc.name; sc.fade = tmp.fade; if (tmp.tag) sc.tag = tmp.tag; else delete sc.tag; close(); commit(); };
-  const nameIn = textInput(tmp, 'name', { aria: 'Scene name' });
-  nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Edit scene' },
-      h('header', null, 'Scene'),
-      h('div', { class: 'mb' },
-        row('Name', nameIn),
-        numRow('Fade (s)', tmp, 'fade', { min: 0, max: 60, step: 0.1 }),
-        row('Colour', tagSwatches(tmp, 'Scene colour', () => {}))),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save'))));
-  uiDocNow().body.append(bg);   // in the window it was asked for from
-  nameIn.focus(); nameIn.select();
+  const tmp = { name: sc.name, fade: sc.fade, tag: sc.tag || '' }, nameIn = textInput(tmp, 'name', { aria: 'Scene name' });
+  const save = () => { sc.name = tmp.name.trim() || sc.name; sc.fade = tmp.fade; if (tmp.tag) sc.tag = tmp.tag; else delete sc.tag; commit(); };
+  openBox('Scene', [row('Name', nameIn), numRow('Fade (s)', tmp, 'fade', { min: 0, max: 60, step: 0.1 }), row('Colour', tagSwatches(tmp, 'Scene colour', () => {}))],
+    [['Cancel'], ['Save', save, 'main']], { label: 'Edit scene', enter: true, focus: nameIn });
 }
 // A fade time on a button (a scene's, a playlist step's): drag it sideways to change it (Shift = ×10), click it to type
 // one, or use the arrow keys. 0 cuts. It works the same while that scene plays, so a fade can be tried and changed at
@@ -451,11 +438,10 @@ function fadeControl(tile, o) {
       set(v0 + (ev.clientX - x0) * rate * (ev.shiftKey ? 10 : 1));
     };
     const up = () => {
-      el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
       tile.draggable = true; el.classList.remove('scrub');
       if (!moved) type(); else if (o.get() !== v0 || a0 !== !!(o.auto && o.auto())) commit(); else renderDock();
     };
-    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    followPointer(el, mv, up);
   });
   el.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); type(); }
@@ -463,7 +449,7 @@ function fadeControl(tile, o) {
   });
   return el;
 }
-function sceneTile(z, sc, i, keys, look) {
+function sceneTile(z, sc, i, keys) {
   const live = z.scene === sc.id;
   const edited = live && !sameContents(sc.layers, z.layers);   // other contents: changes to the same ones go in by themselves (keepScenes)
   const inLists = z.playlists.filter(pl => pl.steps.some(st => st.scene === sc.id)).length;
@@ -486,7 +472,7 @@ function sceneTile(z, sc, i, keys, look) {
   tile.querySelector('.t').insertBefore(tile.querySelector(':scope > .ftag'), tile.querySelector('.t > .x'));   // its tag on the top line, before ⋯
   tile.addEventListener('click', e => goScene(z, sc, e.shiftKey));
   onRightClick(tile, e => sceneMenu(at(e), z, sc));
-  tile.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tile) { e.preventDefault(); goScene(z, sc, e.shiftKey); } });
+  onEnter(tile, e => goScene(z, sc, e.shiftKey));
   tile.addEventListener('dragstart', e => { e.dataTransfer.setData(dragType('scene'), z.id + ':' + sc.id); e.dataTransfer.effectAllowed = 'copyMove'; tile.classList.add('dragging'); });
   tile.addEventListener('dragend', () => tile.classList.remove('dragging'));
   tile.addEventListener('dragover', e => { if (!e.dataTransfer.types.includes(dragType('scene'))) return; e.preventDefault(); tile.classList.add('drop'); });
@@ -532,7 +518,6 @@ function renderScenes(body, where = 'dock') {
   const xf = xfZones(), pair = [null, null];
   for (const z of project.zones.slice().reverse()) {
     const side = xf ? xf.indexOf(z) : -1;
-    const look = lookOf(z.layers);
     const p = z._play, cur = playingList(z), state = cur && p.on ? ' playing' : cur && !p.ended ? ' paused' : '';
     const lists = h('button', { class: 'gbtn plbtn' + state + (ui.playlistOpen[z.id] ? ' on' : ''), type: 'button', html: ICONS.playlist,
       title: !z.playlists.length ? `New playlist for ${z.name}…` : (cur ? `${cur.name} is ${p.on ? 'playing' : p.ended ? 'stopped' : 'paused'}. ` : '') + (ui.playlistOpen[z.id] ? 'Fold the playlist' : 'Open the playlist'),
@@ -547,18 +532,19 @@ function renderScenes(body, where = 'dock') {
     const stop = () => h('button', { class: 'btn sm icon zstop', type: 'button', disabled: !z.layers.length && !z.scene, 'aria-label': 'Stop ' + z.name,
       title: `Stop ${z.name}: its content fades to black over ${fmtV(project.settings.fade)} s (the fade for new scenes, in Settings)`, html: '<svg viewBox="0 0 12 12" width="10" height="10"><rect x="1" y="1" width="10" height="10" fill="currentColor"/></svg>',
       onclick: e => { e.stopPropagation(); stopZone(z); } });
+    const store = () => gbtn({ text: '+ Store', cls: 'zstore', title: `Store ${z.name}'s current layers as a new scene`, onclick: e => { e.stopPropagation(); storeScene(z); } });
     // beside the stage the scenes wrap in a grid, under a one-line head as A's and B's
     const wrap = where === 'side' && side < 0;
     const head = side >= 0 || wrap ? h('div', { class: 'zhead compact' + (z === sel ? ' sel' : ''), title: side >= 0 ? `${z.name}: click to select. Its slider is the most it reaches; the X-Fader mixes within it.` : `${z.name}: click to select. The slider is the zone's opacity, its master.`, onclick: () => selectZone(z) },
       h('div', { class: 'zt' }, zoneTag(z), side >= 0 ? h('span', { class: 'xftag' }, side ? 'B' : 'A') : null, h('span', { class: 'nm' }, z.name),
         zoneOpacityInput(z, 110), h('span', { class: 'mono muted', 'data-zone-pct': z.id }, pct(z.opacity)), lists, stop(),
-        h('button', { class: 'gbtn zstore', type: 'button', title: `Store ${z.name}'s current layers as a new scene`, onclick: e => { e.stopPropagation(); storeScene(z); } }, '+ Store')))
+        store()))
     : h('div', { class: 'zhead' + (z === sel ? ' sel' : ''), title: `${z.name}: click to select. The slider is the zone's opacity, its master.`, onclick: () => selectZone(z) },
       h('div', { class: 'zt' }, zoneTag(z), h('span', { class: 'nm' }, z.name),
         xfDriven(z) ? h('span', { class: 'xftag', title: 'On the X-Fader: it mixes within this level' }, z.id === project.xfade.a ? 'A' : 'B') : null,
         h('span', { class: 'mono muted', 'data-zone-pct': z.id }, pct(z.opacity)), lists, stop()),
       h('div', { class: 'zc' }, zoneOpacityInput(z, 80),
-        h('button', { class: 'gbtn zstore', type: 'button', title: `Store ${z.name}'s current layers as a new scene`, onclick: e => { e.stopPropagation(); storeScene(z); } }, '+ Store')));
+        store()));
     // the zone's head stays put; its scenes scroll sideways beside it
     const tiles = h('div', { class: 'stiles' });
     const r = h('div', { class: 'scenerow' + (z === sel ? ' sel' : '') + (side >= 0 ? ' xfcol' : '') + (wrap ? ' wrap' : '') }, head, side >= 0 || wrap ? tiles : hscroller(tiles, 'scenes:' + z.id));
@@ -574,7 +560,7 @@ function renderScenes(body, where = 'dock') {
     });
     r.addEventListener('dragleave', e => { if (!r.contains(e.relatedTarget)) r.classList.remove('drop-in'); });
     r.addEventListener('drop', e => { r.classList.remove('drop-in'); const d = e.dataTransfer.getData(dragType('scene')); if (!d || e.defaultPrevented) return; e.preventDefault(); moveScene(d, z); });
-    z.scenes.forEach((sc, i) => tiles.append(sceneTile(z, sc, i, z === sel, look)));
+    z.scenes.forEach((sc, i) => tiles.append(sceneTile(z, sc, i, z === sel)));
     if (!z.scenes.length) tiles.append(h('span', { class: 'rowhint' }, `No scenes yet. Set up ${z.name}'s layers in the Content tab, then + Store.`));
     const block = h('div', { class: 'zoneblock' + (z === sel ? ' sel' : ''), 'data-zone': z.id }, r, playlistArea(z));
     if (side >= 0) pair[side] = block; else rows.append(block);
@@ -625,7 +611,7 @@ function showTile(o, k, cls, t, s, play) {
   midiButton(tile, (k === 'cues' ? 'cl:' : 'tlp:') + o.id);
   tile.querySelector('.t').insertBefore(tile.querySelector(':scope > .ftag'), tile.querySelector('.t > .x'));
   tile.addEventListener('click', play);
-  tile.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tile) { e.preventDefault(); play(); } });
+  onEnter(tile, play);
   onRightClick(tile, e => showTileMenu(at(e), o, k));
   return tile;
 }
@@ -708,23 +694,17 @@ function showTileMenu(anchor, o, k) {
 function tileOptions(o, k) {
   const own = k === 'cues' ? cueListZones(o) : tlZones(o), tmp = { stop: o.tile.stop, keep: new Set(o.tile.keep) };
   const others = project.zones.slice().reverse().filter(z => !own.has(z.id));
-  const close = () => bg.remove();
-  const save = () => { setTileOptions(o, tmp.stop, [...tmp.keep]); close(); };
   const list = h('div', { class: 'tkeep' });
   const draw = () => list.replaceChildren(...(others.length ? others.map(z => h('label', { class: 'checkrow' + (tmp.stop ? '' : ' off') },
     h('input', { type: 'checkbox', checked: tmp.keep.has(z.id), disabled: !tmp.stop, onchange: e => { if (e.target.checked) tmp.keep.add(z.id); else tmp.keep.delete(z.id); } }), zoneTag(z), z.name))
     : [h('p', { class: 'note' }, `It plays on every zone.`)]));
   draw();
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': o.name + ' in Scenes' },
-      h('header', null, o.name),
-      h('div', { class: 'mb' },
-        h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', checked: tmp.stop, 'aria-label': 'Stop the other zones when it starts', onchange: e => { tmp.stop = e.target.checked; draw(); } }),
-          'Stop the other zones when it starts'),
-        h('p', { class: 'note' }, `They fade out over the fade for new scenes. Tick the ones that keep playing:`),
-        list),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save'))));
-  uiDocNow().body.append(bg);
+  openBox(o.name, [
+    h('label', { class: 'checkrow' }, h('input', { type: 'checkbox', checked: tmp.stop, 'aria-label': 'Stop the other zones when it starts', onchange: e => { tmp.stop = e.target.checked; draw(); } }),
+      'Stop the other zones when it starts'),
+    h('p', { class: 'note' }, `They fade out over the fade for new scenes. Tick the ones that keep playing:`),
+    list],
+  [['Cancel'], ['Save', () => setTileOptions(o, tmp.stop, [...tmp.keep]), 'main']], { label: o.name + ' in Scenes' });
 }
 // The crossfader, while it is on: A's preview and zone, the fader, B's zone and preview
 function xfadeStrip() {
@@ -856,11 +836,10 @@ function renderPatch(body) {
   const c = ctrlById(ui.selCtrl);
   const edit = h('div', { class: 'ctrl-edit' });
   if (c) renderCtrlEditor(edit, c);
-  else edit.append(h('div', { class: 'empty' }, 'Add a controller for each Art-Net or sACN device your LEDs are wired to.'));
+  else edit.append(h('div', { class: 'empty' }, 'Add a controller for each device your LEDs are wired to, or let Discovery find them.'));
   body.append(h('div', { class: 'patch' }, list, edit));
 }
 function renderCtrlEditor(edit, c) {
-  const f = (label, el, title) => h('label', { class: 'f', title }, h('span', null, label), el);
   const small = (el, w) => { el.style.width = w + 'px'; return el; };
   const ipIn = textInput(c, 'ip', { aria: 'IP address', onInput: (v, el) => { el.classList.toggle('bad', !parseIP(v)); markPatch(); }, onCommit: () => { commit(); } });
   ipIn.classList.toggle('bad', !parseIP(c.ip));
@@ -892,12 +871,10 @@ function renderCtrlEditor(edit, c) {
       seg([['artnet', 'Art-Net'], ['sacn', 'sACN'], ['ddp', 'DDP']], c.protocol, v => { c.protocol = v; ensureChains(c); markPatch(); commit(); })),
     ddp && bridge.hello && !bridgeDdp() ? h('span', { class: 'note warn' }, 'This version of the bridge does not send DDP.') : null);
   edit.append(devLine);
-  // always there (DDP has no universes), so it doesn't come and go with the pixel type or the fixtures
-  const skipMatters = !ddp;
+  // always there but on DDP, which has no universes, so it doesn't come and go with the pixel type or the fixtures
   // (how the device numbers universes, Counts from, is in Output settings)
-  const numbering = () => [
-    skipMatters ? h('div', { class: 'skiprow' }, h('label', { class: 'checkrow', for: 'ctrlSkip' }, skip, 'Skip ch 511–512'),
-      h('span', { class: 'info', tabindex: 0, role: 'img', 'aria-label': SKIP_INFO, 'data-tip': 'Skip ch 511–512|' + SKIP_INFO }, 'i')) : null];
+  const numbering = ddp ? [] : [h('div', { class: 'skiprow' }, h('label', { class: 'checkrow', for: 'ctrlSkip' }, skip, 'Skip ch 511–512'),
+    h('span', { class: 'info', tabindex: 0, role: 'img', 'aria-label': SKIP_INFO, 'data-tip': 'Skip ch 511–512|' + SKIP_INFO }, 'i'))];
   // 2. Patch mode: three icons, what each is told on pointing at it; the i opens the help
   const MODES = [['universes', 'byUni', 'Patch mode: Unis|A number of universes per output.', 'Unis'], ['pixels', 'byPx', 'Patch mode: Pix|A number of pixels per output: nouPix works out the universes.', 'Pix'],
     ['manual', 'byHand', 'Patch mode: Man|No outputs: each fixture its own address.', 'Man']].filter(([m]) => !(ddp && m === 'universes') && !(c.maker === 'wled' && m !== 'pixels'));
@@ -908,7 +885,7 @@ function renderCtrlEditor(edit, c) {
     h('button', { class: 'pinfo', type: 'button', 'aria-label': 'How patching works', 'data-tip': 'How patching works', onclick: patchHelp }, 'i'));
   // the patch mode and Skip ch 511–512 go with the protocol, on the device's line: one line whatever the mode and the
   // window's width (wrapping when narrow), no line of its own in Manual, nothing pushed to the far edge
-  devLine.append(patchBy, ...numbering());
+  devLine.append(patchBy, ...numbering);
   if (!manual) {
     // 3. the outputs as a sentence: 16 outputs × 400 px RGB, each its own
     // Same for all, ticked at first: one count for every output; off, each output's own on its line
@@ -942,7 +919,7 @@ function renderCtrlEditor(edit, c) {
       ordered ? spinNum(run, 'v', { int: true, min: 1, max: 512, prefix: 'ch', aria: 'Start channel', onCommit: onStruct }) : null,
     ));
   }
-  const coach = patchHint(c);
+  const coach = patchCoach();
   if (coach) edit.append(coach);
   if (patchConflicts.length) edit.append(h('div', { class: 'conflict' }, (usesDdp() || /share channels/.test(patchConflicts[0]) ? 'Clash: ' : 'Universe clash: ') + patchConflicts[0] + (patchConflicts.length > 1 ? ` (+${patchConflicts.length - 1} more)` : '')));
   if (c.mode === 'manual') { manualPatch(edit, c); return; }
@@ -1111,14 +1088,8 @@ function discover() {
 let discoveryEl = null;
 function openDiscovery() {
   if (discoveryEl && discoveryEl.isConnected) return;
-  const close = () => { bg.remove(); discoveryEl = null; };
-  const body = h('div', { class: 'mb nodes' });
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal xwide', role: 'dialog', 'aria-label': 'Discovery' },
-      h('header', null, 'Discovery'), body,
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Done'))));
-  discoveryEl = body;
-  uiDocNow().body.append(bg);
+  discoveryEl = h('div', { class: 'mb nodes' });
+  openBox('Discovery', discoveryEl, [['Done']], { cls: 'xwide', onClose: () => { discoveryEl = null; } });
   updateDiscoveryUI();
   if (bridge.connected && !bridge.nodes.size) discover();   // a first look at once
 }
@@ -1246,27 +1217,8 @@ const MAKERS = [
 const makerOf = n => MAKERS.find(m => (m.oem && n.oem === m.oem) || m.re.test(`${n.shortName || ''} ${n.longName || ''}`));
 // A short window offering a few ways, each a button with a word under it; Esc or a click outside leaves things as they are
 function chooseBox(title, text, options) {
-  const D = uiDocNow(), close = () => { bg.remove(); D.removeEventListener('keydown', key, true); };
-  const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal note choose', role: 'dialog', 'aria-label': title },
-      h('header', null, title), h('div', { class: 'mb' }, h('p', null, text),
-        h('div', { class: 'ways' }, ...options.map(o => h('button', { class: 'btn way', type: 'button', onclick: () => { close(); o.fn(); } }, h('b', null, o.label), o.note ? h('small', null, o.note) : null)))),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Later'))));
-  D.body.append(bg);
-  D.addEventListener('keydown', key, true);
-  bg.querySelector('.btn.way').focus();
-}
-// Advatek's devices (PixLite…) and their Advatek Assistant count Art-Net universes from 1, where Art-Net, and nouPix,
-// count from 0: worth saying when one is added, before its outputs are matched to the patch. (On sACN both count from 1.)
-const isAdvatek = n => /pixlite|advatek/i.test(`${n.shortName || ''} ${n.longName || ''}`);
-function advatekNote(u) {
-  const plus = list => universeList(list.map(x => x + 1));
-  noteBox('This device counts universes from 1',
-    'Its setup tool shows Art-Net universe 0 as universe 1. nouPix shows universes as they are sent, from 0.',
-    'So subtract 1 from the numbers in its setup tool: its universe 1 is universe 0 here, its 16 is 15 here.',
-    ...(u.length ? [`This device listens on universes ${universeList(u)}: ${plus(u)} in its setup tool.`] : []),
-    'On sACN both count from 1, so the numbers are the same.');
+  const ways = options.map(o => h('button', { class: 'btn way', type: 'button', onclick: () => { box.close(); o.fn(); } }, h('b', null, o.label), o.note ? h('small', null, o.note) : null));
+  const box = openBox(title, [h('p', null, text), h('div', { class: 'ways' }, ways)], [['Later']], { cls: 'tell choose', focus: ways[0] });
 }
 // A WLED tells exactly how it receives (its JSON API): one output of its LEDs, by pixels, from its universe and
 // address, whole pixels per universe as WLED expects; refreshing a known one sets all that again
@@ -1297,20 +1249,7 @@ function universeList(u) {
   return parts.join(', ');
 }
 
-// What a controller's mode is for, told on pointing at the i beside the patch mode (a click opens the help)
-function patchModeTip(c) {
-  const what = PATCH_MODE_TIPS[c.mode];
-  return `${what[0]}|${what[1]} Click for which mode fits your device.`;
-}
 // The three steps, until the user says they've got it
-function patchHint(c) {
-  return patchCoach();
-}
-const PATCH_MODE_TIPS = {
-  universes: ['Universes per output', 'Type how many universes each output has and where each starts (universe and channel), as on the device\'s page, then drag fixtures onto the outputs.'],
-  pixels: ['Pixels per output', 'Type the pixels each output has, as on the device\'s page: nouPix works out the universes. Then drag fixtures onto the outputs.'],
-  manual: ['Manual', 'No outputs: drag fixtures onto this controller; each takes the next free address, which you change in the Inspector.']
-};
 function patchCoach() {
   if (ui.patchHelped) return null;
   const coach = h('div', { class: 'pcoach' },
@@ -1324,7 +1263,6 @@ function patchCoach() {
       h('button', { class: 'btn sm', type: 'button', onclick: patchHelp }, 'How patching works')));
   return coach;
 }
-// The rows of the help: what the device's page looks like, and the mode that matches it
 // The three patch modes, as the help tells them: what you set, what nouPix does, where we've seen them
 const PATCH_WAYS = [
   ['byUni', 'Unis', 'Auto-patch by universes.', 'Set how many universes each output has and where each starts (universe and channel). Drag fixtures onto an output: nouPix patches them one after another.', 'For devices whose setup page asks for universes per output.'],
@@ -1332,19 +1270,12 @@ const PATCH_WAYS = [
   ['byHand', 'Man', 'Full control.', 'No outputs. Drag fixtures onto the controller: each takes the next free address. Then set any fixture\'s universe and channel yourself, in the Inspector.', 'For advanced users: large rigs over many universes, an existing patch to copy over, DMX fixtures behind a node.']
 ];
 function patchHelp() {
-  const D = uiDocNow();
-  const close = () => bg.remove();
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal phelp', role: 'dialog', 'aria-label': 'Patch mode' },
-      h('header', null, 'Patch mode'),
-      h('div', { class: 'mb' },
-        ...PATCH_WAYS.map(([ic, word, what, how, seen]) => h('div', { class: 'pmode' },
-          h('span', { class: 'pm', html: lineIcon(ic) + `<b>${word}</b>` }),
-          h('div', null, h('p', null, h('b', null, what), ' ', how), h('p', { class: 'seen' }, seen)))),
-        h('p', { class: 'note' }, 'Set the mode as the device\'s own setup page is. A device that numbers universes from 1: Output settings → Universe numbers.')),
-      h('footer', null, h('button', { class: 'btn primary', type: 'button', onclick: close }, 'OK'))));
-  D.body.append(bg);
-  bg.querySelector('.btn.primary').focus();
+  openBox('Patch mode', [
+    PATCH_WAYS.map(([ic, word, what, how, seen]) => h('div', { class: 'pmode' },
+      h('span', { class: 'pm', html: lineIcon(ic) + `<b>${word}</b>` }),
+      h('div', null, h('p', null, h('b', null, what), ' ', how), h('p', { class: 'seen' }, seen)))),
+    h('p', { class: 'note' }, 'Set the mode as the device\'s own setup page is. A device that numbers universes from 1: Output settings → Universe numbers.')],
+  [['OK', null, 'main']], { cls: 'phelp' });
 }
 // On an output's line: its own count (Same for all off), its first universe, its universes, or its start (typed)
 function outControls(c, o, startOnly) {
@@ -1421,24 +1352,16 @@ function pixelTypeCheck(ids, c) {
   const kinds = [...new Set(odd.map(BPP))], want = PX_TYPES[c.chPx] || c.chPx + ' ch';
   const name = odd.length === 1 ? odd[0].name : `${odd.length} fixtures`;
   const theirs = kinds.length === 1 ? PX_TYPES[kinds[0]] || kinds[0] + ' ch' : 'of other kinds';
-  const D = uiDocNow(), close = () => bg.remove();
   const toFixtures = () => {
     const bits = c.chPx >= 6 ? 16 : 8, n = c.chPx / (bits === 16 ? 2 : 1);
     for (const f of odd) { f.order = orderFor(f.order, n); f.bits = bits; }
-    markPatch(); commit(); renderRight(); close();
+    markPatch(); commit(); renderRight();
     toast(`${name} set to ${want}.`);
   };
-  const toCtrl = () => { c.chPx = kinds[0]; markPatch(); commit(); renderRight(); close(); toast(`${c.name} set to ${PX_TYPES[kinds[0]]} pixels.`); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal note', role: 'dialog', 'aria-label': 'Pixel type' },
-      h('header', null, 'Check the pixel type'),
-      h('div', { class: 'mb' }, h('p', null, `${name} ${odd.length === 1 ? 'is' : 'are'} ${theirs}, but ${c.name} is set to ${want} pixels. If they don't match, the colours shift along the output.`)),
-      h('footer', null,
-        h('button', { class: 'btn', type: 'button', onclick: close }, 'Leave it'),
-        kinds.length === 1 && PX_TYPES[kinds[0]] ? h('button', { class: 'btn', type: 'button', onclick: toCtrl }, `Controller to ${PX_TYPES[kinds[0]]}`) : null,
-        h('button', { class: 'btn primary', type: 'button', onclick: toFixtures }, `Fixture${odd.length > 1 ? 's' : ''} to ${want}`))));
-  D.body.append(bg);
-  bg.querySelector('.btn.primary').focus();
+  const toCtrl = () => { c.chPx = kinds[0]; markPatch(); commit(); renderRight(); toast(`${c.name} set to ${PX_TYPES[kinds[0]]} pixels.`); };
+  openBox('Check the pixel type', h('p', null, `${name} ${odd.length === 1 ? 'is' : 'are'} ${theirs}, but ${c.name} is set to ${want} pixels. If they don't match, the colours shift along the output.`),
+    [['Leave it'], kinds.length === 1 && PX_TYPES[kinds[0]] && [`Controller to ${PX_TYPES[kinds[0]]}`, toCtrl], [`Fixture${odd.length > 1 ? 's' : ''} to ${want}`, toFixtures, 'main']],
+    { cls: 'tell', label: 'Pixel type' });
 }
 // A place fixtures can be dropped on (dragged from the list or the Patch tab)
 function dropFixtures(el, onDrop) {
