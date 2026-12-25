@@ -15,10 +15,17 @@ try:
     page = get('/')[2].decode()
     import re
     files = re.findall(r'(?:src|href)="((?:js|css)/[^"]+)"', page)
-    check("the page loads its styles (fonts.css, app.css, paint.css) and 47 scripts", len(files) == 50 and files[:3] == ['css/fonts.css', 'css/app.css', 'css/paint.css'], files)
+    check("the page loads its styles (fonts.css, app.css, paint.css) and 48 scripts", len(files) == 51 and files[:3] == ['css/fonts.css', 'css/app.css', 'css/paint.css'], files)
     for f in files:
         st, ct, body = get('/' + f)
         check(f"/{f} is served as {'CSS' if f.endswith('.css') else 'JavaScript'}", st == 200 and (('css' in ct) if f.endswith('.css') else ('javascript' in ct)) and body == open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), f), 'rb').read(), (st, ct))
+    # the scripts share one scope: a name declared at the top of two of them would be one hiding the other (or stop the page)
+    top, root = {}, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for f in [f for f in files if f.startswith('js/') and 'vendor' not in f and 'builtins' not in f]:
+        for l in open(os.path.join(root, f)):
+            m = re.match(r'(?:async )?function\*? ([\w$]+)|(?:const|let|var|class) ([\w$]+)', l)
+            if m: top.setdefault(m.group(1) or m.group(2), []).append(f)
+    check("no name is declared in two of them", not [k for k, v in top.items() if len(v) > 1], {k: v for k, v in top.items() if len(v) > 1})
     for f in [l.split('url(')[1].split(')')[0] for l in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'css', 'fonts.css')) if 'url(' in l]:
         st, ct, body = get('/css/' + f)
         check(f"/css/{f} is served as a font", st == 200 and ct == 'font/woff2' and len(body) > 5000)
