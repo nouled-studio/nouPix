@@ -176,9 +176,10 @@ function fixtureMenu(e, f, pick) {
     lines.length && ['Reverse direction', () => { lines.forEach(x => { x.reverse = !x.reverse; }); markGeom(); commit(); renderRight(); }],
     [ui.outputMode !== 'content' ? 'Stop highlight' : 'Highlight', toggleIdentify, { key: 'I' }],
     '-',
-    ['Bring to front', () => restackSel(true)],
-    ['Send to back', () => restackSel(false)],
-    [one ? 'New zone around it' : 'New zone around them', () => addZone(fixtureRect(sel, 6))],
+    // (the canvas's own: what lies over what, and zones)
+    !in3d() && ['Bring to front', () => restackSel(true)],
+    !in3d() && ['Send to back', () => restackSel(false)],
+    !in3d() && [one ? 'New zone around it' : 'New zone around them', () => addZone(fixtureRect(sel, 6))],
     '-',
     ['Patch to', null, { sub: patchToItems(sel) }],
     patched.length && ['Show in Patch', () => showInPatch(patched[0])],

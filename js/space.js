@@ -141,6 +141,14 @@ function move3(f, d) {
   if (f.p3) { f.p3 = f.p3.map((v, i) => r3(v + d[i % 3])); return; }
   f.t3.x = r3(f.t3.x + d[0]); f.t3.y = r3(f.t3.y + d[1]); f.t3.z = r3(f.t3.z + d[2]);
 }
+// A fixture k times as long along an axis (0 X, 1 Y, 2 Z), what is at c staying there; a dot or a drawing only moves
+function scale3(f, axis, k, c) {
+  make3(f);
+  const to = v => r3(c + (v - c) * k);
+  if (f.type === 'line') { f.a3[axis] = to(f.a3[axis]); f.b3[axis] = to(f.b3[axis]); return; }
+  if (f.p3) { f.p3 = f.p3.map((v, i) => (i % 3 === axis ? to(v) : v)); return; }
+  f.t3['xyz'[axis]] = to(f.t3['xyz'[axis]]);
+}
 // Turns a fixture by deg degrees about an axis through the point c (right-handed: about Y, X turns towards -Z)
 function turn3(f, axis, deg, c) {
   make3(f);

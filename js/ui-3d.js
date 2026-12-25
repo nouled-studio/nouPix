@@ -214,16 +214,17 @@ function drawCables(shown, where) {
 function drawLabels3(shown, where) {
   if (!ui.showLabels && !where) return;
   ctx.save(); ctx.font = '500 11px ' + FONT_UI;
-  for (const { f, sp } of shown) {
-    const n = f._n, m = n >> 1, at = where && where.get(f.id), sel = ui.sel.has(f.id);
+  // the nearest first, and where many would cover each other only those with room (labelRoom); a few selected always
+  const room = labelRoom(), few = ui.sel.size <= 6, first = few ? shown.filter(s => ui.sel.has(s.f.id)) : [];
+  for (const { f, sp } of [...first, ...shown.slice().reverse().filter(s => !first.includes(s))]) {
+    const n = f._n, m = n >> 1, at = where && where.get(f.id), sel = ui.sel.has(f.id), must = (few && sel) || ui.hoverFx === f.id;
     const x = sp[2 * m] + 8, y = sp[2 * m + 1] - 8;
-    if (at) {
+    if (at && room(x, y, '00·00', must)) {
       ctx.font = '600 10px ' + FONT_MONO; ctx.fillStyle = at.color;
       ctx.fillText(`${at.o + 1}·${at.i + 1}`, x, y);
-      if (!ui.showLabels) continue;
       ctx.font = '500 11px ' + FONT_UI;
     }
-    if (!ui.showLabels) continue;
+    if (!ui.showLabels || !room(x, y + (at ? 13 : 0), f.name, must)) continue;
     ctx.fillStyle = sel ? SC.canvasSel : fxTag(f) || SC.canvasInk; ctx.globalAlpha = f.enabled ? 0.9 : 0.5;
     ctx.fillText(f.name, x, y + (at ? 13 : 0));
     ctx.globalAlpha = 1;
@@ -439,6 +440,7 @@ function dbl3(sx, sy) {
 function set3dView(on) {
   ui.view3 = !!on;
   markGeom(); rebuildGeometry();   // (places in space worked out now that the view uses them)
+  if (ui.rightTab === 'inspector') renderRight();   // (what it offers is the view's)
   if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
   savePrefs(); update3dUI(); redrawStage();
 }
@@ -682,38 +684,47 @@ function shapeDialog(id) {
   bg.querySelector('input').focus();
 }
 
-/* ---------- the Inspector: a fixture's place in space ---------- */
-// Only once it matters: in the 3D view, or for fixtures already placed in space
+/* ---------- the Inspector: a place in space ---------- */
+const turn3By = { deg: 90 };   // how far X, Y and Z turn the selection, as last typed
+// How long a path is in space, through its points and, closed, back to its first
+const long3 = f => { const P = f.closed && !f.each ? f.p3.concat(f.p3.slice(0, 3)) : f.p3; let l = 0; for (let i = 3; i < P.length; i += 3) l += Math.hypot(P[i] - P[i - 3], P[i + 1] - P[i - 2], P[i + 2] - P[i - 1]); return l; };
+// Where the selection is in space, how big it is and which way it is turned: in the 3D view all there is to arrange (the
+// canvas's Arrange and Geometry only change the drawing there); on the canvas only for fixtures placed in space. One strip by
+// its two ends and its length, a drawing by its place and turn, anything else, several or a path, by the box around it
 function space3Section(sel) {
   if (!sel.length || !(in3d() || sel.some(has3))) return null;
   const kids = [], one = sel.length === 1 ? sel[0] : null, live = () => { markGeom(); redrawStage(); };
   const o = { onInput: live, onCommit: () => commit({ lists: false }), step: 1 };
-  const xyz = (obj, label, extra) => row(label, ...['x', 'y', 'z'].map(k => numInput(obj, k, Object.assign({ prefix: k.toUpperCase(), aria: `${label} ${k.toUpperCase()}` }, o, extra))));
+  const xyz = (obj, label, extra, letters = ['X', 'Y', 'Z']) => row(label, ...['x', 'y', 'z'].map((k, q) => numInput(obj, k, Object.assign({ prefix: letters[q], aria: `${label} ${letters[q]}` }, o, extra))));
+  const three = (get, set) => ({ get x() { return get(0); }, set x(v) { set(0, v); }, get y() { return get(1); }, set y(v) { set(1, v); }, get z() { return get(2); }, set z(v) { set(2, v); } });
   if (one && one.type === 'line') {
-    const end = (k, two) => {
-      const get = () => one[k] || toWorld(two ? one.x2 : one.x1, two ? one.y2 : one.y1), set = (q, v) => { make3(one); one[k][q] = v; };
-      return { get x() { return r3(get()[0]); }, set x(v) { set(0, v); }, get y() { return r3(get()[1]); }, set y(v) { set(1, v); }, get z() { return r3(get()[2]); }, set z(v) { set(2, v); } };
-    };
-    kids.push(xyz(end('a3', false), 'Start'), xyz(end('b3', true), 'End'));
-  } else if (one && one.p3) {
-    // a path from a model: where its middle is; typing moves the whole of it
-    const mid = () => { const B = bounds3([one]); return B ? B.c : [0, 0, 0]; };
-    const M = { get x() { return r3(mid()[0]); }, set x(v) { move3(one, [v - mid()[0], 0, 0]); markGeom(); rebuildGeometry(); }, get y() { return r3(mid()[1]); }, set y(v) { move3(one, [0, v - mid()[1], 0]); markGeom(); rebuildGeometry(); }, get z() { return r3(mid()[2]); }, set z(v) { move3(one, [0, 0, v - mid()[2]]); markGeom(); rebuildGeometry(); } };
-    kids.push(xyz(M, 'Position'));
-  } else if (one) {
+    const end = k => one[k] || (k === 'a3' ? toWorld(one.x1, one.y1) : toWorld(one.x2, one.y2)), at = k => three(q => r3(end(k)[q]), (q, v) => { make3(one); one[k][q] = v; });
+    const S = { get length() { return r3(v3.far(end('a3'), end('b3'))); }, set length(v) { make3(one); const l = v3.far(one.a3, one.b3); if (l > 0) one.b3 = v3.to(one.a3, one.b3, v / l).map(r3); } };
+    const pitch = h('span', { class: 'readonly' }), say = () => { pitch.textContent = one._n > 1 ? `pitch ${fmtV(r3(S.length / (one._n - 1)))}` : ''; };
+    say(); binders.push(say);
+    kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(S, 'length', { ...o, min: 0.1, aria: 'Length in space', onInput: () => { live(); syncInspector(); } }), pitch));
+  } else if (one && !one.p3) {
     // its position (x, y, z) or its rotation (rx, ry, rz) as X, Y, Z; lying flat it reads where it is drawn, unturned
-    const T = keys => ({
-      get x() { return r3(one.t3 ? one.t3[keys[0]] : keys[0] === 'x' ? toWorld(...center2(one))[0] : 0); }, set x(v) { make3(one); one.t3[keys[0]] = v; },
-      get y() { return r3(one.t3 ? one.t3[keys[1]] : keys[1] === 'y' ? toWorld(...center2(one))[1] : 0); }, set y(v) { make3(one); one.t3[keys[1]] = v; },
-      get z() { return r3(one.t3 ? one.t3[keys[2]] : 0); }, set z(v) { make3(one); one.t3[keys[2]] = v; } });
+    const T = keys => three(q => r3(one.t3 ? one.t3[keys[q]] : keys[q] === 'x' || keys[q] === 'y' ? toWorld(...center2(one))[q] : 0), (q, v) => { make3(one); one.t3[keys[q]] = v; });
     kids.push(xyz(T(['x', 'y', 'z']), 'Position'));
     if (one.type !== 'dot') kids.push(xyz(T(['rx', 'ry', 'rz']), 'Rotation °', { min: -180, max: 180 }));   // (a dot turned is the same dot)
+  } else {
+    // the box around it: where its middle is, and how wide, high and deep (from its middle, its height from its floor). Each
+    // number typed starts from how it was before
+    const list = one ? sel : sel.filter(f => !f.locked), Z = [0, 0, 0], box = () => bounds3(sel) || { lo: Z, hi: Z, c: Z, size: Z };
+    let was = null;
+    const from = () => was || (was = { B: box(), of: list.map(keep3) }), done = { onInput: () => { markGeom(); rebuildGeometry(); redrawStage(); }, onCommit: () => { was = null; commit({ lists: false }); } };
+    if (!sel.every(f => f._p3)) rebuildGeometry();
+    kids.push(xyz(three(q => r3(box().c[q]), (q, v) => { const W = from(), d = Z.slice(); d[q] = v - W.B.c[q]; list.forEach((f, i) => { back3(f, W.of[i]); move3(f, d); }); }), 'Position', done));
+    if (sel.every(f => f.type === 'line' || f.type === 'dot' || f.p3)) {
+      const size = xyz(three(q => r3(box().size[q]), (q, v) => { const W = from(), s = W.B.size[q]; if (s > 1e-6) list.forEach((f, i) => { back3(f, W.of[i]); scale3(f, q, v / s, q === 1 ? W.B.lo[1] : W.B.c[q]); }); }), 'Size', { ...done, min: 0.1 }, ['W', 'H', 'D']);
+      size.querySelectorAll('input').forEach((el, q) => { if (!(box().size[q] > 1e-6)) el.disabled = true; });   // flat that way: nothing to stretch
+      kids.push(size);
+    }
   }
-  const b = (t, fn, title) => h('button', { class: 'btn sm', type: 'button', title, onclick: fn }, t);
-  kids.push(row('Turn 90°', h('div', { class: 'turn3' },
-    b('X', () => turn3Sel('x', 90), 'Turn 90° about X, through the middle of the selection'),
-    b('Y', () => turn3Sel('y', 90), 'Turn 90° about Y (upright), through the middle of the selection'),
-    b('Z', () => turn3Sel('z', 90), 'Turn 90° about Z, through the middle of the selection'),
-    sel.some(has3) ? b('Flat', layFlatSel, 'Lay flat again, as drawn on the canvas') : null)));
+  const b = (t, fn, title) => h('button', { class: 'btn sm', type: 'button', title, onclick: fn }, t), flat = sel.some(has3) ? b('Flat', layFlatSel, 'Lay flat again, as drawn on the canvas') : null;
+  const about = { X: 'X', Y: 'Y (upright)', Z: 'Z' }, by = numInput(turn3By, 'deg', { min: -360, max: 360, step: 1, aria: 'Turn by, in degrees' });
+  if (one && one.type === 'dot') { if (flat) kids.push(row('', h('div', { class: 'turn3' }, flat))); }
+  else kids.push(row('Turn °', h('div', { class: 'turn3' }, by, ...Object.keys(about).map(a => b(a, () => turn3Sel(a.toLowerCase(), numOr(turn3By.deg, 90)), `Turn by this much about ${about[a]}, through the middle of the selection`)), flat)));
   return sec('In space', ...kids);
 }

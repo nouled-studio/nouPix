@@ -535,12 +535,15 @@ function drawView() {
   // The pixels: with many on screen, the content seen through their circles (dotsMasked); with few (zoomed in), or
   // while Highlight shows its patterns, each dot in the colour it sends
   if (!dotsMasked()) for (const f of project.fixtures) drawDots(f);
+  const room = labelRoom(), named = (f, isSel) => ui.showLabels && (z > 0.35 || isSel) && (!isSel || ui.sel.size <= 6 || ui.hoverFx === f.id);
+  for (const f of project.fixtures) if (ui.sel.has(f.id) && named(f, true)) { const b = fixtureBounds(f), [lx, ly] = toS(b.x0, b.y0); room(lx, ly - 7, f.name, true); }   // (the selected ones' names first)
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;
     if (((isSel && ui.sel.size <= 6) || ui.showWiring) && f._n > 1) drawWiring(f, col);
-    if (ui.showLabels && (z > 0.35 || isSel) && (!isSel || ui.sel.size <= 6 || hov)) {
+    if (named(f, isSel)) {
       const b = fixtureBounds(f);
       const [lx, ly] = toS(b.x0, b.y0);
+      if (!isSel && !room(lx, ly - 7, f.name, hov)) continue;
       // over the black canvas a name is light, as in the black look; outside it, in the white look, dark
       const onCanvas = lx >= ox && lx <= ox + W * z && ly - 7 >= oy && ly - 7 <= oy + H * z;
       ctx.save(); ctx.shadowBlur = 0;
@@ -690,6 +693,18 @@ function stageLook(again = false) {
   SC = { sel: v('--sel'), selInk: v('--sel-ink'), first: v('--danger'), pick: v('--warn'), text: v('--text'), text2: v('--text2'), muted: v('--muted'),
     line2: v('--line2'), bg0: v('--bg0'), bg1: v('--bg1'), canvas: v('--canvas'), dot: v('--dot'), dotEdge: v('--dot-edge'), handle: v('--bg1'),
     out: v('--stage-out'), halo: v('--stage-halo') === 'none' ? '' : v('--stage-halo'), canvasInk: v('--canvas-ink'), canvasSel: v('--canvas-sel') };
+}
+// Room for names on the stage: each asks for the place it would take (from x on the baseline y, about as wide as its text) and
+// gets it where no other is written yet, or anyway (must: one selected or pointed at). Zoomed in, the rest have room too
+function labelRoom() {
+  const cells = new Map();
+  return (x, y, text, must) => {
+    const w = text.length * 6 + 4, around = [];
+    for (let i = Math.floor(x / 80); i <= Math.floor((x + w) / 80); i++) for (let j = Math.floor((y - 11) / 16); j <= Math.floor((y + 3) / 16); j++) { const k = i + '|' + j; if (!cells.has(k)) cells.set(k, []); around.push(cells.get(k)); }
+    if (!must && around.some(c => c.some(r => x < r[0] + r[2] && x + w > r[0] && Math.abs(y - r[1]) < 13))) return false;
+    for (const c of around) c.push([x, y, w]);
+    return true;
+  };
 }
 // #rrggbb at an opacity
 const withAlpha = (c, a) => /^#[0-9a-f]{6}$/i.test(c) ? `rgba(${parseInt(c.slice(1, 3), 16)},${parseInt(c.slice(3, 5), 16)},${parseInt(c.slice(5, 7), 16)},${a})` : c;
