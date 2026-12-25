@@ -43,6 +43,7 @@ try:
     check("the stage bar's buttons stay where they are", pg.locator('#btnRight').bounding_box()['x'] == right_at, [right_at, pg.locator('#btnRight').bounding_box()['x']])
     check("the toggle shows the rig in space, the drawing tools hidden", ev("in3d() && $('#v3d').checked && $('#rail').classList.contains('in3d')"))
     check("its hint once", ev("ui.seen3") is True)
+    check("its numbers with the decimals there is room for", ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)") == ['341.3', '-341', '12.35', '-1235', '0'], ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)"))
     check("the Inspector shows a fixture's place in space in the 3D view", pg.locator('#rightBody .sec h3', has_text='In space').count() == 1)
     ev("setTool('line')"); frame()
     check("a drawing tool goes back to the canvas", not ev("in3d()") and ev("ui.tool") == 'line')
@@ -54,7 +55,10 @@ try:
 
     # ---- 3. a cube from + Add 3D
     ev("olm.loadProject(JSON.parse(JSON.stringify(blankProject('Cube'), replacer)))"); frame()
-    ev("set3dView(true)"); pg.click('#btnAddFx'); frame(); menu_click('Cube')
+    flat_how = pg.inner_text('#fxList'); ev("set3dView(true)"); frame(); how = pg.inner_text('#fxList')
+    seen = ev("(() => { drawView(); const c = $('#view'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height * 0.8 | 0).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 45) n++; return n; })()")
+    check("nothing in it yet: a floor in the 3D view, and how to begin there, on the canvas its tools", seen > 1500 and '+ Add 3D' in how and 'pick a tool' in flat_how, [seen, how, flat_how])
+    pg.click('#btnAddFx'); frame(); menu_click('Cube')
     pg.fill('.modal input[aria-label="Pixels each"]', '30'); pg.click('#shapeOk'); frame(); ev("set3dView(false)"); frame()
     cube = ev("project.fixtures.map(f => ({ n: f.name, a: f.a3, b: f.b3, px: f.pixels, g: f.group }))")
     check("+ Add 3D → Cube: twelve strips of the pixels asked, as one group named Cube", len(cube) == 12 and all(c['px'] == 30 for c in cube) and len({c['g'] for c in cube}) == 1

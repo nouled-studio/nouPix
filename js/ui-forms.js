@@ -7,16 +7,17 @@ let binders = [];
 function syncInspector() { for (const b of binders) b(); }
 const row = (label, ...ctl) => h('div', { class: 'row' }, typeof label === 'string' ? h('span', { class: 'lbl' }, label) : label, ctl.length > 1 ? h('div', { class: 'pair' }, ctl) : ctl[0]);
 const sec = (title, ...kids) => h('div', { class: 'sec' }, title ? h('h3', null, title) : null, kids);
+// A number to type (o.fmt: how it is written, where there is little room)
 function numInput(obj, key, o = {}) {
-  const inp = h('input', { type: 'number', step: o.step ?? 1, value: fmtV(obj[key]), id: o.id, 'aria-label': o.aria || o.prefix || key });
+  const say = o.fmt || fmtV, inp = h('input', { type: 'number', step: o.step ?? 1, value: say(obj[key]), id: o.id, 'aria-label': o.aria || o.prefix || key });
   const set = v => { if (!isFinite(v)) return; if (o.int) v = Math.round(v); obj[key] = clamp(v, o.min ?? -1e9, o.max ?? 1e9); if (o.onInput) o.onInput(obj[key]); };
   inp.addEventListener('input', () => set(parseFloat(inp.value)));
-  inp.addEventListener('change', () => { inp.value = fmtV(obj[key]); if (o.onCommit) o.onCommit(); });
+  inp.addEventListener('change', () => { inp.value = say(obj[key]); if (o.onCommit) o.onCommit(); });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
   let before = null;
-  shiftWheel(inp, n => { if (before === null) before = obj[key]; set(notchFrom(obj[key], n, o.step ?? 1)); inp.value = fmtV(obj[key]); syncInspector(); },
+  shiftWheel(inp, n => { if (before === null) before = obj[key]; set(notchFrom(obj[key], n, o.step ?? 1)); inp.value = say(obj[key]); syncInspector(); },
     () => { const was = before; before = null; if (was !== null && obj[key] !== was && o.onCommit) o.onCommit(); });
-  binders.push(() => { if (document.activeElement !== inp) inp.value = fmtV(obj[key]); });
+  binders.push(() => { if (document.activeElement !== inp) inp.value = say(obj[key]); });
   return o.prefix ? h('div', { class: 'inp' }, h('b', null, o.prefix), inp) : inp;
 }
 // Shift + scroll over a slider or a number changes it a notch at a time; without Shift the panel scrolls as usual.

@@ -16,11 +16,12 @@ function cam3() {
   if (!ui.cam3 || ui.cam3.pid !== project.id) { ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0], pid: project.id }; fit3d(); }
   return ui.cam3;
 }
+// The room an empty 3D view shows the floor of: what the first shape added, a cube, fills
+const ROOM3 = { lo: [-200, -200, -200], hi: [200, 200, 200], c: [0, 0, 0], size: [400, 400, 400] };
 // The rig in the middle, at a distance that shows all of it
 function fit3d() {
   const C = ui.cam3 || (ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0] });
-  const B = bounds3(project.fixtures.filter(f => f._p3));
-  if (!B) { C.t = [0, 0, 0]; C.dist = Math.max(project.settings.compW, project.settings.compH) * 1.6; return; }
+  const B = bounds3(project.fixtures.filter(f => f._p3)) || ROOM3;
   C.t = B.c.slice();
   C.dist = Math.max(200, Math.hypot(...B.size) * 1.5);
   C.n = project.fixtures.length;
@@ -102,7 +103,7 @@ function draw3d() {
   ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
   const { list: shown, B } = project3(C, M);
   pick3 = shown;
-  if (B) drawFloor(C, M, B);
+  drawFloor(C, M, B || ROOM3);
   drawAxes(M);
   const patching = ui.showWiring, where = patching ? patchPlaces() : null;
   for (const s of shown) drawLine3(s, where);
@@ -441,6 +442,7 @@ function set3dView(on) {
   ui.view3 = !!on;
   markGeom(); rebuildGeometry();   // (places in space worked out now that the view uses them)
   if (ui.rightTab === 'inspector') renderRight();   // (what it offers is the view's)
+  if (!project.fixtures.length) renderFxList();   // (how to begin, too)
   if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
   savePrefs(); update3dUI(); redrawStage();
 }
@@ -690,6 +692,8 @@ function shapeDialog(id) {
 
 /* ---------- the Inspector: a place in space ---------- */
 const turn3By = { deg: 90 };   // how far X, Y and Z turn the selection, as last typed
+// A number with as many of its decimals as three on a line leave room for
+const short3 = v => [2, 1, 0].map(d => String(+v.toFixed(d))).find((s, d) => s.length <= 5 || d === 2);
 // How long a path is in space, through its points and, closed, back to its first
 const long3 = f => { const P = f.closed && !f.each ? f.p3.concat(f.p3.slice(0, 3)) : f.p3; let l = 0; for (let i = 3; i < P.length; i += 3) l += Math.hypot(P[i] - P[i - 3], P[i + 1] - P[i - 2], P[i + 2] - P[i - 1]); return l; };
 // Where the selection is in space, how big it is and which way it is turned: in the 3D view all there is to arrange (the
@@ -699,7 +703,7 @@ function space3Section(sel) {
   if (!sel.length || !(in3d() || sel.some(has3))) return null;
   const kids = [], one = sel.length === 1 ? sel[0] : null, live = () => { markGeom(); redrawStage(); };
   const o = { onInput: live, onCommit: () => commit({ lists: false }), step: 1 };
-  const xyz = (obj, label, extra, letters = ['X', 'Y', 'Z']) => row(label, ...['x', 'y', 'z'].map((k, q) => numInput(obj, k, Object.assign({ prefix: letters[q], aria: `${label} ${letters[q]}` }, o, extra))));
+  const xyz = (obj, label, extra, letters = ['X', 'Y', 'Z']) => row(label, ...['x', 'y', 'z'].map((k, q) => numInput(obj, k, Object.assign({ prefix: letters[q], aria: `${label} ${letters[q]}`, fmt: short3 }, o, extra))));
   const three = (get, set) => ({ get x() { return get(0); }, set x(v) { set(0, v); }, get y() { return get(1); }, set y(v) { set(1, v); }, get z() { return get(2); }, set z(v) { set(2, v); } });
   if (one && one.type === 'line') {
     const end = k => one[k] || (k === 'a3' ? toWorld(one.x1, one.y1) : toWorld(one.x2, one.y2)), at = k => three(q => r3(end(k)[q]), (q, v) => { make3(one); one[k][q] = v; });

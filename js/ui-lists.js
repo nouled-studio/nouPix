@@ -48,7 +48,7 @@ function groupRow(g, m, whole) {
 function renderFxList() {
   const ul = $('#fxList');
   if (!project.fixtures.length) {
-    ul.replaceChildren(emptyRow('No fixtures yet: pick a tool on the stage and drag.'));
+    ul.replaceChildren(emptyRow(in3d() ? 'No fixtures yet: add a shape with + Add 3D, or import a 3D model or a list of pixels.' : 'No fixtures yet: pick a tool on the stage and drag.'));
     return;
   }
   const groups = new Map(project.groups.map(g => [g.id, { g, m: [], whole: false }]));
