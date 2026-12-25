@@ -594,7 +594,7 @@ function drawMapPreview() {
   if (!s) return;
   const { c, w, h: hh, px } = s, C = ui.cam3 || {}, S = project.space, key = [w, hh, px, geomVersion, project.id, C.yaw, C.pitch, JSON.stringify(S)].join('|');
   if (mapPrev.key !== key) { mapPrev.key = key; mapPrev.plan = mapPlan(w, hh, px); }
-  const t0 = performance.now(), P = mapPrev.plan, hair = (path, a) => { c.strokeStyle = withAlpha(SC.canvasSel, a); c.lineWidth = px; c.stroke(path); }, bright = D => i => Math.max(D[3 * i], D[3 * i + 1], D[3 * i + 2]);
+  const t0 = performance.now(), P = mapPrev.plan, hair = (path, a) => { c.strokeStyle = withAlpha(SC.canvasSel, a); c.lineWidth = px; c.stroke(path); };
   c.fillStyle = SC.canvas; c.fillRect(0, 0, w, hh);
   if (mixer.ok && !mixer.lost()) { c.globalAlpha = 0.5; c.drawImage(mixer.canvas, P.x, P.y, P.cw, P.ch); c.globalAlpha = 1; }
   if (P.box) hair(P.box, 0.3);
@@ -602,25 +602,28 @@ function drawMapPreview() {
   c.strokeStyle = c.fillStyle = SC.canvasSel; c.lineWidth = P.thin; c.stroke(P.lines);
   for (let i = 0; i < P.dots.length; i += 3) { const q = P.dots[i + 2]; c.fillRect(P.dots[i] - q / 2, P.dots[i + 1] - q / 2, q, q); }
   c.fillStyle = SC.line2; c.fillRect(P.half, 0, px, hh);
-  // the rig: its strips faint, then the light on them
+  // the rig: its strips faint, then the light over them: each colour at its fullest, as see-through as it is dim, so a
+  // light going down sinks into the faint strip (in its own dark colour it would be darker than a strip that is off, and
+  // a slow fade would end in a flash)
+  const light = (D, i, k) => {
+    const r = D[3 * i] & 248, g = D[3 * i + 1] & 248, b = D[3 * i + 2] & 248, m = Math.max(r, g, b), full = v => Math.round(v * 255 / m);
+    return m ? `rgba(${full(r)},${full(g)},${full(b)},${(k * m / 255).toFixed(3)})` : '';
+  };
   hair(P.base, 0.28);
   c.lineWidth = P.light;
   let col = '', ex = NaN, ey = NaN;
   const end = () => { if (col) c.stroke(); col = ''; };
   for (const g of P.segs) {
-    const D = g.f._disp;
-    if (!D || bright(D)(g.i) < 6) { end(); continue; }
-    const now = `rgba(${D[3 * g.i] & 248},${D[3 * g.i + 1] & 248},${D[3 * g.i + 2] & 248},${(0.6 + 0.4 * g.z).toFixed(1)})`;
+    const D = g.f._disp, now = D ? light(D, g.i, Math.round(6 + 4 * g.z) / 10) : '';
+    if (!now) { end(); continue; }
     if (now !== col) { end(); col = now; c.strokeStyle = now; c.beginPath(); ex = NaN; }
     if (g.ax !== ex || g.ay !== ey) c.moveTo(g.ax, g.ay);
     c.lineTo(g.bx, g.by); ex = g.bx; ey = g.by;
   }
   end();
-  for (const p of P.pts) {
-    const D = p.f._disp, lit = D && bright(D)(p.i) >= 6;
-    c.fillStyle = lit ? `rgba(${D[3 * p.i] | 0},${D[3 * p.i + 1] | 0},${D[3 * p.i + 2] | 0},${(0.45 + 0.55 * p.z).toFixed(1)})` : withAlpha(SC.canvasSel, 0.22);
-    c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-  }
+  const spot = p => c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  c.fillStyle = withAlpha(SC.canvasSel, 0.22); P.pts.forEach(spot);
+  for (const p of P.pts) { const D = p.f._disp, now = D ? light(D, p.i, Math.round(4.5 + 5.5 * p.z) / 10) : ''; if (now) { c.fillStyle = now; spot(p); } }
   const t1 = performance.now();
   Object.assign(mapPrev, { at: frameIndex, t: t1, cost: (mapPrev.cost || 0) * 0.7 + (t1 - t0) * 0.3 });
 }

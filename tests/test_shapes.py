@@ -102,6 +102,14 @@ try:
     ev("() => { undo(); setSpace({ map: 'flat', axis: 'z' }); drawMapPreview(); }"); wait(300); f = ev(look)
     check("another mapping, another picture: seen from the front, no box", not f['box'] and f['white'] != m['white'], [f['white'], m['white']])
     t = ev("() => { const at = mapPrev.at; return new Promise(r => setTimeout(() => r([at, mapPrev.at, viewFrame !== undefined]), 700)); }"); check("it moves with the output's frames", t[1] > t[0], t)
+    # its LEDs from full to black: how bright the rig's side is at each step
+    fade = """() => { const c = $('.mapprev canvas'), x = c.getContext('2d'), X = Math.ceil(mapPrev.plan.half * devicePixelRatio) + 2;
+      return [255, 200, 128, 64, 32, 16, 10, 8, 7, 6, 5, 3, 1, 0].map(v => { for (const f of project.fixtures) for (let i = 0; i < f._n; i++) f._disp.set([v, v * 0.75, v * 0.45], 3 * i);
+        drawMapPreview(); const d = x.getImageData(X, 0, c.width - X, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += Math.max(d[i], d[i + 1], d[i + 2]); return +(4 * s / d.length).toFixed(3); }); }"""
+    down = lambda L: all(a >= b for a, b in zip(L, L[1:])) and L[0] > 2 * L[-1] > 0
+    strips = ev(fade); ev("""() => { project.fixtures = Array.from({ length: 40 }, (_, i) => newFixture('dot', { id: 'D' + i, cx: 200 + 12 * i, cy: 300, size: 8, t3: { x: 12 * i - 240, y: 90 * Math.sin(i / 4), z: 60 * Math.cos(i / 4), rx: 0, ry: 0, rz: 0 } }));
+      markGeom(); markPatch(); commit(); rebuildGeometry(); renderRight(); }"""); wait(400); dots = ev(fade)
+    check("a slow fade sinks into the faint strips, with no flash at its end: the rig's side is never brighter for darker LEDs, strips and dots", down(strips) and down(dots), [strips, dots])
     ev("ui.rightTab = 'inspector'; renderRight()"); wait(300); check("another tab open, it is drawn no more", ev("mapPrev") is None)
     check("no errors on the page", not errs, errs[:4]); br.close()
 finally:
