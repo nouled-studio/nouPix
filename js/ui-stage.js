@@ -1108,7 +1108,7 @@ function stageMenu(e, sx, sy) {
 }
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
-cv.addEventListener('pointerleave', () => { if (!drag) { ui.hoverFx = null; ui.hoverPx = null; ui.cursor = null; redrawStage(); } });
+cv.addEventListener('pointerleave', () => { if (!drag) { ui.hoverFx = null; ui.hoverPx = null; ui.cursor = null; hot3 = ''; redrawStage(); } });
 cv.addEventListener('dblclick', e => {
   if (in3d()) { dbl3(...evPos(e)); return; }
   if (ui.tool === 'zone') {

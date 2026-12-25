@@ -2,7 +2,7 @@
 # the stage bar; orbit, the axes as points of view, pick, move), the mapping onto the rig in the Content tab (Canvas,
 # Flat, Frontal, Cubic, Cylindrical, Spherical), a cube from + Add 3D (the other shapes: test_shapes.py), patching through Patch to (in the order
 # clicked, in runs over a controller's outputs), the Output run, the Inspector's place in space, files and their repair.
-import os, sys, time, json
+import math, os, sys, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
 from playwright.sync_api import sync_playwright
@@ -157,6 +157,35 @@ try:
     a1 = ev("project.fixtures.find(f => f.name === 'Top front').a3")
     check("the Y arrow moves it straight up, nothing else", a1[1] > a0[1] and a1[0] == a0[0] and a1[2] == a0[2], (a0, a1))
     ev("undo()"); frame()
+    # rings: turning by dragging, about the axes that do something
+    rings = lambda: ev("handles3.filter(h => h.kind === 'turn').map(h => 'XYZ'[h.q])")
+    strip = "project.fixtures.find(f => f.name === 'Top front')"; of = lambda: ev(f"[...{strip}.a3, ...{strip}.b3]")
+    check("a strip lying along X: a ring to turn it about Y and one about Z, none about itself", rings() == ['Y', 'Z'], rings())
+    def ring(axis, off):   # a point of an axis's ring, so many degrees from the one closest to the eye
+        return ev("([q, off]) => { const h = handles3.find(h => h.kind === 'turn' && h.q === q), C = cam3(), M = camM(C), at = a => proj3(C, M, ringAt(h.c, q, h.r, a * Math.PI / 180)); let a = 0; for (let i = 0; i < 360; i += 5) if (at(i)[2] < at(a)[2]) a = i; return at(a + off).slice(0, 2); }", ['XYZ'.index(axis), off])
+    s0 = of(); x, y = ring('Y', 25); h0 = ev("hist.idx")
+    pg.mouse.move(r0[0] + x, r0[1] + y); frame(); hot = ev("[hot3, cv.style.cursor]")
+    pg.mouse.down(); pg.mouse.move(r0[0] + x + 20, r0[1] + y, steps=4); pg.mouse.move(r0[0] + x + 45, r0[1] + y - 4, steps=4); frame()
+    during = ev("[drag3.deg, handles3.length]"); pg.mouse.up(); frame(); s1 = of(); mid = lambda s: [(s[i] + s[i + 3]) / 2 for i in range(3)]; length = lambda s: math.dist(s[:3], s[3:])
+    check("pointed at, the ring lights up; dragged, it turns the strip about Y round its middle, as long as before, one step of undo", hot == ['turn1', 'grab'] and 10 < abs(during[0]) < 90 and s1[1] == s0[1] and s1[4] == s0[4]
+          and math.dist(mid(s0), mid(s1)) < .01 and abs(length(s1) - length(s0)) < .01 and s1[2] != s0[2] and ev("hist.idx") == h0 + 1, [hot, during, s1])
+    want = abs(math.degrees(math.atan2(s1[5] - s1[2], s1[3] - s1[0]))); check("by the angle it said, in whole degrees", abs(want - abs(during[0])) < .1 and during[0] == round(during[0]) and rings() == ['X', 'Y', 'Z'], [want, during, rings()])
+    ev("undo()"); frame(); check("undo turns it back", of() == s0, of())
+    x, y = ring('Z', 25); pg.mouse.move(r0[0] + x, r0[1] + y); pg.keyboard.down('Shift'); pg.mouse.down(); degs = []
+    for i in range(12): pg.mouse.move(r0[0] + x + 4 * i, r0[1] + y - 5 * i); degs.append(ev("drag3.deg"))
+    pg.mouse.up(); pg.keyboard.up('Shift'); frame(); check("with Shift, in steps of 15°", len(set(degs)) >= 3 and all(d % 15 == 0 for d in degs) and of()[2] == s0[2], degs)
+    ev("undo(); setCamView('front'); fit3d()"); frame(); frame()
+    x, y = ring('Y', 30); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 30, r0[1] + y, steps=5); pg.mouse.move(r0[0] + x + 90, r0[1] + y + 3, steps=8); frame(); e1 = ev("drag3.deg")
+    pg.mouse.move(r0[0] + x, r0[1] + y, steps=8); frame(); e0 = ev("drag3.deg"); h0 = ev("hist.idx"); pg.mouse.up(); frame()
+    check("a ring seen from its edge turns evenly along its line, about a radian for its radius; back where it was held, nothing changed nor kept", 45 <= abs(e1) <= 60 and e0 == 0 and of() == s0 and ev("hist.idx") == h0, [e1, e0, of()])
+    ev("setCamView('iso'); ui.sel = new Set(project.fixtures.filter(f => f.group).map(f => f.id)); onSelection(); fit3d()"); frame(); frame(); all_rings = rings()
+    g0 = ev("project.fixtures.filter(f => f.group).map(f => f.a3.concat(f.b3))"); x, y = ring('X', 25); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 4, r0[1] + y + 40, steps=6); pg.mouse.up(); frame()
+    g1 = ev("project.fixtures.filter(f => f.group).map(f => f.a3.concat(f.b3))"); same_x = all(abs(a[0] - b[0]) < .01 and abs(a[3] - b[3]) < .01 for a, b in zip(g0, g1))
+    check("a group: a ring for each axis, all of it turned together about X", all_rings == ['X', 'Y', 'Z'] and g1 != g0 and same_x and all(abs(length(a) - length(b)) < .02 for a, b in zip(g0, g1)), all_rings)
+    ev("undo()"); frame()
+    ev("() => { project.fixtures.push(newFixture('dot', { id: 'DOT', cx: 500, cy: 300, size: 10, t3: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } })); ui.sel = new Set(['DOT']); markGeom(); rebuildGeometry(); onSelection(); }"); frame(); frame()
+    check("a dot has nothing to turn: arrows only", rings() == [] and ev("handles3.filter(h => h.kind === 'axis').length") >= 2)
+    ev("() => { project.fixtures = project.fixtures.filter(f => f.id !== 'DOT'); ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); setCamView('iso'); fit3d(); }"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
     check("the Content tab's Mapping shows its picture, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)

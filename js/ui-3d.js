@@ -234,23 +234,73 @@ function drawLabels3(shown, where) {
   ctx.restore();
 }
 
-/* ---------- handles: arrows to move along an axis, a strip's ends to drag onto corners ---------- */
-let handles3 = [];
-const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+/* ---------- handles: arrows to move along an axis, rings to turn about one, a strip's ends to drag onto corners ---------- */
+let handles3 = [], hot3 = '';   // hot3: the arrow or ring pointed at (its kind and axis)
+const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], RING3 = 90;   // RING3: the rings' radius on screen, outside the arrows
+// A point of the ring round an axis, its angle counted as turn3 turns (right-handed)
+const ringAt = (c, q, r, a) => { const p = c.slice(); p[(q + 1) % 3] += Math.cos(a) * r; p[(q + 2) % 3] += Math.sin(a) * r; return p; };
+// The rings, thin, their far half fainter: one for each axis that turning about does something, so a strip lying along an axis
+// has two and a dot none. While one is dragged, that one alone, with how far it has turned
+function drawRings3(C, M, B, c, d, s) {
+  const r = RING3 / s, most = Math.max(...B.size), T = drag3 && drag3.kind === 'turn' ? drag3 : null, cols = [SC.first, SC.canvasSel, SC.canvasInk];
+  if (!T && !(most > 0.5)) return;
+  AXIS3.forEach((_, q) => {
+    if (T ? T.q !== q : Math.max(B.size[(q + 1) % 3], B.size[(q + 2) % 3]) < most * 0.01) return;
+    const P = Array.from({ length: 73 }, (_, i) => proj3(C, M, ringAt(c, q, r, i * Math.PI / 36))), near = [], far = new Path2D(), front = new Path2D();
+    for (let i = 0; i < 72; i++) {
+      const [x0, y0, d0] = P[i], [x1, y1, d1] = P[i + 1];
+      if (d0 <= 0 || d1 <= 0) continue;
+      const on = (d0 + d1) / 2 <= d + r * 0.03, path = on ? front : far;
+      path.moveTo(x0, y0); path.lineTo(x1, y1);
+      if (on) near.push([x0, y0, x1, y1]);
+    }
+    const hot = T || hot3 === 'turn' + q;
+    ctx.strokeStyle = cols[q]; ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.18; ctx.lineWidth = 1; ctx.stroke(far);
+    ctx.globalAlpha = hot ? 1 : 0.6; ctx.lineWidth = hot ? 2.5 : 1.25; ctx.stroke(front);
+    ctx.globalAlpha = 1;
+    if (!T) { handles3.push({ kind: 'turn', q, near, c, r }); return; }
+    // how far: a sector from where it was grabbed, and the angle
+    const [cx, cy] = proj3(C, M, c), n = Math.max(1, Math.ceil(Math.abs(T.deg) / 5)), at = k => proj3(C, M, ringAt(c, q, r, T.a0 + T.deg * k / n * Math.PI / 180));
+    ctx.fillStyle = cols[q]; ctx.beginPath(); ctx.moveTo(cx, cy);
+    for (let k = 0; k <= n; k++) { const [x, y] = at(k); ctx.lineTo(x, y); }
+    ctx.closePath(); ctx.globalAlpha = 0.14; ctx.fill('evenodd');
+    ctx.globalAlpha = 0.7; ctx.lineWidth = 1; for (const k of [0, n]) { const [x, y] = at(k); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); }
+    ctx.globalAlpha = 1; ctx.font = '12px ' + FONT_MONO; ctx.fillStyle = SC.canvasSel; ctx.fillText(`${T.deg}°`, T.x + 16, T.y - 12);
+  });
+  ctx.lineCap = 'butt';
+}
+// Where a ring is held: the angle on it under the pointer. A ring seen nearly from its edge has no angle to speak of: there the
+// pointer runs along its near side instead, a radius for a radian
+function gripRing(q, c, r, sx, sy) {
+  const C = cam3(), M = camM(C), flat = Math.abs([M[6], M[7], M[8]][q]) < 0.3;
+  const P = Array.from({ length: 72 }, (_, i) => proj3(C, M, ringAt(c, q, r, i * Math.PI / 36)));
+  const best = by => P.reduce((b, p, i) => (by(p) < by(P[b]) ? i : b), 0) * Math.PI / 36;
+  if (!flat) { const a = angleOn(q, c, sx, sy); return { a0: a == null ? best(p => Math.hypot(p[0] - sx, p[1] - sy)) : a, run: null }; }
+  const a = best(p => p[2]), [x0, y0] = proj3(C, M, ringAt(c, q, r, a - 0.05)), [x1, y1] = proj3(C, M, ringAt(c, q, r, a + 0.05)), L = Math.hypot(x1 - x0, y1 - y0) || 1;
+  return { a0: best(p => Math.hypot(p[0] - sx, p[1] - sy)), run: [(x1 - x0) / L * 0.1 / L, (y1 - y0) / L * 0.1 / L] };
+}
+function angleOn(q, c, sx, sy) {
+  const p = onPlane(ray3(sx, sy), c, AXIS3[q]), u = (q + 1) % 3, v = (q + 2) % 3;
+  return p && Math.atan2(p[v] - c[v], p[u] - c[u]);
+}
 function drawHandles3(C, M) {
   handles3 = [];
   if (mappingLocked() || ui.tool !== 'select') return;
   const sel = selected().filter(f => !f.locked && f._p3);
   if (!sel.length) return;
-  const B = bounds3(sel), [cx, cy, d, s] = proj3(C, M, B.c);
+  // (what turns does so about where its middle was)
+  const B = bounds3(sel), T = drag3 && drag3.kind === 'turn' ? drag3 : null, c = T ? T.c : B.c, [cx, cy, d, s] = proj3(C, M, c);
   if (d <= 0) return;
   const len = 64 / s, cols = [SC.first, SC.canvasSel, SC.canvasInk];
-  ctx.save(); ctx.lineWidth = 2;
+  ctx.save();
+  if (T || !drag3 || drag3.kind === 'orbit' || drag3.kind === 'pan') drawRings3(C, M, B, c, d, s);
+  if (T) { ctx.restore(); return; }
   AXIS3.forEach((e, q) => {
     const [x1, y1, d1] = proj3(C, M, B.c.map((v, k) => v + e[k] * len));
     if (d1 <= 0 || Math.hypot(x1 - cx, y1 - cy) < 8) return;   // pointing at the camera: no use
     const a = Math.atan2(y1 - cy, x1 - cx);
-    ctx.strokeStyle = ctx.fillStyle = cols[q];
+    ctx.strokeStyle = ctx.fillStyle = cols[q]; ctx.lineWidth = hot3 === 'axis' + q ? 3 : 2;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x1 + Math.cos(a) * 8, y1 + Math.sin(a) * 8); ctx.lineTo(x1 + Math.cos(a + 2.6) * 7, y1 + Math.sin(a + 2.6) * 7); ctx.lineTo(x1 + Math.cos(a - 2.6) * 7, y1 + Math.sin(a - 2.6) * 7); ctx.fill();
     handles3.push({ kind: 'axis', q, x0: cx, y0: cy, x1, y1, len });
@@ -270,7 +320,11 @@ function drawHandles3(C, M) {
 function hitHandle3(sx, sy) {
   const end = handles3.find(hd => hd.kind === 'end' && Math.abs(hd.x - sx) <= 7 && Math.abs(hd.y - sy) <= 7);
   if (end) return end;
-  return handles3.find(hd => hd.kind === 'axis' && distSeg(sx, sy, hd.x0 + (hd.x1 - hd.x0) * 0.3, hd.y0 + (hd.y1 - hd.y0) * 0.3, hd.x1, hd.y1) <= 7) || null;
+  const arrow = handles3.find(hd => hd.kind === 'axis' && distSeg(sx, sy, hd.x0 + (hd.x1 - hd.x0) * 0.3, hd.y0 + (hd.y1 - hd.y0) * 0.3, hd.x1, hd.y1) <= 7);
+  if (arrow) return arrow;
+  let ring = null, near = 6;   // the closest ring, by its near half
+  for (const hd of handles3) if (hd.kind === 'turn') for (const g of hd.near) { const k = distSeg(sx, sy, ...g); if (k < near) { near = k; ring = hd; } }
+  return ring;
 }
 // Where fixtures start and end in space, on screen: corners to snap onto
 function endsOnScreen(skip) {
@@ -337,6 +391,12 @@ function down3(e, sx, sy) {
     cv.style.cursor = 'grabbing';
     return;
   }
+  if (hd && hd.kind === 'turn') {
+    const list = selected().filter(x => !x.locked), g = gripRing(hd.q, hd.c, hd.r, sx, sy);
+    drag3 = { kind: 'turn', q: hd.q, c: hd.c, ...g, last: g.run ? 0 : g.a0, sum: 0, deg: 0, sx, sy, x: sx, y: sy, origs: new Map(list.map(x => [x.id, keep3(x)])), moved: false };
+    cv.style.cursor = 'grabbing'; redrawStage();
+    return;
+  }
   if (hd && hd.kind === 'end') {
     drag3 = { kind: 'end', f: hd.f, k: hd.k, sx, sy, n: facingPlane(), p0: hd.p.slice(), orig: keep3(hd.f), ends: endsOnScreen(new Set([hd.f.id])), moved: false };
     cv.style.cursor = 'crosshair';
@@ -363,7 +423,8 @@ function down3(e, sx, sy) {
 }
 function move3d(e, sx, sy) {
   if (!drag3) {
-    const hd = hitHandle3(sx, sy), f = hd ? null : hit3(sx, sy), was = ui.hoverFx;
+    const hd = hitHandle3(sx, sy), f = hd ? null : hit3(sx, sy), was = ui.hoverFx, hot = hd && hd.kind !== 'end' ? hd.kind + hd.q : '';
+    if (hot !== hot3) { hot3 = hot; redrawStage(); }
     ui.hoverFx = f ? f.id : null;
     ui.hoverPx = f ? pixelAt3(sx, sy, f) : null;   // its address in the status bar
     cv.style.cursor = hd ? (hd.kind === 'end' ? 'crosshair' : 'grab') : f ? 'move' : gizmo3.some(q => Math.hypot(q.x - sx, q.y - sy) <= 9) ? 'pointer' : 'grab';
@@ -381,6 +442,16 @@ function move3d(e, sx, sy) {
   }
   const g = project.settings.grid, grid = v => (ui.snap && !e.altKey && g > 0 ? Math.round(v / g) * g : v);
   const apply = dl => { for (const [id, o] of d.origs) { const f = fxById(id); if (f) { back3(f, o); move3(f, dl); } } markGeom(); syncInspector(); redrawStage(); };
+  // turned by whole degrees, or steps of 15 with Shift, as on the canvas
+  if (d.kind === 'turn' && d.moved) {
+    const a = d.run ? (sx - d.sx) * d.run[0] + (sy - d.sy) * d.run[1] : angleOn(d.q, d.c, sx, sy);
+    if (a == null) return;
+    d.sum += wrap180((a - d.last) * 180 / Math.PI); d.last = a; d.x = sx; d.y = sy;
+    d.deg = e.shiftKey ? Math.round(d.sum / 15) * 15 : Math.round(d.sum);
+    for (const [id, o] of d.origs) { const f = fxById(id); if (f) { back3(f, o); if (d.deg) turn3(f, 'xyz'[d.q], d.deg, d.c); } }
+    markGeom(); syncInspector(); redrawStage();
+    return;
+  }
   if (d.kind === 'axis' && d.moved) {
     const t = grid(((sx - d.sx) * d.dir[0] + (sy - d.sy) * d.dir[1]) / d.ppu);
     apply(AXIS3[d.q].map(v => v * t));
@@ -420,7 +491,8 @@ function up3(e, sx, sy) {
   cv.style.cursor = '';
   if (d.kind === 'move' && !d.moved) clickPixel(pixelAt3(sx, sy, ui.sel.size === 1 ? selected()[0] : null));
   if (d.kind === 'orbit' && !d.moved && !d.add && ui.sel.size) { ui.sel.clear(); onSelection(); }
-  if ((d.kind === 'move' || d.kind === 'axis' || d.kind === 'end') && d.moved) { commit({ lists: false }); renderRight(); }
+  if ((d.kind === 'move' || d.kind === 'axis' || d.kind === 'end' || d.deg) && d.moved) { commit({ lists: false }); renderRight(); }
+  if (d.kind === 'turn') redrawStage();
   if (d.kind === 'pan' && d.button === 2 && !d.moved && e.type === 'pointerup') {
     const f = hit3(sx, sy);
     if (!f) spaceMenu(e); else if (!mappingLocked()) fixtureMenu(e, f, stagePick(f));
