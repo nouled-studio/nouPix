@@ -22,12 +22,12 @@ try:
     menu_click = lambda text: pg.locator('.menu button[role=menuitem]', has_text=text).last.click()
 
     # ---- 1. a project from before: a flat rig, the canvas as it was, nothing new on screen
-    ev("""(() => { const p = blankProject('Before'); delete p.space;
+    ev("""(() => { const p = blankProject('Before');
       p.fixtures.push(newFixture('line', { id: 'L', x1: 100, y1: 100, x2: 300, y2: 100, pixels: 10 }), newFixture('matrix', { id: 'M', cx: 600, cy: 300, w: 100, h: 100, cols: 4, rows: 4 }));
       olm.loadProject(JSON.parse(JSON.stringify(p, replacer))); ui.rightTab = 'content'; renderRight(); })()""")
     frame()
-    check("a project from before: the canvas mapping, nothing placed in space", ev("project.space.map === 'layout' && project.fixtures.every(f => !has3(f))"))
-    check("its pixels take their colours where they are drawn", ev("project.fixtures.every(f => f._smp === f._pts)"))
+    check("a project from before: the canvas mapping, nothing placed in space", ev("!mapped() && project.zones.every(z => !z.space) && project.fixtures.every(f => !has3(f))"))
+    check("its pixels take their colours where they are drawn", ev("project.fixtures.every(f => placesIn(project.zones[0], f) === f._pts)"))
     check("in 2D nothing is worked out in space: a flat project costs nothing more on a drag", ev("project.fixtures.every(f => f._p3 === null)"))
     check("asked for, each pixel is in space flat where drawn (X right, Y up, the canvas's middle at 0)",
           ev("(() => { const f = fxById('L'); f._p3 = fx3(f, f._pts); const W = project.settings.compW, H = project.settings.compH; return Math.abs(f._p3[0] - (100 - W / 2)) < 1e-3 && Math.abs(f._p3[1] - (H / 2 - 100)) < 1e-3 && f._p3[2] === 0; })()"))
@@ -72,12 +72,14 @@ try:
 
     # ---- 4. the mapping, in the Content tab
     ev("ui.sel.clear(); onSelection(); ui.rightTab = 'content'; renderRight()"); frame()
-    check("with the rig in space, Mapping shows in the Content tab under the zones, Canvas at first", ev("$('#mapping') && $('#mapping').value") == 'layout'
+    check("in 2D the Content tab has no Mapping, though the rig is in space", pg.locator('#mapping').count() == 0)
+    ev("set3dView(true)"); frame()
+    check("in the 3D view, Mapping shows in the Content tab under the zones, Canvas at first", ev("$('#mapping') && $('#mapping').value") == 'layout'
           and ev("$$('#rightBody .sec').findIndex(s => s.contains($('#mapping'))) === 1"))
-    inside = "project.fixtures.every(f => { const P = f._smp; for (let i = 0; i < P.length; i += 2) if (!(P[i] >= 0 && P[i] <= project.settings.compW && P[i + 1] >= 0 && P[i + 1] <= project.settings.compH)) return false; return true; })"
-    same = lambda name: f"(() => {{ const P = project.fixtures.find(f => f.name === '{name}')._smp; let d = 0; for (let i = 2; i < P.length; i += 2) d = Math.max(d, Math.hypot(P[i] - P[0], P[i + 1] - P[1])); return d; }})()"
+    inside = "project.fixtures.every(f => { const P = placesIn(project.zones[0], f); for (let i = 0; i < P.length; i += 2) if (!(P[i] >= 0 && P[i] <= project.settings.compW && P[i + 1] >= 0 && P[i + 1] <= project.settings.compH)) return false; return true; })"
+    same = lambda name: f"(() => {{ const P = placesIn(project.zones[0], project.fixtures.find(f => f.name === '{name}')); let d = 0; for (let i = 2; i < P.length; i += 2) d = Math.max(d, Math.hypot(P[i] - P[0], P[i + 1] - P[1])); return d; }})()"
     pg.select_option('#mapping', 'flat'); frame()
-    check("Flat, chosen in the Content tab: from the front at first, one step of undo", ev("project.space.map === 'flat' && project.space.axis === 'z'"))
+    check("Flat, chosen in the Content tab: from the front at first, one step of undo", ev("project.zones[0].space.map === 'flat' && project.zones[0].space.axis === 'z'"))
     check("only what Flat needs shows: From, Turn, Scale", pg.locator('#rightBody .row .lbl', has_text='From').count() == 1 and pg.locator('#rightBody .row', has_text='Scale').count() == 1)
     check("Flat from the front: a strip running front to back lands on one point, one across spreads", ev(same('Bottom left')) < 0.01 and ev(same('Bottom front')) > 100, (ev(same('Bottom left')), ev(same('Bottom front'))))
     check("every pixel on the canvas", ev(inside))
@@ -87,12 +89,12 @@ try:
     check("Flat from the top: a post is one point", ev(same('Front left post')) < 0.01)
     for m in ['cubic', 'cylinder', 'sphere', 'frontal']:
         pg.select_option('#mapping', m); frame()
-        check(f"{m}: every pixel on the canvas", ev("project.space.map") == m and ev(inside))
+        check(f"{m}: every pixel on the canvas", ev("project.zones[0].space.map") == m and ev(inside))
     check("Frontal offers Use the 3D view", pg.locator('#rightBody button', has_text='Use the 3D view').count() == 1)
     ev("setSpace({ map: 'cylinder', axis: 'y', turn: 0 })"); frame()
-    a = ev("Array.from(project.fixtures.find(f => f.name === 'Bottom front')._smp.slice(0, 2))")
+    a = ev("Array.from(placesIn(project.zones[0], project.fixtures.find(f => f.name === 'Bottom front')).slice(0, 2))")
     ev("setSpace({ turn: 90 })"); frame()
-    b = ev("Array.from(project.fixtures.find(f => f.name === 'Bottom front')._smp.slice(0, 2))")
+    b = ev("Array.from(placesIn(project.zones[0], project.fixtures.find(f => f.name === 'Bottom front')).slice(0, 2))")
     w4 = ev("(project.settings.compW - 2) / 4"); dx = abs(b[0] - a[0])
     check("Cylindrical: the seam moves round with its slider", min(abs(dx - w4), abs(dx - 3 * w4)) < 4, (a, b, w4))
     ev("setSpace({ map: 'flat', axis: 'z', turn: 0, scale: 2 })"); frame()
@@ -156,7 +158,7 @@ try:
     check("the Y arrow moves it straight up, nothing else", a1[1] > a0[1] and a1[0] == a0[0] and a1[2] == a0[2], (a0, a1))
     ev("undo()"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
-    check("the Content tab's Mapping shows its picture, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas').count() == 1
+    check("the Content tab's Mapping shows its picture, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
 
     # ---- 6. the Inspector: typed, turned, laid flat
@@ -239,17 +241,15 @@ try:
     ev("setHighlight(false)")
 
     # ---- 9. files
-    back = ev("(() => { const p = hydrate(JSON.parse(serialize())); return { map: p.space.map, a: p.fixtures[0].a3, b: p.fixtures[0].b3 }; })()")
+    back = ev("(() => { const p = hydrate(JSON.parse(serialize())); return { map: p.zones[0].space.map, a: p.fixtures[0].a3, b: p.fixtures[0].b3 }; })()")
     check("the file keeps the mapping and every strip's ends", back['map'] == 'flat' and back['a'] == cube[0]['a'] and back['b'] == cube[0]['b'], back)
-    rep = ev("""(() => { const p = hydrate({ space: { map: 'warp', axis: 'w', turn: 9999, scale: -1, cam: { yaw: 'a', pitch: 300 } },
+    rep = ev("""(() => { const p = hydrate({
       fixtures: [{ type: 'line', x1: 0, y1: 0, x2: 10, y2: 0, pixels: 3, a3: [1, 2], b3: [0, 0, 0] }, { type: 'matrix', cx: 5, cy: 5, w: 10, h: 10, cols: 2, rows: 2, t3: { x: 1, y: 'b' } },
         { type: 'circle', cx: 5, cy: 5, r: 4, pixels: 8, t3: { x: 1, y: 2, z: 3, rx: 270, ry: 0, rz: 0 } }] });
-      return { s: p.space, a: 'a3' in p.fixtures[0] || 'b3' in p.fixtures[0], t: 't3' in p.fixtures[1], c: p.fixtures[2].t3 }; })()""")
-    check("a file's 3D repaired: a known mapping, axis and ranges, half a strip's ends dropped, a broken placement dropped, angles taken round",
-          rep['s']['map'] == 'layout' and rep['s']['axis'] == 'z' and rep['s']['turn'] == 360 and rep['s']['scale'] == 0.05
-          and rep['s']['cam']['pitch'] == 90 and not rep['a'] and not rep['t'] and rep['c']['rx'] == -90, rep)
+      return { a: 'a3' in p.fixtures[0] || 'b3' in p.fixtures[0], t: 't3' in p.fixtures[1], c: p.fixtures[2].t3 }; })()""")
+    check("a file's 3D repaired: half a strip's ends dropped, a broken placement dropped, angles taken round", not rep['a'] and not rep['t'] and rep['c']['rx'] == -90, rep)
     ev("setSpace({ map: 'layout' })"); frame()
-    check("back to the Canvas mapping: colours where drawn, the places in space kept", ev("project.fixtures.every(f => f._smp === f._pts && has3(f))"))
+    check("back to the Canvas mapping: colours where drawn, the places in space kept", ev("project.fixtures.every(f => placesIn(project.zones[0], f) === f._pts && has3(f))"))
     # ---- 10. 3D models: OBJ, STL, glTF, DXF
     import struct, base64, tempfile
     tmp = tempfile.mkdtemp()

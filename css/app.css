@@ -1954,6 +1954,7 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 .mapsel select { flex: 1; min-width: 0; }
 .mapprev { position: relative; margin: 8px 0 4px; border: 1px solid var(--line2); background: var(--canvas); }
 .mapprev canvas { display: block; width: 100%; height: 128px; }
+.mapprev canvas[hidden] { display: none; }
 .mapprev span { position: absolute; top: 5px; font-family: var(--label); text-transform: uppercase; letter-spacing: .06em; font-size: 9.5px; color: var(--canvas-ink); opacity: .7; pointer-events: none; }
 .mapprev .ml { left: 7px; }
 .mapprev .mr { left: calc(50% + 7px); }

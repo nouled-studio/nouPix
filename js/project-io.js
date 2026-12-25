@@ -243,7 +243,7 @@ function hydrate(p) {
   const chosen = numOr(p.version, 0) >= 4, tagOf = c => (chosen && isTag(c) ? c : '');
   if (out.guide != null && !isObj(out.guide)) out.guide = null;
   out.settings = fixSettings(p.settings);
-  out.space = fixSpace(p.space);
+  delete out.space;   // one mapping for the whole project, in the first files with 3D: each zone's (below)
   // up to 0.4 the red, green and blue trims were one setting for all fixtures: each fixture starts from it
   const gt = isObj(p.settings) && Array.isArray(p.settings.trim) ? p.settings.trim : [];
   legacyTrim = [0, 1, 2].map(i => clamp(numOr(gt[i], 1), 0, 1)).concat(1);
@@ -334,6 +334,8 @@ function hydrate(p) {
     if (!z.scenes.some(sc => sc.id === z.scene)) z.scene = null;
     z.playlists = fixPlaylists(z.playlists, z.scenes);
     z.macros = isObj(zn) && isObj(zn.macros) ? zn.macros : null;   // repaired below, with All zones'
+    z.space = fixSpace(isObj(zn) && isObj(zn.space) ? zn.space : p.space);   // kept only when it is one from space
+    if (!mapped(z)) delete z.space;
     clampZone(z, out.settings);
     return z;
   });

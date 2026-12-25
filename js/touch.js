@@ -167,15 +167,14 @@ function touchInputValue(name, t, z) {
   if (!T) return name === 'touchDown' ? 0 : 0.5;
   return { touchX: T.x, touchY: 1 - T.y, touchDown: T.down }[name] ?? 0;
 }
-// Where a zone's pixels are, for a pad to show them faintly: [x, y, x, y, …], 0..1 across and down the zone (as the
+// Where a zone's pixels are in its picture, for a pad to show them faintly: [x, y, x, y, …], 0..1 across and down it (as the
 // pad stands for it); at most about 3000, every so many of a long fixture
+const padMapAt = () => geomVersion + '.' + mapVersion;   // (worked out again when this changes)
 function touchMap(z) {
   if (!z) return [];
   const all = [];
   for (const f of project.fixtures) {
-    const P = f._smp;
-    if (!P || f.enabled === false) continue;
-    for (let i = 0; i < P.length; i += 2) if (P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) all.push((P[i] - z.x) / z.w, (P[i + 1] - z.y) / z.h);
+    if (f.enabled !== false) eachIn(z, f, (x, y) => { const u = (x - z.x) / z.w, v = (y - z.y) / z.h; if (u >= 0 && u <= 1 && v >= 0 && v <= 1) all.push(u, v); });
   }
   const every = Math.max(1, Math.ceil(all.length / 2 / 3000)), out = [];
   for (let i = 0; i < all.length; i += 2 * every) out.push(Math.round(all[i] * 1000) / 1000, Math.round(all[i + 1] * 1000) / 1000);

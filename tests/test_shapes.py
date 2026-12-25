@@ -88,7 +88,7 @@ try:
     ev("addShape('spiral', {})"); check("…the next Spiral 2", ev("project.fixtures[1].name") == 'Spiral 2')
 
     # ---- 4. the mapping's picture
-    fresh(); ev("() => { addShape('cube', { px: 60 }); ui.sel.clear(); onSelection(); ui.rightTab = 'content'; setSpace({ map: 'cubic' }); renderRight(); }"); wait(500)
+    fresh(); ev("() => { addShape('cube', { px: 60 }); ui.sel.clear(); onSelection(); set3dView(true); ui.rightTab = 'content'; setSpace({ map: 'cubic' }); renderRight(); }"); wait(500)
     look = """() => { const c = $('.mapprev canvas'), x = c.getContext('2d'), w = c.width, h = c.height, P = mapPrev.plan, k = devicePixelRatio, D = x.getImageData(0, 0, w, h).data, at = (X, Y) => { const i = 4 * (Math.round(Y * k) * w + Math.round(X * k)); return [D[i], D[i + 1], D[i + 2]]; };
       let lit = 0, white = 0; for (let Y = 0; Y < h; Y++) for (let X = 0; X < w; X++) { const i = 4 * (Y * w + X), m = Math.max(D[i], D[i + 1], D[i + 2]); if (X > P.half * k + 4 && m > 150) lit++; if (X < P.half * k - 4 && Math.min(D[i], D[i + 1], D[i + 2]) > 200) white++; }
       return { w, css: c.getBoundingClientRect().width, lit, white, mid: at(P.x + P.cw * 0.03, P.y + P.ch * 0.1), segs: P.segs.length, box: !!P.box, area: (w - P.half * k) * h }; }"""

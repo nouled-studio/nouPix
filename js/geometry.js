@@ -248,19 +248,19 @@ function fixtureBounds(f) {
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 function rebuildGeometry() {
-  // each pixel is also placed in space (f._p3, space.js); where it takes its colour on the canvas (f._smp) is where it
-  // is drawn, or, with a mapping from space, where the mapping puts it: the drawing itself (f._pts) never moves
+  // each pixel is also placed in space (f._p3, space.js) when something uses it; it takes its colour where it is drawn
+  // (f._pts), or, in a zone mapped from space, where the zone's mapping puts it (mapZones)
   const three = need3();
   for (const f of project.fixtures) {
     const n = pixelCount(f);
-    f._pts = f._smp = computePoints(f);
+    f._pts = computePoints(f);
     f._p3 = three ? fx3(f, f._pts) : null;
     if (f._n !== n) patchDirty = true;
     f._n = n;
     f._pitch = fixturePitch(f);
     if (!f._col || f._col.length !== n * 3) { f._col = new Uint8ClampedArray(n * 3); f._disp = new Uint8ClampedArray(n * 3); }
   }
-  if (mapped()) spaceMap(project.fixtures);
+  mapZones();
   geomDirty = false;
   computeBB();
 }
@@ -272,7 +272,7 @@ function computeBB() {
   const W = project.settings.compW, H = project.settings.compH;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const f of project.fixtures) {
-    const P = f._smp;   // the area the pixels take their colours from
+    const P = f._pts;
     for (let i = 0; i < P.length; i += 2) {
       const x = P[i], y = P[i + 1];
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;

@@ -115,7 +115,8 @@ function draw3d() {
   if (patching) drawCables(shown, where);
   drawLabels3(shown, where);
   drawHandles3(C, M);
-  if (project.space.map !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(`${spaceMapOf(project.space.map).name} mapping`, 76, VH - 14); }
+  const z = selZone(), map = spaceMapOf(spaceOf(z).map);
+  if (map.id !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(project.zones.length > 1 ? `${z.name} · ${map.name} mapping` : `${map.name} mapping`, 76, VH - 14); }
 }
 // A grid on the floor under the rig, in round steps
 function drawFloor(C, M, B) {
@@ -441,7 +442,7 @@ function dbl3(sx, sy) {
 function set3dView(on) {
   ui.view3 = !!on;
   markGeom(); rebuildGeometry();   // (places in space worked out now that the view uses them)
-  if (ui.rightTab === 'inspector') renderRight();   // (what it offers is the view's)
+  if (ui.rightTab !== 'settings') renderRight();   // (what the Inspector and the Content tab offer is the view's)
   if (!project.fixtures.length) renderFxList();   // (how to begin, too)
   if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
   savePrefs(); update3dUI(); redrawStage();
@@ -544,42 +545,58 @@ function corners3(f) {
   return out.length > 80 ? [] : out;
 }
 
-// The mapping on this rig, two pictures in one black frame: the canvas with what plays, faint, and where each strip takes
-// its colours as a thin line over it; the rig in space, from the 3D view's point of view, in the light its LEDs send. What
-// stays the same while the rig does is worked out once (mapPlan); the light goes on the view frames, as the stage's
+// The zone's mapping on this rig, two pictures in one black frame: the zone's picture with what it plays, faint, and where
+// each of its strips takes its colours as a thin line over it; the rig in space, from the 3D view's point of view, faint, with
+// the zone's own fixtures in the light their LEDs send. What stays the same while the rig does is worked out once (mapPlan); the light goes on the view
+// frames, as the stage's
 let mapPrev = null;
-function mapPlan(w, hh, px) {
-  const W = project.settings.compW, H = project.settings.compH, half = w / 2, top = 23, pad = 10, on = v => Math.round(v / px) * px;
-  const s = Math.min((half - 2 * pad) / W, (hh - top - pad) / H), cw = on(W * s), ch = on(H * s), x = on((half - cw) / 2), y = on(top + (hh - top - pad - ch) / 2);
-  const list = project.fixtures.filter(f => f._smp && f._p3 && f._n), total = list.reduce((n, f) => n + f._n, 0), least = clamp(Math.round(600 / Math.max(1, list.length)), 2, 24);
+function mapPlan(z, w, hh, px) {
+  const W = z.w, H = z.h, half = w / 2, top = 23, pad = 10, on = v => Math.round(v / px) * px;
+  const s = Math.min((half - 2 * pad) / W, (hh - top - pad) / H), cw = Math.max(px, on(W * s)), ch = Math.max(px, on(H * s)), x = on((half - cw) / 2), y = on(top + (hh - top - pad - ch) / 2);
+  const list = project.fixtures.filter(f => f._pts && f._p3 && f._n), total = list.reduce((n, f) => n + f._n, 0), least = clamp(Math.round(600 / Math.max(1, list.length)), 2, 24);
   const V = fitIn(list.map(f => f._p3), camM(ui.cam3 || { yaw: -35, pitch: 25 }), half + pad, top, half - 2 * pad, hh - top - pad);
-  const P = { x, y, cw, ch, half: on(half), lines: new Path2D(), dots: [], base: new Path2D(), segs: [], pts: [] };
+  const P = { x, y, cw, ch, half: on(half), lines: new Path2D(), below: new Path2D(), dots: [], base: new Path2D(), segs: [], pts: [] };
   // the six sides of the unfolded box
-  if (project.space.map === 'cubic') {
-    const k = Math.min((W - 2) / 4, (H - 2) / 3) / project.space.scale * s, ox = x + cw / 2 - project.space.ox * cw, oy = y + ch / 2 - project.space.oy * ch;
+  // where the zone's LEDs take their colours in it (NaN: not one of the zone's), and which of them a zone above covers: those
+  // show that one, so they are faint here, unless all of them are (the X-Fader's lower zone)
+  const S0 = spaceOf(z), above = project.zones.slice(project.zones.indexOf(z) + 1), mine = new Map(), under = new Map();
+  let shows = 0;
+  for (const f of list) {
+    const at = new Float32Array(2 * f._n).fill(NaN), hid = new Uint8Array(f._n), over = above.map(q => [q, placesIn(q, f)]);
+    let any = false;
+    eachIn(z, f, (a, b, i) => { at[2 * i] = a - z.x; at[2 * i + 1] = b - z.y; any = true; if (over.some(([q, P]) => ledIn(q, P, i))) hid[i] = 1; else shows++; });
+    if (any) { mine.set(f, at); under.set(f, hid); }
+  }
+  if (!shows) under.clear();
+  if (S0.map === 'cubic') {
+    const k = Math.min((W - 2) / 4, (H - 2) / 3) / S0.scale * s, ox = x + cw / 2 - S0.ox * cw, oy = y + ch / 2 - S0.oy * ch;
     P.box = new Path2D();
     for (const F of CUBE_FACES) P.box.rect(on(ox + (F.at[0] - 2) * k) + px / 2, on(oy + (F.at[1] - 1.5) * k) + px / 2, on(k), on(k));
   }
   let long = 0, deep = 0;   // how much line there is in each picture
   const near = list.map((f, k) => { const v = V[k]; let z = 0; for (let i = 2; i < v.length; i += 3) z += v[i]; return z / f._n; });
   for (const k of list.map((_, k) => k).sort((a, b) => near[a] - near[b])) {
-    const f = list[k], v = V[k], n = f._n, S = f._smp, sx = i => x + S[2 * i] * s, sy = i => y + S[2 * i + 1] * s;
+    const f = list[k], v = V[k], n = f._n, S = mine.get(f), hid = under.get(f), sx = i => (S ? x + S[2 * i] * s : NaN), sy = i => (S ? y + S[2 * i + 1] * s : NaN);
     if (n === 1 || f.each || f.type === 'matrix') {   // points: a small square each
       const by = Math.max(1, Math.ceil(total / 4000)), z = n === 1 ? 2.5 : clamp(apart(v) * 0.5, 1, 2.5);
-      for (let i = 0; i < n; i += by) { P.dots.push(sx(i), sy(i), n === 1 ? 2 : 1); P.pts.push({ f, i, x: v[3 * i], y: v[3 * i + 1], z: v[3 * i + 2], size: z }); }
+      for (let i = 0; i < n; i += by) { const own = !!S && S[2 * i] > -Infinity && !(hid && hid[i]); if (own) P.dots.push(sx(i), sy(i), n === 1 ? 2 : 1); P.pts.push({ f, own, i, x: v[3 * i], y: v[3 * i + 1], z: v[3 * i + 2], size: z }); }
       continue;
     }
     // a strip: a line through enough of its LEDs, and those at its corners, broken where the mapping jumps (from one side of
     // the box to another)
     const m = Math.min(n - 1, Math.max(least, Math.round(n * 600 / total))), at = [...new Set([...Array.from({ length: m + 1 }, (_, j) => Math.round(j * (n - 1) / m)), ...corners3(f)])].sort((a, b) => a - b);
     if (closed3(f) && n > 2) at.push(0);
-    const d = at.slice(1).map((i, j) => Math.hypot(sx(i) - sx(at[j]), sy(i) - sy(at[j]))), far = Math.max(4, 6 * (d.slice().sort((a, b) => a - b)[d.length >> 1] || 0));
-    if (Math.max(...d) < 0.05) P.dots.push(sx(0), sy(0), 1.5);   // all of it on one point of the canvas
+    const d = at.slice(1).map((i, j) => Math.hypot(sx(i) - sx(at[j]), sy(i) - sy(at[j]))), own = d.filter(v => v >= 0).sort((a, b) => a - b), far = Math.max(4, 6 * (own[own.length >> 1] || 0));
+    if (own.length && own[own.length - 1] < 0.05) { const i = at.find(i => sx(i) > -Infinity); P.dots.push(sx(i), sy(i), 1.5); }   // all of it on one point of the picture
     for (let j = 0; j < d.length; j++) {
-      const a = at[j], b = at[j + 1];
-      if (d[j] < far) { P.lines.moveTo(sx(a), sy(a)); P.lines.lineTo(sx(b), sy(b)); long += d[j]; }
+      const a = at[j], b = at[j + 1], i = Math.min(a, b) + (Math.abs(b - a) >> 1), low = hid && hid[i], L = low ? P.below : P.lines;
+      if (d[j] < far) { L.moveTo(sx(a), sy(a)); L.lineTo(sx(b), sy(b)); if (!low) long += d[j]; }
+      else if (Math.abs(sx(a) - sx(b)) > cw / 2 && (S0.map === 'cylinder' || S0.map === 'sphere')) {   // over the seam: to the edge, and on from the other
+        const [l, r] = sx(a) < sx(b) ? [a, b] : [b, a];
+        L.moveTo(x, sy(l)); L.lineTo(sx(l), sy(l)); L.moveTo(sx(r), sy(r)); L.lineTo(x + cw, sy(r));
+      }
       P.base.moveTo(v[3 * a], v[3 * a + 1]); P.base.lineTo(v[3 * b], v[3 * b + 1]); deep += Math.hypot(v[3 * a] - v[3 * b], v[3 * a + 1] - v[3 * b + 1]);
-      P.segs.push({ f, i: Math.min(a, b) + (Math.abs(b - a) >> 1), ax: v[3 * a], ay: v[3 * a + 1], bx: v[3 * b], by: v[3 * b + 1], z: (v[3 * a + 2] + v[3 * b + 2]) / 2 });
+      if (S && S[2 * i] > -Infinity && !low) P.segs.push({ f, i, ax: v[3 * a], ay: v[3 * a + 1], bx: v[3 * b], by: v[3 * b + 1], z: (v[3 * a + 2] + v[3 * b + 2]) / 2 });
     }
   }
   // finer the more of them there are, down to one of the screen's points: a rig of many strips stays lines, not a white patch
@@ -587,18 +604,25 @@ function mapPlan(w, hh, px) {
   return P;
 }
 function drawMapPreview() {
-  if (!mapPrev || !mapPrev.cv.isConnected) { mapPrev = null; return; }
-  if (geomDirty) rebuildGeometry();
+  const z = selZone();
+  if (!mapPrev || !mapPrev.cv.isConnected || !z) { mapPrev = null; return; }
+  freshLayout();
   stageLook();
   const s = sharp(mapPrev.cv);
   if (!s) return;
-  const { c, w, h: hh, px } = s, C = ui.cam3 || {}, S = project.space, key = [w, hh, px, geomVersion, project.id, C.yaw, C.pitch, JSON.stringify(S)].join('|');
-  if (mapPrev.key !== key) { mapPrev.key = key; mapPrev.plan = mapPlan(w, hh, px); }
+  const { c, w, h: hh, px } = s, C = ui.cam3 || {}, key = [w, hh, px, geomVersion, mapVersion, project.id, z.id, z.x, z.y, z.w, z.h, C.yaw, C.pitch].join('|'), pic = mapPrev.pic;
+  if (mapPrev.key !== key) {
+    const P = mapPrev.plan = mapPlan(z, w, hh, px), a = Math.max(1, Math.round(P.cw / px)), b = Math.max(1, Math.round(P.ch / px));
+    mapPrev.key = key;
+    if (pic.width !== a || pic.height !== b) { pic.width = a; pic.height = b; }
+  }
   const t0 = performance.now(), P = mapPrev.plan, hair = (path, a) => { c.strokeStyle = withAlpha(SC.canvasSel, a); c.lineWidth = px; c.stroke(path); };
   c.fillStyle = SC.canvas; c.fillRect(0, 0, w, hh);
-  if (mixer.ok && !mixer.lost()) { c.globalAlpha = 0.5; c.drawImage(mixer.canvas, P.x, P.y, P.cw, P.ch); c.globalAlpha = 1; }
+  // the zone's own picture, whatever lies over it on the canvas (read back without waiting for the GPU)
+  if (mixer.ok && !mixer.lost() && z.layers.some(L => L.on && L.src) && mixer.thumb(z, pic)) { c.globalAlpha = 0.5; c.drawImage(pic, P.x, P.y, P.cw, P.ch); c.globalAlpha = 1; }
   if (P.box) hair(P.box, 0.3);
   const frame = new Path2D(); frame.rect(P.x + px / 2, P.y + px / 2, P.cw - px, P.ch - px); hair(frame, 0.45);
+  hair(P.below, 0.3);
   c.strokeStyle = c.fillStyle = SC.canvasSel; c.lineWidth = P.thin; c.stroke(P.lines);
   for (let i = 0; i < P.dots.length; i += 3) { const q = P.dots[i + 2]; c.fillRect(P.dots[i] - q / 2, P.dots[i + 1] - q / 2, q, q); }
   c.fillStyle = SC.line2; c.fillRect(P.half, 0, px, hh);
@@ -623,7 +647,7 @@ function drawMapPreview() {
   end();
   const spot = p => c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
   c.fillStyle = withAlpha(SC.canvasSel, 0.22); P.pts.forEach(spot);
-  for (const p of P.pts) { const D = p.f._disp, now = D ? light(D, p.i, Math.round(4.5 + 5.5 * p.z) / 10) : ''; if (now) { c.fillStyle = now; spot(p); } }
+  for (const p of P.pts) { const D = p.f._disp, now = D && p.own ? light(D, p.i, Math.round(4.5 + 5.5 * p.z) / 10) : ''; if (now) { c.fillStyle = now; spot(p); } }
   const t1 = performance.now();
   Object.assign(mapPrev, { at: frameIndex, t: t1, cost: (mapPrev.cost || 0) * 0.7 + (t1 - t0) * 0.3 });
 }
@@ -635,17 +659,19 @@ function mapFrame(now) {
   const b = mapPrev.cv.getBoundingClientRect(), p = $('#rightBody').getBoundingClientRect();
   if (b.bottom > p.top && b.top < p.bottom) drawMapPreview();
 }
-// Shown once the rig is in space (or a mapping is chosen): a flat rig takes the canvas as it is
-const mappingShown = () => project.space.map !== 'layout' || project.fixtures.some(has3);
+// The mapping of the zone picked. Shown in the 3D view only, once something is placed in space: who works in 2D never meets
+// it (a zone's mapping goes on there, said beside its name on the stage)
+const mappingShown = () => in3d() && !!selZone() && (mapped() || project.fixtures.some(has3));
 function mappingSection() {
-  const S = project.space, m = spaceMapOf(S.map), live = () => { markGeom(); redrawStage(); drawMapPreview(); }, hard = () => setSpace({});
+  const z = selZone(), S = spaceOf(z), m = spaceMapOf(S.map), live = () => { redrawStage(); drawMapPreview(); }, hard = () => setSpace({});
   const pick = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), S.map, v => { const x = spaceMapOf(v), p = { map: v }; if (x.axis) p.axis = x.axis; setSpace(p); renderRight(); update3dUI(); }, { aria: 'Mapping onto the rig', id: 'mapping' });
-  // a picture of each mapping, then this rig with it: the canvas, where each LED takes its colour, beside the rig lit by it
-  const pv = h('canvas', { 'aria-label': 'The canvas, where each LED takes its colour, and the rig lit by it' });
-  mapPrev = { cv: pv };
-  requestAnimationFrame(drawMapPreview);
-  const rows = [tipRow(row('Mapping', h('div', { class: 'mapsel' }, svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[m.id]}</svg>`), pick)), `${m.about} ${m.good}`),
-    h('figure', { class: 'mapprev', title: m.short }, pv, h('span', { class: 'ml' }, 'Canvas'), h('span', { class: 'mr' }, 'Rig'))];
+  // a picture of each mapping, then this rig with it: the zone's picture, where each LED takes its colour, beside the rig lit
+  // by it (pic: the picture read back, never shown itself)
+  const several = project.zones.length > 1, pv = h('canvas', { 'aria-label': `${z.name}’s picture, where each LED takes its colour, and the rig lit by it` }), pic = h('canvas', { hidden: true, width: 1, height: 1 });
+  mapPrev = { cv: pv, pic };
+  requestAnimationFrame(() => { mixer.ok && mixer.forgetGone(); drawMapPreview(); });
+  const rows = [tipRow(row('Mapping', h('div', { class: 'mapsel' }, svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[m.id]}</svg>`), pick)), `${m.about} ${m.good}${several ? ' Each zone has its own, for the fixtures drawn in it.' : ''}`),
+    h('figure', { class: 'mapprev', title: m.short }, pv, pic, h('span', { class: 'ml' }, several ? z.name : 'Canvas'), h('span', { class: 'mr' }, 'Rig'))];
   if (m.axes) rows.push(row(m.id === 'flat' ? 'From' : 'Axis', seg(m.id === 'flat' ? [['z', 'Front'], ['x', 'Side'], ['y', 'Top']] : [['x', 'X'], ['y', 'Y'], ['z', 'Z']], S.axis, v => { setSpace({ axis: v }); drawMapPreview(); })));
   if (m.id === 'frontal') rows.push(row('View', h('button', { class: 'btn', type: 'button', title: 'Project from where the 3D view looks now', onclick: () => {
     const C = cam3(); setSpace({ cam: { yaw: r3(C.yaw), pitch: r3(C.pitch) } }); drawMapPreview(); toast('Frontal now projects from the 3D view’s point of view.');

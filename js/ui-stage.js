@@ -342,7 +342,7 @@ function dotsMasked() {
   // the layers as drawn for `at`, placed for the view now (device pixels)
   const at = dotLayers.view, live = dotLayers.live.size ? project.fixtures.filter(f => dotLayers.live.has(f.id)) : [];
   const s = z / at.z, place = x => x.setTransform(s, 0, 0, s, DPR * (ox - at.ox * s), DPR * (oy - at.oy * s));
-  // With a mapping from space the content under a pixel isn't what it shows: over the same rings, each in the colour it
+  // In a zone mapped from space the content under a pixel isn't what it shows: over the same rings, each in the colour it
   // sends, all in one picture
   if (mapped()) {
     ctx.save(); ctx.shadowBlur = 0; place(ctx); ctx.drawImage(base, 0, 0); ctx.restore();
@@ -728,9 +728,8 @@ function drawZones() {
     ctx.globalAlpha = editing ? 1 : 0.8;
     ctx.strokeRect(Math.round(sx) + 0.5, Math.round(sy) + 0.5, Math.max(1, Math.round(z.w * zm) - 1), Math.max(1, Math.round(z.h * zm) - 1));
     ctx.setLineDash([]); ctx.globalAlpha = 1;
-    // label: name, and what covers it or its opacity
-    const over = zoneAbove(i);
-    const extra = over ? (over.through ? `under ${over.name}, showing where it is see-through` : `under ${over.name} ${pct(zoneLevel(over))}`) : zoneLevel(z) < 1 ? pct(zoneLevel(z)) : '';
+    // label: name, its mapping when it is one from space, and what covers it or its opacity
+    const over = zoneAbove(i), state = over ? (over.through ? `under ${over.name}, showing where it is see-through` : `under ${over.name} ${pct(zoneLevel(over))}`) : zoneLevel(z) < 1 ? pct(zoneLevel(z)) : '', extra = [mapped(z) && spaceMapOf(spaceOf(z).map).name, state].filter(Boolean).join(' · ');
     ctx.font = '600 11px ' + FONT_UI; const nw = ctx.measureText(z.name).width;
     ctx.font = '400 11px ' + FONT_UI; const ew = extra ? ctx.measureText(extra).width + 6 : 0;
     const lx = Math.round(sx), ly = z.y * zm >= 22 ? Math.round(sy) - 21 : Math.round(sy) + 5, lw = Math.round(nw + ew + 14);

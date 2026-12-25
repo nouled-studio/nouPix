@@ -196,7 +196,7 @@ function tick() {
   clockDT = Math.min(0.25, (now - lastTick) / 1000);
   lastTick = now; clockT += clockDT; frameIndex++;
   if (!project) return;
-  if (geomDirty) rebuildGeometry();
+  freshLayout();
   ensurePatch();
   if (!REMOTE_CLIENT) try { playlistTick(); } catch (e) { report('playlists', e); }   // on a device the main computer plays them
   if (!REMOTE_CLIENT) try { cueTick(); } catch (e) { report('cues', e); }

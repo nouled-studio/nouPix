@@ -99,8 +99,8 @@ const UI_PREFS = ['perf', 'view3', 'seen3', 'patchHelped', 'tapSpace', 'hlMode',
 let geomDirty = true, patchDirty = true;
 const markGeom = () => { geomDirty = true; };
 const markPatch = () => { patchDirty = true; };
-// The mapping onto the rig in space (space.js): the canvas as drawn at first; else its axis, turn (degrees), scale and
-// offset (a share of the canvas), and the point of view Frontal projects from
+// A zone's mapping onto its fixtures in space (z.space, space.js; none: this, as drawn on the canvas): which, its axis, turn
+// (degrees), scale and offset (a share of the zone), and the point of view Frontal projects from
 const SPACE_DEFAULT = { map: 'layout', axis: 'z', turn: 0, scale: 1, ox: 0, oy: 0, cam: { yaw: -30, pitch: 20 } };
 function blankProject(name = 'Untitled') {
   // a new project gives RGBW fixtures their white from the colour (W = min(RGB), taken off RGB); a file without the
@@ -112,7 +112,6 @@ function blankProject(name = 'Untitled') {
     midi: { maps: [], order: [] }, macros: defaultMacros(), macroLinks: {},
     xfade: { on: false, a: '', b: '', x: 0, mode: 'mix', phone: false, own: true },
     cueLists: [], timelines: [], palettes: [], masters: { cues: 1, tl: 1 },
-    space: JSON.parse(JSON.stringify(SPACE_DEFAULT)),
   };
 }
 // A MIDI mapping (midi.js): a control (key: midi:<port>:<channel>:cc|note:<number>) drives a target (to: master,

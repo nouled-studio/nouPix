@@ -491,7 +491,7 @@ function chaseParams(L, src) {
 // Its steps, in the fixture list's order: each a list of fixtures (a group's, or one); by groups with no groups,
 // each fixture. Only those with a pixel in the zone, when there is one.
 function chaseSteps(p, z) {
-  const fx = project.fixtures.filter(f => f._smp && (!z || chaseInZone(z).has(f)));
+  const fx = project.fixtures.filter(f => f._pts && (!z || chaseInZone(z).has(f)));
   let steps;
   if (p.by === 'groups' && project.groups.length) {
     const seen = new Map();
@@ -502,17 +502,16 @@ function chaseSteps(p, z) {
 }
 // The fixtures with a pixel in a zone: every pixel looked at only when the layout or the zone changes (z._chaseIn)
 function chaseInZone(z) {
-  const key = [geomVersion, z.x, z.y, z.w, z.h, project.fixtures.length].join('|');
+  const key = [geomVersion, mapVersion, z.x, z.y, z.w, z.h, project.fixtures.length].join('|');
   if (z._chaseIn && z._chaseIn.key === key) return z._chaseIn.set;
   const set = new Set();
-  for (const f of project.fixtures) {
-    const P = f._smp;
-    if (!P) continue;
-    for (let i = 0; i < P.length; i += 2) if (P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) { set.add(f); break; }
-  }
+  for (const f of project.fixtures) eachIn(z, f, () => set.add(f));
   z._chaseIn = { key, set };
   return set;
 }
+// Where a fixture's pixels take their colours in the zone drawn (none: a thumbnail's whole canvas), and how large a dot to
+// draw there: the space between two as drawn; just enough for one in a zone mapped from space, where others may be close
+const dotsOf = (z, f, k) => [z ? placesIn(z, f) : f._pts, z && mapped(z) ? 2 : Math.max(2, (f._pitch || 4) * k)];
 const chaseHash = k => { let x = (k * 2654435761) >>> 0; x ^= x >>> 15; x = Math.imul(x, 2246822519) >>> 0; return (x ^ (x >>> 13)) >>> 0; };
 // Which steps are lit, and how much, at a beat count b
 function chaseLit(p, n, b) {
@@ -546,7 +545,7 @@ function drawChase(src, L, w, h, z, t) {
       if (!s || !(v > 0.002)) continue;
       mctx.fillStyle = `rgba(${col},${v * ca})`;
       for (const f of s.fx) {
-        const P = f._smp, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
+        const [P, d] = dotsOf(z, f, Math.min(sx, sy));
         for (let i2 = 0; i2 < P.length; i2 += 2) mctx.fillRect((P[i2] - area.x) * sx - d / 2, top + (P[i2 + 1] - area.y) * sy - d / 2, d, d);
       }
     }
@@ -604,7 +603,7 @@ function drawFxColors(src, L, w, h, z, t) {
       const c = p.colors[s.id];
       if (!c) continue;
       for (const f of s.fx) {
-        const P = f._smp, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
+        const [P, d] = dotsOf(z, f, Math.min(sx, sy));
         // its pixels cut out of the background first, so a see-through colour shows the layers below, not the background
         for (let i = 0; i < P.length; i += 2) mctx.clearRect((P[i] - area.x) * sx - d / 2, top + (P[i + 1] - area.y) * sy - d / 2, d, d);
         mctx.fillStyle = rgba(c);

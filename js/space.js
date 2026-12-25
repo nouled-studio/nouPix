@@ -1,37 +1,38 @@
 // nouPix · js/space.js
-// 3D: where each pixel is in space, and how the 2D picture is mapped onto the rig there. Every fixture keeps its 2D
+// 3D: where each pixel is in space, and how a zone's picture is mapped onto its fixtures there. Every fixture keeps its 2D
 // drawing (as before) and has a place in space: a strip by its two ends (f.a3, f.b3), any other fixture by where its
 // drawing is placed and turned (f.t3: x, y, z, rx, ry, rz in degrees); a path from a 3D model may run through points in
 // space of its own (f.p3: x, y, z, x, y, z…), its pixels spaced evenly along it. A fixture without them lies flat, as drawn, so a
-// project from before is a flat rig. The mapping (project.space.map) gives every pixel its place on the canvas (f._pts)
-// from where it is in space, so zones, layers, sampling, the stage and the output need nothing new: Layout (the canvas
-// as drawn, the default) keeps the 2D drawing, the others project the rig as a projector would. Space is in canvas
-// units, X to the right, Y up, Z towards the front, the origin
-// at the canvas's middle. Uses util, model and geometry.
+// project from before is a flat rig. A zone lights the pixels drawn in it, always; its mapping (z.space) says where in its
+// picture each takes its colour: Canvas (none, the default) where it is drawn, the others where a projector of that kind
+// would put the picture on those pixels in space (mapZones, placesIn). The drawing never moves. Space is in canvas units,
+// X to the right, Y up, Z towards the front, the origin at the canvas's middle. Uses util, model and geometry.
 
 const SPACE_MAPS = [
   { id: 'layout', name: 'Canvas', short: 'As drawn on the canvas', axes: '',
-    about: 'Each fixture takes the picture where you drew it in 2D, wherever it is in space.',
+    about: 'Each fixture takes its zone’s picture where you drew it in 2D, wherever it is in space.',
     good: 'Good for content made for this rig, and for chases along every strip at once.' },
   { id: 'flat', name: 'Flat', short: 'One projector, straight through', axes: 'xyz', axis: 'z',
-    about: 'One projector from one side, straight through the rig. Strips across its beam show the picture; strips along it take one colour each.',
+    about: 'One projector from one side, straight through the fixtures. Strips across its beam show the picture; strips along it take one colour each.',
     good: 'Good for a façade or a rig seen from one side.' },
   { id: 'frontal', name: 'Frontal', short: 'From a view you choose', axes: '',
-    about: 'Projected from a point of view: turn the 3D view to it and press Use this view. Orbiting afterwards changes nothing.',
+    about: 'Projected from a point of view: turn the 3D view to it and press Use the 3D view. Orbiting afterwards changes nothing.',
     good: 'Good for the audience’s view: a picture that reads right from the front of house.' },
   { id: 'cubic', name: 'Cubic', short: 'Six projectors, one per side', axes: '',
-    about: 'A box of six projectors around the rig, each onto the side it faces. The canvas holds the six sides as an unfolded box: a cross, four across and three down.',
+    about: 'A box of six projectors around the fixtures, each onto the side it faces. The zone’s picture holds the six sides as an unfolded box: a cross, four across and three down.',
     good: 'Good for boxes, rooms, anything square.' },
   { id: 'cylinder', name: 'Cylindrical', short: 'Wrapped around a column', axes: 'xyz', axis: 'y',
-    about: 'The picture wrapped around a column: across the canvas goes round, down goes along the axis.',
+    about: 'The picture wrapped around a column: across goes round, down goes along the axis.',
     good: 'Good for columns, trees, round truss.' },
   { id: 'sphere', name: 'Spherical', short: 'Wrapped like a world map', axes: 'xyz', axis: 'y',
     about: 'The picture wrapped around a ball like a world map: across goes round, down from pole to pole. It pinches at the poles.',
     good: 'Good for domes, balls, anything round.' },
 ];
 const spaceMapOf = id => SPACE_MAPS.find(m => m.id === id) || SPACE_MAPS[0];
-// A mapping from space: the pixels take their colours elsewhere than where they are drawn
-const mapped = () => !!(project && project.space && project.space.map !== 'layout');
+// A zone's mapping, and whether it is one from space: its pixels take their colours elsewhere in its picture than where they
+// are drawn (no zone given: whether any zone has one)
+const spaceOf = z => (z && z.space) || SPACE_DEFAULT;
+const mapped = z => (z ? spaceOf(z).map !== 'layout' : !!project && project.zones.some(q => spaceOf(q).map !== 'layout'));
 // Pixels are placed in space only when something uses it: a mapping, the 3D view, a fixture placed there. A project in
 // 2D doesn't pay for it on every drag (what needs it now and then works it out: suggestRuns, jumpBetween)
 const need3 = () => mapped() || ui.view3 === true || project.fixtures.some(has3);
@@ -175,7 +176,7 @@ function bounds3(list) {
   return { lo, hi, c: lo.map((v, q) => (v + hi[q]) / 2), size: hi.map((v, q) => v - lo[q]) };
 }
 
-/* ---------- the map: from space to the canvas ---------- */
+/* ---------- a zone's mapping: from space to its picture ---------- */
 const CUBE_FACES = [   // facing, across, down, and its square in the unfolded cross (four across, three down)
   { n: [0, 0, 1], a: [1, 0, 0], b: [0, -1, 0], at: [1, 1] },
   { n: [1, 0, 0], a: [0, 0, -1], b: [0, -1, 0], at: [2, 1] },
@@ -185,14 +186,55 @@ const CUBE_FACES = [   // facing, across, down, and its square in the unfolded c
   { n: [0, -1, 0], a: [1, 0, 0], b: [0, 0, -1], at: [1, 2] },
 ];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-// Writes where every pixel takes its colour on the canvas (f._smp) from where it is in space (f._p3), by the mapping;
-// the drawing (f._pts) stays as it is
-function spaceMap(list) {
-  const S = project.space, W = project.settings.compW, H = project.settings.compH, B = bounds3(list);
-  if (!B) return;
+// Where the pixels drawn in a zone take their colours in it, for the zones mapped from space: by zone, x and y on the canvas
+// for each of a fixture's pixels, NaN for one that isn't the zone's (zoneMaps). The other zones' take them where they are
+// drawn. Worked out again when the layout, a zone or its mapping has changed (freshLayout, asked at each frame)
+let zoneMaps = new Map(), mapsKey = '', mapVersion = 0;
+const NO_PLACES = new Float32Array(0);
+const keyOfMaps = () => (mapped() ? project.zones.map(z => [z.id, z.x, z.y, z.w, z.h, z.space ? JSON.stringify(z.space) : ''].join()).join('|') : '');
+function mapZones() {
+  mapsKey = keyOfMaps(); mapVersion++;
+  zoneMaps = new Map(project.zones.filter(z => mapped(z)).map(z => [z.id, spaceMap(z)]));
+}
+function freshLayout() { if (geomDirty) rebuildGeometry(); else if (keyOfMaps() !== mapsKey) mapZones(); }
+const placesIn = (z, f) => { const m = zoneMaps.get(z.id); return (m ? m.get(f) : f._pts) || NO_PLACES; };
+// Whether a fixture's i-th pixel is one of a zone's (P: its places there)
+const ledIn = (z, P, i) => (zoneMaps.has(z.id) ? P[2 * i] > -Infinity : P[2 * i] >= z.x && P[2 * i + 1] >= z.y && P[2 * i] < z.x + z.w && P[2 * i + 1] < z.y + z.h);
+// Calls fn for each pixel of a fixture that is in a zone, with its place there and its number
+function eachIn(z, f, fn) {
+  const P = placesIn(z, f), own = zoneMaps.has(z.id);
+  for (let i = 0; i < P.length; i += 2) if (own ? P[i] > -Infinity : P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) fn(P[i], P[i + 1], i >> 1);
+}
+// A zone's map: its picture put onto the pixels drawn in it (one drawn off the canvas counts as at its edge: what 3D adds or
+// copies may be sketched there), from where they are in space (f._p3), the picture as large as fits around them. A few of a
+// fixture drawn mostly elsewhere, the end of a strip over the zone's edge, don't count for that (strays): they take their
+// colour at the picture's edge
+function spaceMap(z) {
+  const S = spaceOf(z), W = project.settings.compW, H = project.settings.compH, map = new Map(), strays = new Set(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  let total = 0, few = 0;
+  for (const f of project.fixtures) {
+    if (!f._pts) continue;
+    const D = f._pts;
+    let at = null, k = 0;
+    for (let i = 0; i < f._n; i++) {
+      const x = clamp(D[2 * i], 0, W - 1), y = clamp(D[2 * i + 1], 0, H - 1);
+      if (!(x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h)) continue;
+      if (!at) map.set(f, at = new Float32Array(2 * f._n).fill(NaN));
+      at[2 * i] = 0; k++;
+    }
+    if (at && !f._p3) f._p3 = fx3(f, D);
+    total += k;
+    if (k && 2 * k < f._n) { strays.add(f); few += k; }
+  }
+  if (!map.size) return map;
+  if (4 * few > total) strays.clear();   // they are what the zone has: they count
+  // each of the zone's pixels (all: the strays too)
+  const each = (fn, all) => { for (const [f, at] of map) { const s = strays.has(f); if (all || !s) for (let i = 0; i < f._n; i++) if (at[2 * i] > -Infinity) fn(f._p3, 3 * i, at, 2 * i, s); } };
+  each((P, i) => { for (let q = 0; q < 3; q++) { const v = P[i + q]; if (v < lo[q]) lo[q] = v; if (v > hi[q]) hi[q] = v; } });
+  const B = { lo, c: lo.map((v, q) => (v + hi[q]) / 2), size: hi.map((v, q) => v - lo[q]) };
   const ax = S.axis, k = { x: 0, y: 1, z: 2 }, turnY = axisM('y', S.turn);
   const cam = mulM(axisM('x', S.cam.pitch), axisM('y', -S.cam.yaw));
-  // raw: each pixel's u, v; planar maps are then fitted into the canvas keeping their proportions, the wrapped ones fill it
+  // raw: each pixel's u, v; planar maps are then fitted into the zone keeping their proportions, the wrapped ones fill it
   let raw;
   const wrapped = S.map === 'cylinder' || S.map === 'sphere';
   const rel = (P, i) => [P[i] - B.c[0], P[i + 1] - B.c[1], P[i + 2] - B.c[2]];
@@ -219,30 +261,28 @@ function spaceMap(list) {
       const r = Math.hypot(p[0], p[1], p[2]) || 1, a = clamp(p[ia] / r, -1, 1);
       return [u, ax === 'y' ? Math.acos(a) / Math.PI : 1 - Math.acos(a) / Math.PI];
     };
-  } else return;
+  } else return map;
   // a first pass for the planar maps' extent
   let u0 = 0, u1 = 1, v0 = 0, v1 = 1;
   if (S.map === 'cubic') { u1 = 4; v1 = 3; }
   else if (!wrapped) {
     u0 = v0 = Infinity; u1 = v1 = -Infinity;
-    for (const f of list) { const P = f._p3; for (let i = 0; i < P.length; i += 3) { const [u, v] = raw(P, i); if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; } }
+    each((P, i) => { const [u, v] = raw(P, i); if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; });
   }
-  // one canvas pixel of margin, so no pixel lands outside it
-  const IW = W - 2, IH = H - 2, du = u1 - u0 || 1, dv = v1 - v0 || 1;
+  // one canvas pixel of margin, so no pixel lands outside the zone
+  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), du = u1 - u0 || 1, dv = v1 - v0 || 1, X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2);
   let fx, fy, mx, my;
   if (wrapped) { fx = 1 / du; fy = 1 / dv; mx = 0; my = 0; }
   else { const s = Math.min(IW / du, IH / dv); fx = s / IW; fy = s / IH; mx = (1 - du * fx) / 2; my = (1 - dv * fy) / 2; }
   const sc = 1 / S.scale;
-  for (const f of list) {
-    const P = f._p3, n = P.length / 3, out = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) {
-      const [u, v] = raw(P, 3 * i);
-      let U = 0.5 + ((u - u0) * fx + mx - 0.5) * sc - S.ox, V = 0.5 + ((v - v0) * fy + my - 0.5) * sc - S.oy;
-      if (wrapped) U -= Math.floor(U);
-      out[2 * i] = 1 + U * IW; out[2 * i + 1] = 1 + V * IH;
-    }
-    f._smp = out;
-  }
+  each((P, i, at, j, stray) => {
+    const [u, v] = raw(P, i);
+    let U = 0.5 + ((u - u0) * fx + mx - 0.5) * sc - S.ox, V = 0.5 + ((v - v0) * fy + my - 0.5) * sc - S.oy;
+    if (wrapped) U -= Math.floor(U);
+    if (stray) { U = clamp(U, 0, 1); V = clamp(V, 0, 1); }
+    at[j] = X + U * IW; at[j + 1] = Y + V * IH;
+  }, true);
+  return map;
 }
 
 /* ---------- runs: fixtures end to end on a controller's outputs ---------- */
