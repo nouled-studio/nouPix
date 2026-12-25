@@ -5,11 +5,12 @@
 # files and their repair; the Ambilight around that picture (each side's light, the middle as picture, glow or black,
 # the picture's size, depth, segments, smoothing over time, an effect as its source, a source removed), its settings in
 # the Content tab, undo and files.
-import os, sys, time
+import base64, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
 from playwright.sync_api import sync_playwright
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8268
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
 fails = []
 def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + ("  " + " ".join(str(detail).split())[:300] if detail != "" else ""), flush=True); ok or fails.append(name)
@@ -32,13 +33,21 @@ try:
     cam = lambda: "project.sources.find(s => s.kind === 'camera')"
 
     # ---------- a camera
-    pg.click("#btnAddSrc"); settle(0.3)
-    items = [i.strip() for i in pg.locator(".menu button[role=menuitem]").all_inner_texts()]
-    check("+ Add has the files only: an ISF shader, an image or video", items == ["ISF shader file (.fs)…", "Image or video file…"], items)
-    pg.keyboard.press("Escape")
     tiles = pg.locator("#srcList .tile.newin .nm").all_inner_texts()
-    check("the live inputs are tiles among the sources, after the built-ins", tiles == ["Camera input", "Video input", "NDI stream", "OMT stream", "Screen capture"]
-          and ev("(() => { const t = [...document.querySelectorAll('#srcList .tile')]; return t.indexOf(document.querySelector('[data-input=camera]')) === project.sources.filter(s => s.builtin).length; })()"), tiles)
+    check("no + Add: the files are the first two tiles, an image or video with its icon, an ISF shader as text", pg.locator("#btnAddSrc").count() == 0 and tiles[:2] == ["Image / video", "ISF shader"]
+          and ev("(() => { const t = [...document.querySelectorAll('#srcList .tile')]; return t[0].dataset.input === 'media' && !!t[0].querySelector('.ic svg') && t[1].dataset.input === 'isf' && t[1].querySelector('.ic').textContent === 'ISF' && !t[1].querySelector('svg'); })()"), tiles)
+    check("…their names whole", ev("[...document.querySelectorAll('#srcList .tile.newin .nm')].slice(0, 2).every(n => n.scrollWidth <= n.clientWidth)"))
+    with pg.expect_file_chooser(timeout=5000) as fc: pg.locator("#srcList [data-input=isf]").click()
+    fc.value.set_files({"name": "mine.fs", "mimeType": "text/plain", "buffer": b'/*{"ISFVSN":"2","INPUTS":[]}*/ void main() { gl_FragColor = vec4(1., 0., 0., 1.); }'}); settle(0.4)
+    check("…a click on ISF opens a shader file, which plays", ev("(() => { const s = project.sources.find(s => s.name === 'mine'); return !!s && s.kind === 'isf' && project.zones[0].layers.some(L => L.src === s.id); })()"))
+    with pg.expect_file_chooser(timeout=5000) as fc: pg.locator("#srcList [data-input=media]").click()
+    fc.value.set_files({"name": "dot.png", "mimeType": "image/png", "buffer": PNG}); settle(0.6)
+    check("…and on Image / video, an image, which plays", ev("(() => { const s = project.sources.find(s => s.name === 'dot.png'); return !!s && s.kind === 'image' && project.zones[0].layers.some(L => L.src === s.id); })()"))
+    ev("ui.srcFilter = 'video'; renderSrcList()"); settle(0.2); found = pg.locator("#srcList .tile.newin .nm").all_inner_texts()
+    check("…found by the search too", "Image / video" in found and "ISF shader" not in found, found)
+    ev("ui.srcFilter = ''; renderSrcList(); project.sources = project.sources.filter(s => s.name !== 'mine' && s.name !== 'dot.png'); project.zones[0].layers = []; commit(); renderSrcList(); renderRight()"); settle(0.2)
+    check("the live inputs are tiles among the sources, after the built-ins", tiles[2:] == ["Camera input", "Video input", "NDI stream", "OMT stream", "Screen capture"]
+          and ev("(() => { const t = [...document.querySelectorAll('#srcList .tile')]; return t.indexOf(document.querySelector('[data-input=camera]')) === 2 + project.sources.filter(s => s.builtin).length; })()"), tiles)
     check("…drawn as placeholders with a red plus", pg.locator("#srcList [data-input=camera].ph .plus").count() == 1)
     ev("ui.srcFilter = 'webcam'; renderSrcList()"); settle(0.2)
     check("…found by the search", pg.locator("#srcList .tile .nm").all_inner_texts() == ["Camera input"], pg.locator("#srcList .tile .nm").all_inner_texts())

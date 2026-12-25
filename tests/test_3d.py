@@ -1,6 +1,6 @@
 # 3D: fixtures placed in space (a strip by its two ends, anything else placed and turned), the 3D view (one toggle on
 # the stage bar; orbit, the axes as points of view, pick, move), the mapping onto the rig in the Content tab (Canvas,
-# Flat, Frontal, Cubic, Cylindrical, Spherical), a cube of strips from + Add, patching through Patch to (in the order
+# Flat, Frontal, Cubic, Cylindrical, Spherical), a cube from + Add 3D (the other shapes: test_shapes.py), patching through Patch to (in the order
 # clicked, in runs over a controller's outputs), the Output run, the Inspector's place in space, files and their repair.
 import os, sys, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,12 +52,12 @@ try:
     check("so does the Zone tool", not ev("in3d()") and ev("ui.tool") == 'zone')
     ev("setTool('select')")
 
-    # ---- 3. a cube from + Add
+    # ---- 3. a cube from + Add 3D
     ev("olm.loadProject(JSON.parse(JSON.stringify(blankProject('Cube'), replacer)))"); frame()
-    pg.click('#btnAddFx'); frame(); menu_click('Cube of strips')
-    pg.fill('.modal input[aria-label="Pixels per strip"]', '30'); pg.click('#cubeOk'); frame()
+    ev("set3dView(true)"); pg.click('#btnAddFx'); frame(); menu_click('Cube')
+    pg.fill('.modal input[aria-label="Pixels each"]', '30'); pg.click('#shapeOk'); frame(); ev("set3dView(false)"); frame()
     cube = ev("project.fixtures.map(f => ({ n: f.name, a: f.a3, b: f.b3, px: f.pixels, g: f.group }))")
-    check("+ Add → Cube of strips: twelve strips of the pixels asked, as one group named Cube", len(cube) == 12 and all(c['px'] == 30 for c in cube) and len({c['g'] for c in cube}) == 1
+    check("+ Add 3D → Cube: twelve strips of the pixels asked, as one group named Cube", len(cube) == 12 and all(c['px'] == 30 for c in cube) and len({c['g'] for c in cube}) == 1
           and ev("groupById(project.fixtures[0].group).name") == 'Cube', cube[:2])
     corners = {}
     for c in cube:
@@ -152,7 +152,7 @@ try:
     check("the Y arrow moves it straight up, nothing else", a1[1] > a0[1] and a1[0] == a0[0] and a1[2] == a0[2], (a0, a1))
     ev("undo()"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
-    check("the Content tab's Mapping shows its picture, then the canvas beside the rig lit by it", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas').count() == 1
+    check("the Content tab's Mapping shows its picture, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
 
     # ---- 6. the Inspector: typed, turned, laid flat

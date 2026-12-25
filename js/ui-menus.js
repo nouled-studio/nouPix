@@ -113,6 +113,8 @@ function menu(anchor, items) {
     const m = h('div', { class: 'menu', role: 'menu' }, list.map(it => {
       if (it === '-') return h('hr');
       if (it.head) return h('div', { class: 'mh' }, it.head);
+      // pictures with their names, side by side: { grid: [[name, what a click does, the picture]…], shown: once they are on the page }
+      if (it.grid) return h('div', { class: 'mgrid' }, it.grid.map(([name, fn, pic]) => h('button', { type: 'button', role: 'menuitem', onclick: () => { close(); fn(); } }, pic, name)));
       const o = it[2] || {};
       const b = h('button', { type: 'button', role: 'menuitem', class: o.danger ? 'danger' : '', disabled: !!o.disabled, title: o.title, 'aria-haspopup': o.sub ? 'menu' : null },
         it[0], o.sub ? h('span', { class: 'sm' }, '▸') : o.key ? h('span', { class: 'mk' }, o.key) : null);
@@ -123,6 +125,7 @@ function menu(anchor, items) {
     }));
     D.body.append(m);
     open.push(m);
+    for (const it of list) if (it.shown) it.shown();
     const w = m.offsetWidth, ht = m.offsetHeight;
     if (level > 0) {   // beside the item it opens from
       const r = from.getBoundingClientRect();
@@ -284,7 +287,6 @@ function canvasMenu(e, x, y) {
     '-',
     z && [`Zone: ${z.name}…`, () => zoneMenu(e, z)],
     ['Import SVG…', () => $('#fileSvg').click()],
-    ['Import .mad file (beta)…', () => $('#fileMad').click()],
   ]);
 }
 function zoneMenu(e, z) {
@@ -402,10 +404,13 @@ function projectMenu(anchor) {
     ['Export pixels (CSV)', exportPixels, { title: 'Every pixel with its place, color order, universe and channel; MADRIX reads it too' }],
     '-',
     m && ['Import SVG…', () => $('#fileSvg').click()],
+    m && ['Import 3D model…', () => pickFile3d('.obj,.stl,.gltf,.glb,.dxf'), { title: 'OBJ, STL, glTF or DXF: its lines and edges as strips, its points as dots' }],
+    m && ['Import pixels (CSV)…', () => pickFile3d('.csv'), { title: 'A list of pixels from MADRIX, ELM or nouPix, or from a spreadsheet: each one’s place, universe and channel' }],
     m && ['Import .mad file (beta)…', () => $('#fileMad').click(), { title: 'Its fixtures, and its patch as Manual controllers. Pick the .mad file inside the .madproject folder.' }],
     m && ['Load guide image…', () => $('#fileGuide').click()],
   ]);
 }
+// + Add under the fixtures: in the 3D view, ready-made shapes instead (shapeMenu, ui-3d.js)
 function addFixtureMenu(anchor) {
   const mk = type => () => {
     const W = project.settings.compW, H = project.settings.compH;
@@ -415,11 +420,7 @@ function addFixtureMenu(anchor) {
     f.name = nextName(type);
     addFixture(f);
   };
-  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], ['Cube of strips…', cubeDialog], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()], ['Import 3D model or pixels (OBJ, STL, glTF, DXF, CSV)…', () => $('#file3d').click()]]);
+  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')]]);
 }
-function addSourceMenu(anchor) {
-  // files: the live inputs (screen, streams, camera, video input) are tiles among the sources (INPUT_TILES); files play
-  // on the main computer: a device can't hand it a file of its own
-  const here = REMOTE_CLIENT ? { disabled: true, title: 'Add videos and images on the main computer.' } : null;
-  menu(anchor, [['ISF shader file (.fs)…', () => $('#fileIsf').click()], ['Image or video file…', () => pickMedia(null), here || { title: MEDIA_FORMATS }]]);
-}
+// A 3D model or a list of pixels, of the kinds given
+function pickFile3d(kinds) { const f = $('#file3d'); f.accept = kinds; f.click(); }

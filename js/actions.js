@@ -1332,16 +1332,20 @@ function setSpace(patch, soft) {
   if (soft) commitSoft(); else commit({ lists: false });
   redrawStage();
 }
-// A cube of twelve strips, as a group, placed in space and sketched on the canvas
-function addCube(size, pixels) {
-  const list = cubeFixtures(size, pixels), g = { id: uid(), name: nextGroupName(), tag: '', open: false };
-  g.name = 'Cube' + (project.groups.some(x => x.name === 'Cube') ? ' ' + (project.groups.filter(x => /^Cube( \d+)?$/.test(x.name)).length + 1) : '');
-  for (const f of list) { f.group = g.id; project.fixtures.push(f); }
-  project.groups.push(g);
+// A ready-made shape (shapes.js), its strips a group in space, beside the rig where one stands there, and sketched on the
+// canvas
+function addShape(id, given) {
+  const { S, set, strips } = shapeStrips(id, given);
+  if (geomDirty) rebuildGeometry();
+  const list = shapeFixtures(strips, set.px, besideRig(boxOf3(strips.flatMap(s => s.p))));
+  const same = new RegExp(`^${S.name}( \\d+)?$`), n = Math.max(0, ...project.groups.concat(project.fixtures).filter(x => same.test(x.name)).map(x => +(/\d+$/.exec(x.name) || [1])[0])), name = S.name + (n ? ` ${n + 1}` : '');
+  if (list.length > 1) { const g = { id: uid(), name, tag: '', open: false }; project.groups.push(g); for (const f of list) f.group = g.id; } else list[0].name = name;
+  project.fixtures.push(...list);
   ui.sel = new Set(list.map(f => f.id));
   markGeom(); rebuildGeometry(); commit(); renderRight(); redrawStage();
-  toast(`${g.name} added: 12 strips of ${pixels} pixels.` + (in3d() ? '' : ' The 3D view on the stage bar shows it in space.'));
+  toast(`${name} added: ${list.length === 1 ? `one strip of ${fmtN(set.px)} pixels.` : `${list.length} strips of ${fmtN(set.px)} pixels.`}` + (in3d() ? '' : ' The 3D view on the stage bar shows it in space.'));
 }
+const addCube = (size, px) => addShape('cube', { w: size, h: size, d: size, px });
 function move3Sel(d) {
   const list = selected().filter(f => !f.locked);
   if (!list.length) return;

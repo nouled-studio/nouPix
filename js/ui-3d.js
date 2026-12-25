@@ -449,6 +449,11 @@ function update3dUI() {
   // the drawing tools work on the canvas, not in the 3D view
   $('#rail').classList.toggle('in3d', in3d());
   $('#zoomLbl').style.visibility = in3d() ? 'hidden' : '';   // (its room kept: Fit and the side panel's button stay at the right)
+  // under the fixtures: what to add and what to import, for the view on the stage
+  $('#btnAddFx').textContent = in3d() ? '+ Add 3D' : '+ Add';
+  const b = $('#btnImportSvg');
+  b.textContent = in3d() ? 'Import…' : 'SVG…';
+  b.title = in3d() ? 'A 3D model (OBJ, STL, glTF, DXF), or pixels from MADRIX, ELM or nouPix (CSV)' : 'Import an SVG as fixtures and/or guide';
 }
 function init3dUI() {
   $('#v3d').addEventListener('change', e => set3dView(e.target.checked));
@@ -465,58 +470,159 @@ const MAP_ICONS = {
   cylinder: '<ellipse cx="15" cy="7" rx="9" ry="3"/><path d="M6 7v16c0 1.7 4 3 9 3s9-1.3 9-3V7"/>',
   sphere: '<circle cx="15" cy="15" r="11"/><ellipse cx="15" cy="15" rx="5" ry="11"/><path d="M4 15h22"/>',
 };
-// The preview's test picture, in nouPix's colours: grey getting lighter across the canvas, its rows a little lighter
-// and darker in turn, and its first column red, so where the picture starts (and a cylinder's seam) reads on the rig
-const MAP_COLS = 16;
-function testUV(u, v) {
-  if (u < 1 / MAP_COLS) return [220, 38, 38];
-  const g = 40 + 215 * clamp(u, 0, 1) + (Math.floor(clamp(v, 0, 0.999) * 6) % 2 ? -16 : 0);
-  return [g, g, g].map(Math.round);
+// Small pictures of things in space, drawn thin and sharp: the mapping, a model, a list of pixels, a shape.
+// A canvas as fine as the screen: a point of it for each of the screen's own, drawn in CSS pixels (px: one of the
+// screen's points); null while it isn't on the page
+function sharp(cv2) {
+  const b = cv2.getBoundingClientRect(), k = cv2.ownerDocument.defaultView.devicePixelRatio || 1;
+  const W = Math.round((b.width - (cv2.offsetWidth - cv2.clientWidth)) * k), H = Math.round((b.height - (cv2.offsetHeight - cv2.clientHeight)) * k);
+  if (W < 2 || H < 2) return null;
+  if (cv2.width !== W || cv2.height !== H) { cv2.width = W; cv2.height = H; }
+  const c = cv2.getContext('2d');
+  c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, W, H); c.lineJoin = 'round';
+  return { c, w: W / k, h: H / k, px: 1 / k };
 }
-// The mapping on this rig, side by side in one black frame: the canvas, where each LED takes its colour; the rig in
-// space, each LED in that colour
-let mapPrev = null;
-function drawMapPreview() {
-  if (!mapPrev || !mapPrev.cv.isConnected) return;
-  if (geomDirty) rebuildGeometry();
-  stageLook();
-  const cv2 = mapPrev.cv, k2 = window.devicePixelRatio || 1, cw = Math.round(cv2.clientWidth * k2), ch = Math.round(cv2.clientHeight * k2);
-  if (!cw || !ch) return;
-  if (cv2.width !== cw || cv2.height !== ch) { cv2.width = cw; cv2.height = ch; }
-  const c = cv2.getContext('2d'), W = project.settings.compW, H = project.settings.compH, gap = Math.round(k2), half = (cw - gap) / 2;
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.fillStyle = SC.canvas; c.fillRect(0, 0, cw, ch);
-  const list = project.fixtures.filter(f => f._smp && f._p3), total = list.reduce((x, f) => x + f._n, 0), step = Math.max(1, Math.ceil(total / 3000));
-  // the canvas, its own shape, in the left half
-  const pad = 10 * k2, s = Math.min((half - 2 * pad) / W, (ch - 2 * pad) / H), ax = (half - W * s) / 2, ay = (ch - H * s) / 2;
-  const img = c.createImageData(Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s)));
-  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) { const t = testUV(x / img.width, y / img.height), o = 4 * (y * img.width + x); img.data[o] = t[0] * 0.55; img.data[o + 1] = t[1] * 0.55; img.data[o + 2] = t[2] * 0.55; img.data[o + 3] = 255; }
-  c.putImageData(img, Math.round(ax), Math.round(ay));
-  // each LED where it takes its colour: a white point with a dark ring, as on the stage
-  const r = Math.max(0.8, 1.1 * k2);
-  c.fillStyle = SC.canvas;
-  for (const f of list) for (let i = 0; i < f._n; i += step) { c.beginPath(); c.arc(ax + f._smp[2 * i] * s, ay + f._smp[2 * i + 1] * s, r + k2, 0, 6.2832); c.fill(); }
-  c.fillStyle = '#fff';
-  for (const f of list) for (let i = 0; i < f._n; i += step) { c.beginPath(); c.arc(ax + f._smp[2 * i] * s, ay + f._smp[2 * i + 1] * s, r, 0, 6.2832); c.fill(); }
-  // the divider, then the rig from the 3D view's point of view (or at an angle), fitted into the right half
-  c.fillStyle = SC.line2; c.fillRect(Math.round(half), 0, gap, ch);
-  const C = ui.cam3 || { yaw: -35, pitch: 25 }, M = camM(C), pts = [];
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const f of list) for (let i = 0; i < f._n; i += step) {
-    const v = mulV(M, [f._p3[3 * i], f._p3[3 * i + 1], f._p3[3 * i + 2]]);
-    pts.push([v[0], -v[1], v[2], f._smp[2 * i] / W, f._smp[2 * i + 1] / H]);
-    x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); y0 = Math.min(y0, -v[1]); y1 = Math.max(y1, -v[1]);
+// Places in space (each list x, y, z, x, y, z…) turned by M and fitted into a box of a picture: x, y there and how near,
+// from 0, the furthest, to 1
+function fitIn(lists, M, x, y, w, hh) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const out = lists.map(P => {
+    const v = new Float32Array(P.length);
+    for (let i = 0; i < P.length; i += 3) for (let q = 0; q < 3; q++) {
+      const a = (M[3 * q] * P[i] + M[3 * q + 1] * P[i + 1] + M[3 * q + 2] * P[i + 2]) * (q === 1 ? -1 : 1);
+      v[i + q] = a; if (a < lo[q]) lo[q] = a; if (a > hi[q]) hi[q] = a;
+    }
+    return v;
+  });
+  const k = Math.min(w / Math.max(1e-9, hi[0] - lo[0]), hh / Math.max(1e-9, hi[1] - lo[1])), deep = hi[2] - lo[2], thin = deep < 1e-6 * Math.max(1e-9, hi[0] - lo[0], hi[1] - lo[1]);
+  for (const v of out) for (let i = 0; i < v.length; i += 3) {
+    v[i] = x + w / 2 + (v[i] - (lo[0] + hi[0]) / 2) * k; v[i + 1] = y + hh / 2 + (v[i + 1] - (lo[1] + hi[1]) / 2) * k; v[i + 2] = thin ? 1 : (v[i + 2] - lo[2]) / deep;
   }
-  if (pts.length) {
-    const kk = Math.min((half - 2 * pad) / Math.max(1e-6, x1 - x0), (ch - 2 * pad) / Math.max(1e-6, y1 - y0)), bx = half + gap + (half - (x1 - x0) * kk) / 2, by = (ch - (y1 - y0) * kk) / 2;
-    pts.sort((p, q) => p[2] - q[2]);
-    const rr = Math.max(1.2, 1.8 * k2);
-    for (const [x, y, , u, v] of pts) {
-      const t = testUV(u, v), X = bx + (x - x0) * kk, Y = by + (y - y0) * kk;
-      c.fillStyle = `rgba(${t[0]},${t[1]},${t[2]},0.12)`; c.beginPath(); c.arc(X, Y, rr * 2.2, 0, 6.2832); c.fill();
-      c.fillStyle = `rgb(${t[0]},${t[1]},${t[2]})`; c.beginPath(); c.arc(X, Y, rr, 0, 6.2832); c.fill();
+  return out;
+}
+const PIC_M = () => camM({ yaw: -35, pitch: 22 });   // the point of view of those that don't follow the 3D view's
+// One of them drawn: a thin line through its places, what is further back fainter (a stretch as faint all along is one
+// stroke, so no joint shows), or a small square at each
+function thinLine(c, v, col, o = {}) {
+  const last = v.length - 3, by = 3 * Math.max(1, Math.floor(v.length / 1200)), at = [];
+  for (let i = 0; i < last; i += by) at.push(i);
+  at.push(last); if (o.closed && last > 3) at.push(0);
+  c.strokeStyle = col; c.lineWidth = 1;
+  let faint = -1;
+  for (let j = 1; j < at.length; j++) {
+    const a = at[j - 1], b = at[j], f = Math.round((0.3 + 0.35 * (v[a + 2] + v[b + 2])) * 12) / 12;
+    if (f !== faint) { if (faint >= 0) c.stroke(); faint = f; c.globalAlpha = (o.alpha ?? 1) * f; c.beginPath(); c.moveTo(v[a], v[a + 1]); }
+    c.lineTo(v[b], v[b + 1]);
+  }
+  if (faint >= 0) c.stroke();
+  c.globalAlpha = 1;
+}
+function squares(c, v, col, size, alpha = 1) {
+  c.fillStyle = col;
+  for (let i = 0, by = 3 * Math.ceil(v.length / 60000); i < v.length; i += by) { c.globalAlpha = alpha * (0.3 + 0.7 * v[i + 2]); c.fillRect(v[i] - size / 2, v[i + 1] - size / 2, size, size); }
+  c.globalAlpha = 1;
+}
+// How far apart places are in a picture, one to the next, most of them
+function apart(v) {
+  const d = [];
+  for (let i = 3, by = 3 * Math.ceil(v.length / 900); i < v.length; i += by) d.push(Math.hypot(v[i] - v[i - 3], v[i + 1] - v[i - 2]));
+  return d.sort((a, b) => a - b)[d.length >> 1] || 0;
+}
+
+// The mapping on this rig, two pictures in one black frame: the canvas with what plays, faint, and where each strip takes
+// its colours as a thin line over it; the rig in space, from the 3D view's point of view, in the light its LEDs send. What
+// stays the same while the rig does is worked out once (mapPlan); the light goes on the view frames, as the stage's
+let mapPrev = null;
+// The LEDs where a path turns sharply (a frame's corners), a few at most: a curve has none
+function corners3(f) {
+  const P = f._p3, out = [];
+  if (f.type !== 'path') return out;
+  for (let i = 3; i + 5 < P.length; i += 3) {
+    const a = [P[i] - P[i - 3], P[i + 1] - P[i - 2], P[i + 2] - P[i - 1]], b = [P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]];
+    if (dot3(a, b) < 0.94 * Math.hypot(...a) * Math.hypot(...b)) out.push(i / 3);
+  }
+  return out.length > 80 ? [] : out;
+}
+function mapPlan(w, hh, px) {
+  const W = project.settings.compW, H = project.settings.compH, half = w / 2, top = 23, pad = 10, on = v => Math.round(v / px) * px;
+  const s = Math.min((half - 2 * pad) / W, (hh - top - pad) / H), cw = on(W * s), ch = on(H * s), x = on((half - cw) / 2), y = on(top + (hh - top - pad - ch) / 2);
+  const list = project.fixtures.filter(f => f._smp && f._p3 && f._n), total = list.reduce((n, f) => n + f._n, 0), least = clamp(Math.round(600 / Math.max(1, list.length)), 2, 24);
+  const V = fitIn(list.map(f => f._p3), camM(ui.cam3 || { yaw: -35, pitch: 25 }), half + pad, top, half - 2 * pad, hh - top - pad);
+  const P = { x, y, cw, ch, half: on(half), lines: new Path2D(), dots: [], base: new Path2D(), segs: [], pts: [] };
+  // the six sides of the unfolded box
+  if (project.space.map === 'cubic') {
+    const k = Math.min((W - 2) / 4, (H - 2) / 3) / project.space.scale * s, ox = x + cw / 2 - project.space.ox * cw, oy = y + ch / 2 - project.space.oy * ch;
+    P.box = new Path2D();
+    for (const F of CUBE_FACES) P.box.rect(on(ox + (F.at[0] - 2) * k) + px / 2, on(oy + (F.at[1] - 1.5) * k) + px / 2, on(k), on(k));
+  }
+  const near = list.map((f, k) => { const v = V[k]; let z = 0; for (let i = 2; i < v.length; i += 3) z += v[i]; return z / f._n; });
+  for (const k of list.map((_, k) => k).sort((a, b) => near[a] - near[b])) {
+    const f = list[k], v = V[k], n = f._n, S = f._smp, sx = i => x + S[2 * i] * s, sy = i => y + S[2 * i + 1] * s;
+    if (n === 1 || f.each || f.type === 'matrix') {   // points: a small square each
+      const by = Math.max(1, Math.ceil(total / 4000)), z = n === 1 ? 2.5 : clamp(apart(v) * 0.5, 1, 2.5);
+      for (let i = 0; i < n; i += by) { P.dots.push(sx(i), sy(i), n === 1 ? 2 : 1); P.pts.push({ f, i, x: v[3 * i], y: v[3 * i + 1], z: v[3 * i + 2], size: z }); }
+      continue;
+    }
+    // a strip: a line through enough of its LEDs, and those at its corners, broken where the mapping jumps (from one side of
+    // the box to another)
+    const m = Math.min(n - 1, Math.max(least, Math.round(n * 600 / total))), at = [...new Set([...Array.from({ length: m + 1 }, (_, j) => Math.round(j * (n - 1) / m)), ...corners3(f)])].sort((a, b) => a - b);
+    if (closed3(f) && n > 2) at.push(0);
+    const d = at.slice(1).map((i, j) => Math.hypot(sx(i) - sx(at[j]), sy(i) - sy(at[j]))), far = Math.max(4, 6 * (d.slice().sort((a, b) => a - b)[d.length >> 1] || 0));
+    if (Math.max(...d) < 0.05) P.dots.push(sx(0), sy(0), 1.5);   // all of it on one point of the canvas
+    for (let j = 0; j < d.length; j++) {
+      const a = at[j], b = at[j + 1];
+      if (d[j] < far) { P.lines.moveTo(sx(a), sy(a)); P.lines.lineTo(sx(b), sy(b)); }
+      P.base.moveTo(v[3 * a], v[3 * a + 1]); P.base.lineTo(v[3 * b], v[3 * b + 1]);
+      P.segs.push({ f, i: Math.min(a, b) + (Math.abs(b - a) >> 1), ax: v[3 * a], ay: v[3 * a + 1], bx: v[3 * b], by: v[3 * b + 1], z: (v[3 * a + 2] + v[3 * b + 2]) / 2 });
     }
   }
+  return P;
+}
+function drawMapPreview() {
+  if (!mapPrev || !mapPrev.cv.isConnected) { mapPrev = null; return; }
+  if (geomDirty) rebuildGeometry();
+  stageLook();
+  const s = sharp(mapPrev.cv);
+  if (!s) return;
+  const { c, w, h: hh, px } = s, C = ui.cam3 || {}, S = project.space, key = [w, hh, px, geomVersion, project.id, C.yaw, C.pitch, JSON.stringify(S)].join('|');
+  if (mapPrev.key !== key) { mapPrev.key = key; mapPrev.plan = mapPlan(w, hh, px); }
+  const t0 = performance.now(), P = mapPrev.plan, hair = (path, a) => { c.strokeStyle = withAlpha(SC.canvasSel, a); c.lineWidth = px; c.stroke(path); }, bright = D => i => Math.max(D[3 * i], D[3 * i + 1], D[3 * i + 2]);
+  c.fillStyle = SC.canvas; c.fillRect(0, 0, w, hh);
+  if (mixer.ok && !mixer.lost()) { c.globalAlpha = 0.5; c.drawImage(mixer.canvas, P.x, P.y, P.cw, P.ch); c.globalAlpha = 1; }
+  if (P.box) hair(P.box, 0.3);
+  const frame = new Path2D(); frame.rect(P.x + px / 2, P.y + px / 2, P.cw - px, P.ch - px); hair(frame, 0.45);
+  c.strokeStyle = c.fillStyle = SC.canvasSel; c.lineWidth = 1.25; c.stroke(P.lines);
+  for (let i = 0; i < P.dots.length; i += 3) { const q = P.dots[i + 2]; c.fillRect(P.dots[i] - q / 2, P.dots[i + 1] - q / 2, q, q); }
+  c.fillStyle = SC.line2; c.fillRect(P.half, 0, px, hh);
+  // the rig: its strips faint, then the light on them
+  hair(P.base, 0.28);
+  c.lineWidth = 1.5;
+  let col = '', ex = NaN, ey = NaN;
+  const end = () => { if (col) c.stroke(); col = ''; };
+  for (const g of P.segs) {
+    const D = g.f._disp;
+    if (!D || bright(D)(g.i) < 6) { end(); continue; }
+    const now = `rgba(${D[3 * g.i] & 248},${D[3 * g.i + 1] & 248},${D[3 * g.i + 2] & 248},${(0.6 + 0.4 * g.z).toFixed(1)})`;
+    if (now !== col) { end(); col = now; c.strokeStyle = now; c.beginPath(); ex = NaN; }
+    if (g.ax !== ex || g.ay !== ey) c.moveTo(g.ax, g.ay);
+    c.lineTo(g.bx, g.by); ex = g.bx; ey = g.by;
+  }
+  end();
+  for (const p of P.pts) {
+    const D = p.f._disp, lit = D && bright(D)(p.i) >= 6;
+    c.fillStyle = lit ? `rgba(${D[3 * p.i] | 0},${D[3 * p.i + 1] | 0},${D[3 * p.i + 2] | 0},${(0.45 + 0.55 * p.z).toFixed(1)})` : withAlpha(SC.canvasSel, 0.22);
+    c.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  const t1 = performance.now();
+  Object.assign(mapPrev, { at: frameIndex, t: t1, cost: (mapPrev.cost || 0) * 0.7 + (t1 - t0) * 0.3 });
+}
+// Kept moving while it shows (frameLoop): on the view frames, but never taking more than a small part of the time (12 times
+// what it costs between two), 5 a second at most in performance mode
+function mapFrame(now) {
+  if (frameIndex === mapPrev.at || !viewFrame() || now - (mapPrev.t || 0) < Math.max(ui.perf ? 200 : 0, 12 * (mapPrev.cost || 0))) return;
+  if (!mapPrev.cv.isConnected) { mapPrev = null; return; }
+  const b = mapPrev.cv.getBoundingClientRect(), p = $('#rightBody').getBoundingClientRect();
+  if (b.bottom > p.top && b.top < p.bottom) drawMapPreview();
 }
 // Shown once the rig is in space (or a mapping is chosen): a flat rig takes the canvas as it is
 const mappingShown = () => project.space.map !== 'layout' || project.fixtures.some(has3);
@@ -538,21 +644,41 @@ function mappingSection() {
   return sec(null, ...rows);
 }
 
-/* ---------- a cube of strips, from + Add ---------- */
-const cube3 = { size: 400, pixels: 48 };
-function cubeDialog() {
-  const D = uiDocNow(), close = () => { bg.remove(); D.removeEventListener('keydown', key, true); };
-  const ok = () => { close(); addCube(clamp(cube3.size, 10, 100000), clamp(Math.round(cube3.pixels), 1, 5000)); };
+/* ---------- + Add 3D: ready-made shapes ---------- */
+// A shape as it would stand: its strips as thin lines, its LEDs on them where there is room to tell them apart
+function drawShape(cv2, strips, pixels, ink, pad) {
+  const s = sharp(cv2);
+  if (!s) return;
+  const V = fitIn([...strips.map(q => q.p.flat()), ...(pixels ? strips.map(q => resample3(q.p.flat(), q.closed, Math.min(pixels, 2000), false)) : [])], PIC_M(), pad, pad, s.w - 2 * pad, s.h - 2 * pad);
+  const L = V.slice(strips.length), room = L.length && L.length * pixels < 40000 && Math.max(...L.map(apart)) >= 2.4;
+  strips.forEach((q, i) => thinLine(s.c, V[i], ink, { closed: q.closed, alpha: room ? 0.45 : 1 }));
+  if (room) for (const v of L) squares(s.c, v, ink, 1.5);
+}
+// Each shape drawn, with its name
+function shapeMenu(anchor) {
+  const pics = SHAPES3.map(() => h('canvas', { 'aria-hidden': 'true' })), ink = getComputedStyle(document.documentElement).getPropertyValue('--text').trim();
+  menu(anchor, [{ grid: SHAPES3.map((S, i) => [S.name, () => shapeDialog(S.id), pics[i]]), shown: () => SHAPES3.forEach((S, i) => drawShape(pics[i], shapeStrips(S.id, S.icon).strips, 0, ink, 5)) }]);
+}
+const shapeSets = {};   // each shape's numbers as last given, while nouPix runs
+function shapeDialog(id) {
+  const S = shapeOf(id), set = shapeSets[id] || (shapeSets[id] = Object.assign({}, S.set)), D = uiDocNow(), close = () => { bg.remove(); D.removeEventListener('keydown', key, true); };
+  const ok = () => { close(); addShape(id, set); };
   const key = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } else if (e.key === 'Enter') { e.preventDefault(); ok(); } };
+  const pic = h('canvas', { class: 'm3pic', 'aria-label': S.name }), sum = h('p', { class: 'note' });
+  const draw = () => {
+    const { strips, set: is } = shapeStrips(id, set);
+    stageLook(); drawShape(pic, strips, is.px, SC.canvasSel, 16);
+    sum.textContent = `${strips.length === 1 ? 'One strip' : fmtN(strips.length) + ' strips'} · ${fmtN(strips.length * is.px)} pixels`;
+  };
+  const cell = label => ([k, letter, min, max]) => { const size = 'whdt'.includes(k); return numInput(set, k, { prefix: letter, min, max, int: !size, step: size ? 10 : 1, aria: letter ? `${label} ${letter}` : label, onInput: draw }); };
   const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Cube of strips' },
-      h('header', null, 'Cube of strips'),
-      h('div', { class: 'mb' }, h('p', { class: 'note' }, 'Twelve strips, end to end at the corners, placed in space and sketched on the canvas.'),
-        row('Size', numInput(cube3, 'size', { min: 10, max: 100000, step: 10, aria: 'Cube size' })),
-        row('Pixels each', numInput(cube3, 'pixels', { min: 1, max: 5000, int: true, aria: 'Pixels per strip' }))),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', id: 'cubeOk', onclick: ok }, 'Add'))));
+    h('div', { class: 'modal shape3', role: 'dialog', 'aria-label': S.name },
+      h('header', null, S.name),
+      h('div', { class: 'mb' }, pic, S.rows.map(([label, ...cells]) => row(label, ...cells.map(cell(label)))), sum),
+      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', id: 'shapeOk', onclick: ok }, 'Add'))));
   D.body.append(bg);
   D.addEventListener('keydown', key, true);
+  draw();
   bg.querySelector('input').focus();
 }
 

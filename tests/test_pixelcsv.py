@@ -1,6 +1,7 @@
 # Pixels as a CSV in MADRIX's columns: read in (a list as MADRIX exports it, one as a CAD tool writes it with tabs, metres
 # and 1.10 addresses, RGBW over universes, points in space, separators, quotes, UTF-16, rows of several pixels, a file
-# that is none), each pixel at the universe and channel its row says; MADRIX's other columns left alone; written out with only what nouPix uses, and read back the same; undo, files.
+# that is none), each pixel at the universe and channel its row says; MADRIX's other columns left alone; ENTTEC ELM's lists (what its 3D stages import, as its manual and its article give it, what its 2D stages export):
+# universes as ELM counts them, its axes, runs, pixel types, KiNet, strips on the same addresses; written out with only what nouPix uses, and read back the same; undo, files.
 import csv, io, math, os, re, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
@@ -128,7 +129,40 @@ try:
     check("rows of several pixels: strips and a matrix at their middle, turned; said to check them", [k[:2] for k in kinds()] == [['line', 60], ['line', 60], ['matrix', 25]] and 'which way they lie' in t and ev("Math.abs(project.fixtures[1].x1 - project.fixtures[1].x2) < 0.01"), kinds())
     fresh(); give('none.csv', "a,b\n1,2\n"); check("a file that is none says so, no window", pg.locator('.m3imp').count() == 0 and 'Position X' in pg.inner_text('#toasts'), pg.inner_text('#toasts'))
 
-    # ---- 6. written out, and read back
+    # ---- 6. ENTTEC ELM's lists
+    raw = lambda: ev("() => { ensurePatch(); return project.fixtures.flatMap(f => Array.from(f._out ? f._out.lin : [], l => { const a = addrOf(f._patch, l); return l < 0 ? null : [uniLabel(a.u, f._patch.ctrl), a.ch]; })); }")   # as the Patch tab shows them
+    t = load('article.csv', "x,y,z,pixel_type,bit_depth,protocol,universe,start_channel\n0,0,0,RGB,8,Art-Net,10,1\n0,0,36,RGB,8,Art-Net,10,4\n0,0,72,RGB,8,Art-Net,10,7\n", ip='10.0.0.7')
+    check("ELM: its article's example, a strip of 3 on universe 10 as ELM counts it (Art-Net from 0), nothing to choose but the IP", kinds() == [['line', 3, 'RGB']] and raw() == [[10, 1], [10, 4], [10, 7]] and ev("project.controllers[0].startUniverse >= 0 && !project.controllers[0].from1") and 'from ELM' in t and pg.locator('.m3imp select').count() == 0, [t, raw()])
+    check("ELM: Z goes away from the front, as its axes do", ev("(() => { const P = project.fixtures[0]._p3; return P[2] > P[8] && P[0] === P[6]; })()"))
+    cube = ['# ELM 3D stage. One row per LED.', '# x, y, z: any unit; "type": RGB, RGBW', '#', 'x,y,z,protocol,universe,address,type,bits,strip,order,name']; a = 1
+    for r in range(16):
+        for k in range(4): cube.append(f"{(r % 4) * 25},{(k if r % 2 == 0 else 3 - k) * 25},{(r // 4) * 25},ArtNet,32,{a},RGB,8,{r + 1},{k + 1},Run {r + 1}"); a += 3
+    load('template.csv', "\n".join(cube) + "\n")
+    check("ELM: 4 × 4 × 4 in 16 runs, its notes left out: a strip per run with the run's name, one after the other from universe 32", [k[:2] for k in kinds()] == [['line', 4]] * 16 and ev("project.fixtures.map(f => f.name)") == [f"Run {i + 1}" for i in range(16)] and raw() == [[32, 1 + 3 * i] for i in range(64)], kinds()[:3])
+    check("ELM: Y up: the first run starts at the bottom, the second at the top", ev("project.fixtures.slice(0, 2).map(f => f.a3[1] < f.b3[1])") == [True, False] and ev("in3d()"))
+    cone = ['x;y;z;protocol;universe;address;type;bits']
+    for r in range(12):
+        for k in range(50): t = math.tau * r / 12; q = 600 * (1 - k / 49); cone.append(";".join(s.replace('.', ',') for s in [f"{q * math.sin(t):.2f}", f"{1800 * k / 49:.2f}", f"{-q * math.cos(t):.2f}"]) + f";sACN;{10 + r};{1 + 6 * k};GRB;16")
+    load('cone.csv', "\r\n".join(cone) + "\r\n")
+    check("ELM: a cone with semicolons and decimal commas, 16-bit, sACN from universe 10, no strip column: 12 strips of 50", [k for k in kinds()] == [['line', 50, 'GRB']] * 12 and raw() == [[10 + i // 50, 1 + 6 * (i % 50)] for i in range(600)] and ev("project.fixtures.every(f => f.bits === 16) && project.controllers.map(c => c.protocol).join()") == 'sacn', [kinds()[:2], raw()[48:52]])
+    two = ['X,Y,Protocol,Type,Universe,Address,Group1,Group2'] + [f"{20 + 6.5 * i:.2f},{40 + 20 * s},ArtNet,RGB,{s // 2},{1 + 180 * (s % 2) + 3 * i},Bar,Left" for s in range(4) for i in range(60)] + [f"{20 + 6.5 * i:.2f},{y},sAcn,RGBW,7,{1 + 4 * i},Shelf," for y in (200, 260) for i in range(30)]
+    load('stage.csv', "\n".join(two) + "\n")
+    check("ELM: a 2D stage's export: flat, Y down from the top, its groups", not ev("in3d() || project.fixtures.some(has3)") and ev("project.fixtures[0].y1 < project.fixtures[3].y1") and ev("project.groups.map(g => g.name)") == ['Bar · Left', 'Shelf'], ev("project.groups.map(g => g.name)"))
+    check("ELM: two strips on the same addresses stay two strips", kinds()[4:] == [['line', 30, 'RGBW']] * 2 and raw()[240:270] == raw()[270:300] == [[7, 1 + 4 * i] for i in range(30)], kinds())
+    check("ELM: Art-Net and sACN on a controller each, told apart by name", ev("project.controllers.map(c => [c.name, c.protocol])") == [['stage · Art-Net', 'artnet'], ['stage · sACN', 'sacn']], ev("project.controllers.map(c => c.name)"))
+    row = lambda i, ty, proto='ArtNet', u=0, ch=1, bits='8': f"{i},0,0,{proto},{u},{ch},{ty},{bits}"; H3 = 'x,y,z,protocol,universe,address,type,bits\n'
+    load('types.csv', H3 + "\n".join([row(0, 'WBGR'), row(20, 'RBGW', ch=11), row(40, 'RGBWmax', ch=21), row(60, 'WhiteSingle', ch=31), row(80, 'WhiteDual', ch=41), row(100, 'WhiteTriple', ch=51), row(120, 'RGBA', ch=61)]) + "\n")
+    check("ELM: its pixel types as nouPix's color orders", [k[2] for k in kinds()] == ['WBGR', 'RBGW', 'RGBW', 'W', 'WC', 'RGB', 'RGBW'] and [r[1] for r in raw()] == [1, 11, 21, 31, 41, 51, 61], kinds())
+    t = load('five.csv', H3 + "\n".join(row(i, 'RGBWA', ch=1 + 5 * i) for i in range(6)) + "\n")
+    check("ELM: five colours a pixel, which nouPix hasn't: each on its own, at its address, and said so", kinds() == [['dot', 1, 'RGBW']] * 6 and raw() == [[0, 1 + 5 * i] for i in range(6)] and 'no amber' in t, [kinds(), t])
+    t = load('kinet.csv', H3 + "\n".join(row(i, 'RGB', 'KiNetV2', 1, 1 + 3 * i) for i in range(5)) + "\n" + "\n".join(row(i + 10, 'RGB', 'ArtNet', 0, 1 + 3 * i) for i in range(5)) + "\n")
+    check("ELM: KiNet comes in unpatched, and it says so; the rest patched", 'KiNet' in t and len(kinds()) == 2 and ev("project.fixtures.map(f => !!f._patch)").count(True) == 1 and raw() == [[0, 1 + 3 * i] for i in range(5)] and ev("project.controllers.length") == 1, [t, raw()])
+    load('old.csv', "X,Y,Protocol,Type,Universe,Address,Group\n" + "\n".join(f"{i},5,ArtNet,GRB16,2,{1 + 6 * i},A" for i in range(4)) + "\n"); check("ELM: an older export's GRB16", kinds() == [['line', 4, 'GRB']] and ev("project.fixtures[0].bits") == 16 and raw()[1] == [2, 7])
+    load('hash.csv', "#,Name,X,Y\n1,a,0,0\n2,b,1,0\n3,c,2,0\n"); check("a first column called # is no note", kinds() == [['line', 3, 'RGB']], kinds())
+    a = ev("(() => { rebuildGeometry(); return bounds3(project.fixtures.map(f => (f._p3 = f._p3 || fx3(f, f._pts), f))).hi[0]; })()"); give('beside.csv', "\n".join(cube) + "\n"); pg.click('#csvOk'); pg.wait_for_timeout(200)
+    check("a list in space imported where a rig stands goes beside it", ev("Math.min(...project.fixtures.filter(f => f.name.startsWith('Run')).flatMap(f => [f.a3[0], f.b3[0]]))") > a, a)
+
+    # ---- 7. written out, and read back
     fresh(); ev("""() => { addCube(200, 20); const f = project.fixtures; f[0].order = 'GRB'; f[1].bits = 16; f.push(newFixture('dot', { name: 'Par, "A"', cx: 50, cy: 50, order: 'RGBW' }));
       const c = newController({ name: 'C', ip: '10.0.0.9', mode: 'universes', outputs: 2, upo: 4 }); project.controllers.push(c); ensureChains(c); f.slice(0, 8).forEach(x => assign(x.id, c, 0)); f.slice(8, 12).forEach(x => assign(x.id, c, 1)); markGeom(); markPatch(); commit(); ensurePatch(); }""")
     out = ev("pixelCsv()"); R = list(csv.reader(io.StringIO(out))); H = R[0]
@@ -147,7 +181,7 @@ try:
     with pg.expect_download() as dl: ev("exportPixels()")
     check("Export pixels downloads it", dl.value.suggested_filename.endswith('-pixels.csv'), dl.value.suggested_filename)
 
-    # ---- 7. a big one, and a file dropped on the window
+    # ---- 8. a big one, and a file dropped on the window
     text, at = madrix([(i % 200, i // 200, (i // 200) % 7) for i in range(20000)]); fresh(); t0 = ev("performance.now()"); give('big.csv', text); pg.wait_for_selector('#csvOk'); pg.click('#csvOk'); pg.wait_for_timeout(200)
     check("20,000 pixels: in, each at its address", addrs() == at, f"{ev('performance.now()') - t0:.0f} ms, {ev('project.fixtures.length')} fixtures")
     fresh(); ev("""t => { const d = new DataTransfer(); d.items.add(new File([t], 'drop.CSV')); document.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }""", madrix([(0, 0, 0), (1, 0, 0), (2, 0, 0)])[0]); pg.wait_for_timeout(250)

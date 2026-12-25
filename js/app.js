@@ -402,10 +402,9 @@ function initUI() {
   $('#btnFile').addEventListener('click', e => projectMenu(e.currentTarget));
   $('#btnUndo').addEventListener('click', undo);
   $('#btnRedo').addEventListener('click', redo);
-  $('#btnAddFx').addEventListener('click', e => addFixtureMenu(e.currentTarget));
+  $('#btnAddFx').addEventListener('click', e => (in3d() ? shapeMenu : addFixtureMenu)(e.currentTarget));
   initFxListDrop();
-  $('#btnImportSvg').addEventListener('click', () => $('#fileSvg').click());
-  $('#btnAddSrc').addEventListener('click', e => addSourceMenu(e.currentTarget));
+  $('#btnImportSvg').addEventListener('click', () => (in3d() ? pickFile3d('.obj,.stl,.gltf,.glb,.dxf,.csv') : $('#fileSvg').click()));
   $('#srcFind').addEventListener('input', e => { ui.srcFilter = e.target.value; renderSrcList(); });
   $('#srcFind').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ui.srcFilter = ''; renderSrcList(); } });
   $('#btnBlackout').addEventListener('click', toggleBlackout);
@@ -601,6 +600,7 @@ function frameLoop(now) {
     drawCueProgress();
     drawTimelineHead();
     if (project.xfade.on && !document.hidden) drawXfPreviews();
+    if (mapPrev) mapFrame(now);
     if (now - (frameLoop.last || 0) > 200) { frameLoop.last = now; updateStatus(); if (!navigator.webdriver) slowWatch(now); }   // (a test calls it itself)
   } catch (e) { report('panels', e); }
 }

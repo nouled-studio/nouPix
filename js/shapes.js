@@ -1,0 +1,110 @@
+// nouPix · js/shapes.js
+// Ready-made shapes for the 3D view, as LED installations build them: a cube, a pyramid, frames or arches one behind
+// the other, rings, columns, a dome… (+ Add 3D). Each has a few numbers (set: how wide, high and deep it is, how many
+// strips, pixels on each) and gives its strips in space (strips: a name, the points it runs through, whether it goes
+// round), every continuous one a fixture. Each keeps a 2D drawing too, the shape sketched on the canvas. Uses util,
+// model, geometry and space.
+
+const TURN = 2 * Math.PI;
+// n points round a circle as wide as w at height y, the first at angle a0 from the front, going round to the right
+const roundPts = (w, y, n, a0 = 0) => Array.from({ length: n }, (_, i) => { const a = a0 + i / n * TURN; return [w / 2 * Math.sin(a), y, w / 2 * Math.cos(a)]; });
+// The corners of a floor with n sides, each as long as w, one side facing the front
+const cornersOf = (w, y, n) => roundPts(w / Math.sin(Math.PI / n), y, n, Math.PI / n);
+// n places evenly from a to b (one alone in the middle)
+const evenly = (a, b, n) => Array.from({ length: n }, (_, i) => (n === 1 ? (a + b) / 2 : a + (b - a) * i / (n - 1)));
+const sidesOf = (P, name) => P.map((p, i) => ({ name: `${name} ${i + 1}`, p: [p, P[(i + 1) % P.length]] }));
+
+// set: what it starts with; rows: what the window asks, [label, [key, letter, least, most]…]; strips(set): its strips,
+// standing on 0. The last row is always the pixels
+const SIZE_W = ['w', 'W', 10, 1e5], SIZE_H = ['h', 'H', 10, 1e5], SIZE_D = ['d', 'D', 0, 1e5], PIXELS_EACH = ['Pixels each', ['px', '', 1, 5000]];
+const SHAPES3 = [
+  { id: 'cube', name: 'Cube', set: { w: 400, h: 400, d: 400, px: 48 }, rows: [['Size', SIZE_W, SIZE_H, SIZE_D], PIXELS_EACH],
+    // its twelve edges, with the names a rigger would use
+    strips: ({ w, h, d }) => {
+      const out = [], S = [w / 2, h, d / 2], at = c => [c[0] * S[0], (c[1] + 1) / 2 * S[1], c[2] * S[2]];
+      for (let q = 0; q < 3; q++) for (const s of [-1, 1]) for (const t of [-1, 1]) {
+        const o = [0, 1, 2].filter(k => k !== q), a = [0, 0, 0], b = [0, 0, 0];
+        a[q] = -1; b[q] = 1; a[o[0]] = b[o[0]] = s; a[o[1]] = b[o[1]] = t;
+        const name = q === 0 ? `${s > 0 ? 'Top' : 'Bottom'} ${t > 0 ? 'front' : 'back'}` : q === 1 ? `${t > 0 ? 'Front' : 'Back'} ${s > 0 ? 'right' : 'left'} post` : `${t > 0 ? 'Top' : 'Bottom'} ${s > 0 ? 'right' : 'left'}`;
+        out.push({ name, p: [at(a), at(b)] });
+      }
+      return out;
+    } },
+  { id: 'pyramid', name: 'Pyramid', set: { w: 400, h: 300, n: 4, px: 48 }, rows: [['Size', SIZE_W, SIZE_H], ['Sides', ['n', '', 3, 24]], PIXELS_EACH],
+    strips: ({ w, h, n }) => { const B = cornersOf(w, 0, n); return [...sidesOf(B, 'Base'), ...B.map((p, i) => ({ name: `Edge ${i + 1}`, p: [p, [0, h, 0]] }))]; } },
+  { id: 'diamond', name: 'Diamond', set: { w: 300, h: 500, n: 4, px: 40 }, rows: [['Size', SIZE_W, SIZE_H], ['Sides', ['n', '', 3, 24]], PIXELS_EACH],
+    strips: ({ w, h, n }) => { const B = cornersOf(w, h / 2, n); return [...B.map((p, i) => ({ name: `Bottom ${i + 1}`, p: [[0, 0, 0], p] })), ...sidesOf(B, 'Middle'), ...B.map((p, i) => ({ name: `Top ${i + 1}`, p: [p, [0, h, 0]] }))]; } },
+  { id: 'frames', name: 'Frames', set: { w: 400, h: 300, d: 600, n: 6, px: 120 }, rows: [['Size', SIZE_W, SIZE_H, SIZE_D], ['Frames', ['n', '', 1, 200]], PIXELS_EACH],
+    strips: ({ w, h, d, n }) => evenly(d / 2, -d / 2, n).map((z, i) => ({ name: `Frame ${i + 1}`, closed: true, p: [[-w / 2, 0, z], [-w / 2, h, z], [w / 2, h, z], [w / 2, 0, z]] })) },
+  { id: 'arches', name: 'Arches', set: { w: 400, h: 350, d: 600, n: 6, px: 100 }, rows: [['Size', SIZE_W, SIZE_H, SIZE_D], ['Arches', ['n', '', 1, 200]], PIXELS_EACH],
+    // half a circle on two legs, or, lower than it is wide, half an ellipse from the floor
+    strips: ({ w, h, d, n }) => evenly(d / 2, -d / 2, n).map((z, i) => {
+      const r = w / 2, leg = Math.max(0, h - r), top = Array.from({ length: 25 }, (_, k) => [-r * Math.cos(k / 24 * Math.PI), leg + (h - leg) * Math.sin(k / 24 * Math.PI), z]);
+      return { name: `Arch ${i + 1}`, p: leg ? [[-r, 0, z], ...top, [r, 0, z]] : top };
+    }) },
+  { id: 'rings', name: 'Rings', set: { w: 400, h: 300, n: 5, px: 120 }, rows: [['Size', SIZE_W, ['h', 'H', 0, 1e5]], ['Rings', ['n', '', 1, 200]], PIXELS_EACH],
+    strips: ({ w, h, n }) => evenly(0, h, n).map((y, i) => ({ name: `Ring ${i + 1}`, closed: true, p: roundPts(w, y, 48) })) },
+  { id: 'column', name: 'Column', set: { w: 300, h: 450, n: 12, px: 50 }, rows: [['Size', SIZE_W, SIZE_H], ['Strips', ['n', '', 1, 400]], PIXELS_EACH],
+    strips: ({ w, h, n }) => roundPts(w, 0, n).map((p, i) => ({ name: `Strip ${i + 1}`, p: [p, [p[0], h, p[2]]] })) },
+  { id: 'cone', name: 'Cone', set: { w: 350, h: 500, n: 12, px: 50 }, rows: [['Size', SIZE_W, SIZE_H], ['Strips', ['n', '', 1, 400]], PIXELS_EACH],
+    strips: ({ w, h, n }) => roundPts(w, 0, n).map((p, i) => ({ name: `Strip ${i + 1}`, p: [p, [0, h, 0]] })) },
+  { id: 'spiral', name: 'Spiral', set: { w: 300, h: 450, t: 300, n: 5, px: 500 }, rows: [['Size', SIZE_W, SIZE_H], ['Top width', ['t', '', 0, 1e5]], ['Turns', ['n', '', 1, 60]], ['Pixels', ['px', '', 1, 20000]]],
+    strips: ({ w, h, t, n }) => { const m = 36 * n; return [{ name: 'Spiral', p: Array.from({ length: m + 1 }, (_, i) => { const k = i / m, a = k * n * TURN, r = (w + (t - w) * k) / 2; return [r * Math.sin(a), h * k, r * Math.cos(a)]; }) }]; } },
+  { id: 'sphere', name: 'Sphere', set: { w: 400, n: 12, px: 60 }, rows: [['Size', SIZE_W], ['Strips', ['n', '', 1, 400]], PIXELS_EACH],
+    // from its top to its bottom, as lines on a globe
+    strips: ({ w, n }) => roundPts(2, 0, n).map(([x, , z], i) => ({ name: `Strip ${i + 1}`, p: Array.from({ length: 25 }, (_, k) => { const a = k / 24 * Math.PI, r = w / 2 * Math.sin(a); return [r * x, w / 2 * (1 + Math.cos(a)), r * z]; }) })) },
+  { id: 'dome', name: 'Dome', set: { w: 500, n: 2, px: 20 }, rows: [['Size', SIZE_W], ['Detail', ['n', '', 1, 4]], PIXELS_EACH],
+    strips: ({ w, n }) => domeStruts(n).map((p, i) => ({ name: `Strut ${i + 1}`, p: p.map(q => q.map(v => v * w / 2)) })) },
+  { id: 'tubes', name: 'Hanging tubes', set: { w: 500, h: 300, d: 500, n: 6, m: 6, px: 30 }, rows: [['Size', SIZE_W, SIZE_H, SIZE_D], ['Tubes', ['n', 'X', 1, 100], ['m', 'Z', 1, 100]], PIXELS_EACH],
+    // from the ceiling down, row by row, there and back
+    strips: ({ w, h, d, n, m }) => evenly(d / 2, -d / 2, m).flatMap((z, j) => { const X = evenly(-w / 2, w / 2, n); return (j % 2 ? X.reverse() : X).map(x => [x, z]); }).map(([x, z], i) => ({ name: `Tube ${i + 1}`, p: [[x, h, z], [x, 0, z]] })) },
+];
+const shapeOf = id => SHAPES3.find(s => s.id === id) || SHAPES3[0];
+
+// The struts of a geodesic dome half a ball high (a little more with an odd detail), its radius 1: an icosahedron with a corner at the top, each face
+// split into detail² triangles pushed out onto the ball, down to the floor
+function domeStruts(detail) {
+  const up = Math.atan(0.5), V = [[0, 1, 0]], F = [];
+  for (const [lat, a0] of [[up, 0], [-up, 0.5]]) for (let i = 0; i < 5; i++) { const a = (i + a0) / 5 * TURN; V.push([Math.cos(lat) * Math.sin(a), Math.sin(lat), Math.cos(lat) * Math.cos(a)]); }
+  V.push([0, -1, 0]);
+  for (let i = 0; i < 5; i++) { const j = (i + 1) % 5; F.push([0, 1 + i, 1 + j], [1 + i, 6 + i, 1 + j], [1 + j, 6 + i, 6 + j], [11, 6 + i, 6 + j]); }
+  const key = p => p.map(v => Math.round(v * 1e4) + 0).join(), edges = new Map();
+  for (const [a, b, c] of F) {
+    const at = (i, j) => { const k = detail - i - j, p = [0, 1, 2].map(q => (V[a][q] * k + V[b][q] * i + V[c][q] * j) / detail), l = Math.hypot(...p); return p.map(v => v / l); };
+    const put = (p, q) => { const [x, y] = [key(p), key(q)]; edges.set(x < y ? x + '|' + y : y + '|' + x, x < y ? [p, q] : [q, p]); };
+    for (let i = 0; i < detail; i++) for (let j = 0; j < detail - i; j++) { put(at(i, j), at(i + 1, j)); put(at(i + 1, j), at(i, j + 1)); put(at(i, j + 1), at(i, j)); }
+  }
+  // the floor: the row of corners nearest the middle of the ball, at or under it
+  const rows = [...new Set([...edges.values()].flat().map(p => Math.round(p[1] * 1e3) / 1e3))].filter(y => y <= 0.001).sort((a, b) => b - a), low = rows.length ? rows[0] : 0;
+  const floor = detail % 2 ? low - 0.12 : low - 0.001;   // (an odd detail has no row right in the middle: the one under it is a little uneven)
+  return [...edges.values()].filter(([p, q]) => p[1] >= floor && q[1] >= floor).sort((a, b) => (b[0][1] + b[1][1]) - (a[0][1] + a[1][1]));
+}
+
+// What a shape is made of, standing round 0, its half height at 0: its numbers kept in range
+function shapeStrips(id, given) {
+  const S = shapeOf(id), set = Object.assign({}, S.set, given);
+  for (const [, ...cells] of S.rows) for (const [k, , lo, hi] of cells) { const v = numOr(set[k], S.set[k]); set[k] = clamp(['w', 'h', 'd', 't'].includes(k) ? v : Math.round(v), lo, hi); }
+  const strips = S.strips(set), { lo, hi } = boxOf3(strips.flatMap(s => s.p)), half = (lo[1] + hi[1]) / 2;
+  for (const s of strips) s.p = s.p.map(([x, y, z]) => [r3(x), r3(y - half), r3(z)]);
+  return { S, set, strips };
+}
+// Its fixtures: a straight strip by its two ends, any other a path through its points; each sketched on the canvas as
+// part of the shape seen from the front, what is further back up and to the right, filling most of it. by: moved so far
+function shapeFixtures(strips, pixels, by = [0, 0, 0]) {
+  const W = project.settings.compW, H = project.settings.compH, z1 = boxOf3(strips.flatMap(s => s.p)).hi[2];
+  const lean = p => [p[0] + (z1 - p[2]) * 0.365, -p[1] - (z1 - p[2]) * 0.21, 0], { lo, hi } = boxOf3(strips.flatMap(s => s.p.map(lean)));
+  const k = Math.min(W * 0.8 / Math.max(1e-6, hi[0] - lo[0]), H * 0.8 / Math.max(1e-6, hi[1] - lo[1]));
+  const flat = p => { const v = lean(p); return [r3(W / 2 + (v[0] - (lo[0] + hi[0]) / 2) * k), r3(H / 2 + (v[1] - (lo[1] + hi[1]) / 2) * k)]; }, there = p => p.map((v, q) => r3(v + by[q]));
+  return strips.map(s => {
+    if (s.p.length === 2) { const [x1, y1] = flat(s.p[0]), [x2, y2] = flat(s.p[1]); return newFixture('line', { name: s.name, x1, y1, x2, y2, pixels, a3: there(s.p[0]), b3: there(s.p[1]) }); }
+    return newFixture('path', { name: s.name, pts: s.p.flatMap(flat), closed: !!s.closed, pixels, p3: s.p.flatMap(there) });
+  });
+}
+// How far to move something new, as big as the box lo to hi, so it stands beside the rig (on its right, on its floor)
+// and not inside it; not at all where there is room
+function besideRig({ lo, hi }) {
+  const list = project.fixtures.filter(f => f._pts && f._pts.length), R = boxOf3(list.flatMap(f => { const P = f._p3 || fx3(f, f._pts), out = []; for (let i = 0; i < P.length; i += 3) out.push([P[i], P[i + 1], P[i + 2]]); return out; }));
+  if (!list.length || [0, 1, 2].some(q => lo[q] > R.hi[q] || hi[q] < R.lo[q])) return [0, 0, 0];
+  const gap = Math.max(40, 0.15 * Math.max(hi[0] - lo[0], R.hi[0] - R.lo[0]));
+  return [R.hi[0] + gap - lo[0], R.lo[1] - lo[1], (R.lo[2] + R.hi[2]) / 2 - (lo[2] + hi[2]) / 2].map(r3);
+}

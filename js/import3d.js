@@ -8,12 +8,6 @@
 // fitted to the canvas, placed in space (a strip by its ends, `a3`/`b3`, or through its points, `p3`; a dot by `t3`),
 // drawn on the canvas as seen from the front, each part a group; one step of undo (`import3d`).
 
-// The lowest and highest of each axis over many points (spreading a big model's points into Math.min would overflow)
-function boxOf3(pts) {
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of pts) for (let q = 0; q < 3; q++) { if (p[q] < lo[q]) lo[q] = p[q]; if (p[q] > hi[q]) hi[q] = p[q]; }
-  return { lo, hi };
-}
 const MODEL_UNITS = [['mm', 'mm', 0.001], ['cm', 'cm', 0.01], ['m', 'm', 1], ['in', 'inches', 0.0254], ['ft', 'feet', 0.3048]];
 
 /* ---------- reading ---------- */
@@ -228,7 +222,7 @@ async function import3dDialog(file) {
   const up = p => (opt.up === 'z' ? [p[0], p[2], -p[1]] : p);
   let { lo, hi } = boxOf3(rows.flatMap(r => r.P.pts));
   const unitM = () => MODEL_UNITS.find(u => u[0] === opt.unit)[2];
-  const size = h('span', { class: 'mono' }), sum = h('p', { class: 'note' }), pic = h('canvas', { width: 420, height: 180, class: 'm3pic', 'aria-label': 'The model' });
+  const size = h('span', { class: 'mono' }), sum = h('p', { class: 'note' }), pic = h('canvas', { class: 'm3pic', 'aria-label': 'The model' });
   const lenOf = (P, run) => { let L = 0; for (let i = 1; i < run.length; i++) L += Math.hypot(...[0, 1, 2].map(q => P.pts[run[i]][q] - P.pts[run[i - 1]][q])); return L; };
   const pixelsOf = (r, run) => (r.per === 'm' ? Math.max(1, Math.round(lenOf(r.P, run) * unitM() * r.n)) : Math.max(1, Math.round(r.each)));
   const refresh = () => {
@@ -276,24 +270,15 @@ async function import3dDialog(file) {
   refresh();
   bg.querySelector('.btn.primary').focus();
 }
-// The model at an angle, its strips as lines and its dots as dots, what is skipped faint
+// The model at an angle, its strips as thin lines and its dots as small squares, what is skipped faint
 function drawModelPic(cv2, rows, up) {
-  const c = cv2.getContext('2d'), W = cv2.width, H = cv2.height, M = mulM(axisM('x', 25), axisM('y', 35));
   stageLook();
-  c.fillStyle = SC.canvas; c.fillRect(0, 0, W, H);
-  const proj = p => { const v = mulV(M, up(p)); return [v[0], -v[1]]; };
-  const pts = rows.flatMap(r => r.P.pts.map(proj));
-  if (!pts.length) return;
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  const k = Math.min((W - 20) / Math.max(1e-9, x1 - x0), (H - 20) / Math.max(1e-9, y1 - y0)), at = p => { const [x, y] = proj(p); return [(W - (x1 - x0) * k) / 2 + (x - x0) * k, (H - (y1 - y0) * k) / 2 + (y - y0) * k]; };
-  for (const r of rows) {
-    c.globalAlpha = r.as === 'skip' ? 0.2 : 1;
-    c.strokeStyle = SC.canvasSel; c.fillStyle = SC.canvasSel; c.lineWidth = 1;
-    if (r.as === 'dots') for (const i of r.dots) { const [x, y] = at(r.P.pts[i]); c.fillRect(x - 1, y - 1, 2, 2); }
-    else for (const run of r.strips) { c.beginPath(); run.forEach((i, j) => { const [x, y] = at(r.P.pts[i]); (j ? c.lineTo : c.moveTo).call(c, x, y); }); c.stroke(); }
-  }
-  c.globalAlpha = 1;
+  const s = sharp(cv2);
+  if (!s) return;
+  s.c.fillStyle = SC.canvas; s.c.fillRect(0, 0, s.w, s.h);
+  const items = rows.flatMap(r => { const at = i => up(r.P.pts[i]), alpha = r.as === 'skip' ? 0.25 : 1; return r.as === 'dots' || !r.strips.length ? [{ alpha, dots: true, P: r.dots.flatMap(at) }] : r.strips.map(run => ({ alpha, P: run.flatMap(at) })); });
+  const V = fitIn(items.map(q => q.P), PIC_M(), 14, 14, s.w - 28, s.h - 28);
+  items.forEach((q, i) => (q.dots ? squares(s.c, V[i], SC.canvasSel, clamp(apart(V[i]) * 0.4, 1.2, 2.5), q.alpha) : thinLine(s.c, V[i], SC.canvasSel, { alpha: q.alpha })));
 }
 
 /* ---------- the fixtures ---------- */
@@ -305,20 +290,22 @@ function import3d(name, rows, up, pixelsOf) {
   // fitted to the canvas as seen from the front, keeping its proportions; its depth the same scale
   const k = Math.min(W * 0.8 / Math.max(1e-9, hi[0] - lo[0]), H * 0.8 / Math.max(1e-9, hi[1] - lo[1]));
   const place = p => { const q = up(p); return [0, 1, 2].map(j => r3((q[j] - mid[j]) * k)); };
+  if (geomDirty) rebuildGeometry();
+  const by = besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }), there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
   const flat = p => [r3(W / 2 + p[0]), r3(H / 2 - p[1])];
   const made = [], names = new Set(project.fixtures.map(f => f.name));
-  const nameFor = base => { let n = 1, s = `${base} ${n}`; while (names.has(s)) s = `${base} ${++n}`; names.add(s); return s; };
+  const nameFor = (base, alone) => { let n = 1, s = alone ? base : `${base} ${n}`; while (names.has(s)) s = `${base} ${++n}`; names.add(s); return s; };
   for (const r of rows) {
     if (r.as === 'skip') continue;
-    const list = [], base = r.P.name.slice(0, 40) || 'Part';
+    const list = [], base = r.P.name.slice(0, 40) || 'Part', alone = (r.as === 'strips' ? r.strips : r.dots).length === 1;
     if (r.as === 'strips') for (const run of r.strips) {
       const p = run.map(i => place(r.P.pts[i])), closed = run.length > 3 && run[0] === run[run.length - 1], n = pixelsOf(r, run);
       if (closed) p.pop();
-      if (p.length === 2) { const [x1, y1] = flat(p[0]), [x2, y2] = flat(p[1]); list.push(newFixture('line', { name: nameFor(base), x1, y1, x2, y2, pixels: n, a3: p[0], b3: p[1] })); }
-      else list.push(newFixture('path', { name: nameFor(base), pts: p.flatMap(flat), closed, pixels: n, p3: p.flat() }));
+      if (p.length === 2) { const [x1, y1] = flat(p[0]), [x2, y2] = flat(p[1]); list.push(newFixture('line', { name: nameFor(base, alone), x1, y1, x2, y2, pixels: n, a3: there(p[0]), b3: there(p[1]) })); }
+      else list.push(newFixture('path', { name: nameFor(base, alone), pts: p.flatMap(flat), closed, pixels: n, p3: p.flatMap(there) }));
     } else for (const i of r.dots) {
-      const p = place(r.P.pts[i]), [cx, cy] = flat(p);
-      list.push(newFixture('dot', { name: nameFor(base), cx, cy, size: 8, t3: { x: p[0], y: p[1], z: p[2], rx: 0, ry: 0, rz: 0 } }));
+      const p = place(r.P.pts[i]), [cx, cy] = flat(p), [x, y, z] = there(p);
+      list.push(newFixture('dot', { name: nameFor(base, alone), cx, cy, size: 8, t3: { x, y, z, rx: 0, ry: 0, rz: 0 } }));
     }
     if (list.length > 1) { const g = { id: uid(), name: base, tag: '', open: false }; project.groups.push(g); list.forEach(f => { f.group = g.id; }); }
     made.push(...list);

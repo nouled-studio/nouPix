@@ -8,7 +8,7 @@
 // its fixtures, a zone's on its scenes' edge, a scene's on its mark while it plays.
 const TAGS = ['#2f7bff', '#00c2ff', '#00d68f', '#8fe000', '#ff8a00', '#ff2fd1', '#9b5cff', '#ff5c8a'];
 const isTag = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
-const ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', 'RGBW', 'GRBW', 'WRGB', 'W', 'WC', 'CW'];
+const ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', 'RGBW', 'GRBW', 'RBGW', 'WRGB', 'WBGR', 'W', 'WC', 'CW'];
 // Tunable white: two channels a pixel, warm (W) and cold (C), in either order. The content's colour picks the mix:
 // reds and oranges the warm channel, teals and blues the cold one, white and greys both (twMix, twBias; outputTunable)
 const isTunable = o => o === 'WC' || o === 'CW';

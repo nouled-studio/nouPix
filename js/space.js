@@ -150,6 +150,12 @@ function turn3(f, axis, deg, c) {
   const T = f.t3, [x, y, z] = around([T.x, T.y, T.z]), [rx, ry, rz] = eulerOf(mulM(M, rotM(T.rx, T.ry, T.rz)));
   Object.assign(T, { x, y, z, rx, ry, rz });
 }
+// The box around points in space (one by one: spreading a big model's points into Math.min would overflow)
+function boxOf3(pts) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of pts) for (let q = 0; q < 3; q++) { if (p[q] < lo[q]) lo[q] = p[q]; if (p[q] > hi[q]) hi[q] = p[q]; }
+  return { lo, hi };
+}
 // The box around fixtures' pixels in space, and its middle
 function bounds3(list) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -229,26 +235,6 @@ function spaceMap(list) {
     }
     f._smp = out;
   }
-}
-
-/* ---------- shapes ---------- */
-// The twelve edges of a cube, each a strip from one corner to the next, with the names a rigger would use. Its 2D
-// drawing is the cube as sketched (the front square, the back one up and to the right), filling most of the canvas.
-function cubeFixtures(size, pixels) {
-  const W = project.settings.compW, H = project.settings.compH, h = size / 2, list = [];
-  const sk = 0.42, D = Math.min(0.8 * W / (1 + sk * 0.87), 0.8 * H / (1 + sk * 0.5));   // the front square's side
-  const cx = W / 2 - sk * 0.87 * D / 2, cy = H / 2 + sk * 0.5 * D / 2;
-  // in the sketch, the back square (z −1) sits up and to the right of the front one
-  const sketch = p => [r3(cx + p[0] * D / 2 + (1 - p[2]) / 2 * sk * 0.87 * D), r3(cy - p[1] * D / 2 - (1 - p[2]) / 2 * sk * 0.5 * D)];
-  for (let d = 0; d < 3; d++) for (const a of [-1, 1]) for (const b of [-1, 1]) {
-    const o = [0, 1, 2].filter(q => q !== d), from = [0, 0, 0], to = [0, 0, 0];
-    from[d] = -1; to[d] = 1; from[o[0]] = to[o[0]] = a; from[o[1]] = to[o[1]] = b;
-    const [s, t] = [from[o[0]], from[o[1]]];
-    const name = d === 0 ? `${s > 0 ? 'Top' : 'Bottom'} ${t > 0 ? 'front' : 'back'}` : d === 1 ? `${t > 0 ? 'Front' : 'Back'} ${s > 0 ? 'right' : 'left'} post` : `${t > 0 ? 'Top' : 'Bottom'} ${s > 0 ? 'right' : 'left'}`;
-    const [x1, y1] = sketch(from), [x2, y2] = sketch(to);
-    list.push(newFixture('line', { name, x1, y1, x2, y2, pixels, a3: from.map(v => r3(v * h)), b3: to.map(v => r3(v * h)) }));
-  }
-  return list;
 }
 
 /* ---------- runs: fixtures end to end on a controller's outputs ---------- */

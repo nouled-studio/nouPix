@@ -296,6 +296,12 @@ const SRC_ALIASES = {
 // Words people search for that name a facet value: they match by that value, not by text
 const SRC_SEARCH = { smooth: 'calm', soft: 'calm', slow: 'calm', relaxing: 'calm', disco: 'party', club: 'party', atmospheric: 'ambient', atmosphere: 'ambient', architecture: 'architectural', facade: 'architectural', bpm: 'beat' };
 const SRC_FACET_OF = new Map(SRC_FACETS.flatMap(f => f.values.map(([v]) => [v, f.key])));
+// Files to add, as tiles at the top of the sources: an image or a video, a shader (its picture just its name). They play
+// on the main computer, so a device can add the shader only
+const FILE_TILES = [
+  { id: 'new:media', name: 'Image / video', icon: 'media', type: 'media', tags: ['image', 'video', 'picture', 'photo', 'movie', 'clip', 'file', 'import', 'add'], tip: 'A file of yours', add: () => pickMedia(null) },
+  { id: 'new:isf', name: 'ISF shader', text: 'ISF', type: 'shader', tags: ['isf', 'fs', 'glsl', 'shader', 'file', 'import', 'add'], tip: 'A shader file (.fs)', add: () => $('#fileIsf').click() },
+].map(t => Object.assign(t, { kind: 'newinput' }));
 // The live inputs, as tiles among the sources: each adds one (and plays it in the layer), drawn as a placeholder
 const LIVE_KINDS = ['screen', 'stream', 'camera', 'capture'];
 const INPUT_TILES = [
@@ -318,7 +324,7 @@ function srcTags(s) {
 }
 // The source's value in each facet; tags listed first win
 function srcFacets(s) {
-  const out = { type: s.builtin ? 'generator' : s.kind === 'isf' ? 'shader' : s.kind === 'newinput' || LIVE_KINDS.includes(s.kind) ? 'input' : 'media' };
+  const out = { type: s.builtin ? 'generator' : s.kind === 'newinput' && s.type ? s.type : s.kind === 'isf' ? 'shader' : s.kind === 'newinput' || LIVE_KINDS.includes(s.kind) ? 'input' : 'media' };
   for (const t of srcTags(s)) for (const v of [t, ...[].concat(SRC_ALIASES[t] || [])]) {
     const k = SRC_FACET_OF.get(v);
     if (k && !out[k]) out[k] = v;
@@ -348,12 +354,12 @@ function renderSrcFacets() {
   pick.title = 'Show the sources for one use';
   $('#srcFacets').replaceChildren(pick);
 }
-// A live input's tile: its picture a placeholder (its line drawing over a faint field of LEDs, a small red plus); a click
-// adds one and plays it in the layer
+// The tile of a live input or a file to add: its picture a placeholder (its line drawing, or its name, over a faint field
+// of LEDs, a small red plus); a click adds one and plays it in the layer
 function inputTile(t, where) {
   const go = () => t.add();
-  const tile = h('div', { class: 'tile ph newin', role: 'button', tabindex: 0, 'data-input': t.id.slice(4), title: `${t.name}: ${t.tip}. Click to add one and play it in ${where}` },
-    h('div', { class: 'tb' }, h('span', { class: 'ic' }, icon(t.icon)), h('span', { class: 'plus', 'aria-hidden': 'true' }, '+')),
+  const tile = h('div', { class: 'tile ph newin', role: 'button', tabindex: 0, 'data-input': t.id.slice(4), title: `${t.name}: ${t.tip}. Click to add one and play it in ${where}` + (t.type === 'media' ? `\n${MEDIA_FORMATS}` : '') },
+    h('div', { class: 'tb' }, h('span', { class: 'ic' + (t.text ? ' txt' : '') }, t.text || icon(t.icon)), h('span', { class: 'plus', 'aria-hidden': 'true' }, '+')),
     h('span', { class: 'nm' }, t.name));
   tile.addEventListener('click', go);
   tile.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
@@ -367,9 +373,10 @@ function renderSrcList() {
   const usedBy = new Map();
   for (const zz of project.zones) zz.layers.forEach((l, i) => { if (l.on && l.src && l !== L) usedBy.set(l.src, (usedBy.has(l.src) ? usedBy.get(l.src) + ', ' : '') + `${zz.name} layer ${i + 1}`); });
   const q = (ui.srcFilter || '').trim().toLowerCase();
-  // the live inputs' tiles after the built-ins, before the sources added (not on a device: they play on the main computer)
+  // the files to add first; the live inputs' tiles after the built-ins, before the sources added (they and the media not
+  // on a device: they play on the main computer)
   const builtins = project.sources.filter(s => s.builtin);
-  const shown = builtins.concat(REMOTE_CLIENT ? [] : INPUT_TILES, project.sources.filter(s => !s.builtin)).filter(s => srcMatches(s, q));
+  const shown = FILE_TILES.filter(t => !REMOTE_CLIENT || t.type === 'shader').concat(builtins, REMOTE_CLIENT ? [] : INPUT_TILES, project.sources.filter(s => !s.builtin)).filter(s => srcMatches(s, q));
   if (!shown.length) { grid.replaceChildren(h('div', { class: 'none' }, q ? `Nothing matches “${q}” with these filters.` : 'No source matches these filters.')); return; }
   grid.replaceChildren(...shown.map(s => {
     if (s.kind === 'newinput') return inputTile(s, where);

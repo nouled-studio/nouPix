@@ -209,7 +209,6 @@ try:
       'scene': "sceneMenu(E, P.zones[2], P.zones[2].scenes[1])",
       'project': "projectMenu($('#btnFile'))",
       'add fixture': "addFixtureMenu($('#btnFile'))",
-      'add source': "addSourceMenu($('#btnAddSrc'))",
       'highlight': "highlightMenu($('#btnHl'))",
     }
     SKIP = ['Screen / window capture', 'Copy IP address']   # need a screen to share / clipboard permission
