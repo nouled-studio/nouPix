@@ -583,7 +583,7 @@ function set3dView(on) {
   markGeom(); rebuildGeometry();   // (places in space worked out now that the view uses them)
   if (ui.rightTab !== 'settings') renderRight();   // (what the Inspector and the Content tab offer is the view's)
   if (!project.fixtures.length) renderFxList();   // (how to begin, too)
-  if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view: drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
+  if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view (beta): drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
   savePrefs(); update3dUI(); redrawStage();
 }
 function update3dUI() {

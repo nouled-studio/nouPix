@@ -39,7 +39,7 @@ try:
     check("the menu fits in the window", ev("(() => { const b = $('.menu').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; })()"))
     pg.keyboard.press('Escape')
     menu = ev("(() => { projectMenu($('#btnFile')); const t = $$('.menu button').map(b => b.textContent); $$('.menu').forEach(m => m.remove()); canvasMenu({ clientX: 500, clientY: 300 }, 100, 100); const c = $$('.menu button').map(b => b.textContent); $$('.menu').forEach(m => m.remove()); return [t, c]; })()")
-    check("every import in the Project menu; the .mad file there only", [t for t in menu[0] if t.startswith('Import')] == ['Import SVG…', 'Import 3D model…', 'Import pixels (CSV)…', 'Import .mad file (beta)…'] and not any('.mad' in t for t in menu[1]), menu)
+    check("every import in the Project menu; the .mad file there only", [t for t in menu[0] if t.startswith('Import')] == ['Import SVG…', 'Import 3D model (beta)…', 'Import pixels (CSV)…', 'Import .mad file (beta)…'] and not any('.mad' in t for t in menu[1]), menu)
 
     # ---- 2. a pyramid, through its window
     def shape(name):

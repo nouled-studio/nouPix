@@ -38,11 +38,12 @@ try:
     check("nor anything written in its place", ev("[...$('#rightBody').childNodes].every(n => n.nodeType === 1)"))
 
     # ---- 2. the 3D view
-    right_at = pg.locator('#btnRight').bounding_box()['x']
+    right_at = pg.locator('#btnRight').bounding_box()['x']; flat_beta = pg.locator('#v3dBeta').is_visible()
     pg.click('.stagebar label:has(#v3d)'); frame()
+    check("marked Beta in the 3D view only, and what that means on pointing at it", not flat_beta and pg.locator('#v3dBeta').is_visible() and ev("$('#v3dBeta').dataset.tip").startswith('Beta|'), flat_beta)
     check("the stage bar's buttons stay where they are", pg.locator('#btnRight').bounding_box()['x'] == right_at, [right_at, pg.locator('#btnRight').bounding_box()['x']])
     check("the toggle shows the rig in space, the drawing tools hidden", ev("in3d() && $('#v3d').checked && $('#rail').classList.contains('in3d')"))
-    check("its hint once", ev("ui.seen3") is True)
+    check("its hint once, saying beta", ev("ui.seen3") is True and ev("$$('.toast').some(t => t.textContent.startsWith('3D view (beta): '))"), ev("$$('.toast').map(t => t.textContent)"))
     check("its numbers with the decimals there is room for", ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)") == ['341.3', '-341', '12.35', '-1235', '0'], ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)"))
     check("the Inspector shows a fixture's place in space in the 3D view", pg.locator('#rightBody .sec h3', has_text='In space').count() == 1)
     ev("setTool('line')"); frame()
@@ -263,7 +264,7 @@ try:
     # a right-click on nothing: what can be added there; dragged, it pans as before
     box = pg.locator('#view').bounding_box(); x, y = box['x'] + box['width'] - 40, box['y'] + 40
     pg.mouse.click(x, y, button='right'); frame(); items = [t.split('\n')[0] for t in pg.locator('.menu button[role=menuitem]').all_inner_texts()]
-    check("a right-click on nothing in the 3D view: shapes, paste, select all, fit, imports", items == ['Add a shape…', 'Paste', 'Select all', 'Fit to view', 'Import 3D model…', 'Import pixels (CSV)…'], items)
+    check("a right-click on nothing in the 3D view: shapes, paste, select all, fit, imports", items == ['Add a shape…', 'Paste', 'Select all', 'Fit to view', 'Import 3D model (beta)…', 'Import pixels (CSV)…'], items)
     menu_click('Add a shape'); frame(); check("Add a shape… shows them drawn", pg.locator('.mgrid button').count() == 12); pg.keyboard.press('Escape'); frame()
     was = ev("ui.cam3.t.slice()"); pg.mouse.move(x, y); pg.mouse.down(button='right'); pg.mouse.move(x - 60, y + 30, steps=4); pg.mouse.up(button='right'); frame()
     check("a right-drag there pans, with no menu", ev("ui.cam3.t.slice()") != was and pg.locator('.menu').count() == 0); ev("fit3d()"); frame()

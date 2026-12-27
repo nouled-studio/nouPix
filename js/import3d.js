@@ -366,7 +366,7 @@ async function import3dDialog(file) {
     r.cap = h('small');
     return h('div', { class: 'm3part' }, h('div', { class: 'm3name' }, h('b', { title: r.name }, r.name), r.cap), asSeg, px);
   };
-  openBox('Import 3D model', [
+  openBox('Import 3D model (beta)', [
     h('p', null, file.name, ': ', size),
     pic,
     row('Up', seg([['y', 'Y'], ['z', 'Z']], opt.up, v => { opt.up = v; refresh(); })),

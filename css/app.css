@@ -1967,7 +1967,8 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 @media (max-width: 560px) { .palwin .palc { grid-template-columns: 110px minmax(0, 1fr) 24px; } .palwin .palc .uses { display: none; } }
 
 /* ---------- 3D (ui-3d.js) ---------- */
-.rail.in3d, .stagebar.in3d .only2d { display: none; }   /* what works on the canvas only */
+.rail.in3d, .stagebar.in3d .only2d, .stagebar:not(.in3d) .beta { display: none; }   /* what works on the canvas only; the word Beta, in the 3D view only */
+.stagebar .beta { margin: 0 3px; font: 600 9.5px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); cursor: default; }
 .turn3 { display: flex; gap: 4px; }
 .turn3 input { width: 52px; flex: none; }
 .turn3 .btn { height: 26px; padding: 0 8px; }

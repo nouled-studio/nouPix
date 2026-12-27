@@ -1,4 +1,4 @@
-# 3D models as artists draw them (Import 3D model…): solid bars, bent tubes, rings, a profile, a spiral, a corner, small balls,
+# 3D models as artists draw them (Import 3D model (beta)…): solid bars, bent tubes, rings, a profile, a spiral, a corner, small balls,
 # a panel, a cut-out letter, a cube, each as what lights (the line along its middle, a dot, an outline, its edges), in one
 # mesh, as loose triangles (STL), turned any way, touching each other, drawn on both sides; copies as one row; Edges, the
 # units guessed, a part's own name, many of them in good time. DXF's curves, bulges, blocks and planes at the places they

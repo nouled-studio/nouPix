@@ -284,7 +284,7 @@ function spaceMenu(e) {
     ['Select all', selectAll, { key: MOD + 'A' }],
     ['Fit to view', fit3d, { key: 'F' }],
     '-',
-    ['Import 3D model…', () => pickFile3d(MODEL_KINDS)],
+    ['Import 3D model (beta)…', () => pickFile3d(MODEL_KINDS)],
     ['Import pixels (CSV)…', () => pickFile3d('.csv')],
   ]);
 }
@@ -403,7 +403,7 @@ function projectMenu(anchor) {
     ['Export pixels (CSV)', exportPixels, { title: 'Every pixel with its place, color order, universe and channel; MADRIX reads it too' }],
     '-',
     m && ['Import SVG…', () => $('#fileSvg').click()],
-    m && ['Import 3D model…', () => pickFile3d(MODEL_KINDS), { title: 'OBJ, STL, glTF or DXF: its lines and edges as strips, its points as dots' }],
+    m && ['Import 3D model (beta)…', () => pickFile3d(MODEL_KINDS), { title: 'OBJ, STL, glTF or DXF: its lines and edges as strips, its points as dots' }],
     m && ['Import pixels (CSV)…', () => pickFile3d('.csv'), { title: 'A list of pixels from MADRIX, ELM or nouPix, or from a spreadsheet: each one’s place, universe and channel' }],
     m && ['Import .mad file (beta)…', () => $('#fileMad').click(), { title: 'Its fixtures, and its patch as Manual controllers. Pick the .mad file inside the .madproject folder.' }],
     m && ['Load guide image…', () => $('#fileGuide').click()],
