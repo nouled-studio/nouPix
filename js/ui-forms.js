@@ -170,7 +170,7 @@ function initTips(doc = document) {
       el.hidden = false;
       const r = t.getBoundingClientRect(), w = el.offsetWidth, vw = doc.documentElement.clientWidth;
       el.style.left = clamp(r.left + r.width / 2 - w / 2, 6, vw - w - 6) + 'px';
-      el.style.top = r.bottom + 6 + 'px';
+      el.style.top = (r.bottom + 6 + el.offsetHeight > doc.documentElement.clientHeight ? r.top - 6 - el.offsetHeight : r.bottom + 6) + 'px';   // (over it when there is no room under it)
     }, 350);
   });
   doc.addEventListener('pointerout', e => { if (!e.relatedTarget) hide(); });

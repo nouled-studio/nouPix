@@ -7,27 +7,36 @@
 
 const in3d = () => ui.view3 === true;
 const CAM_VIEWS = { iso: [-35, 25], front: [0, 0], side: [-90, 0], top: [0, 89.9] };
+// The ones to go back to, by the axes in the corner: which, its name, its key on the number pad (as in Blender) and what it shows
+const VIEWS3 = [
+  ['iso', 'Reset', 0, 'The whole rig in view, at an angle: as the 3D view opens.'],
+  ['front', 'Front', 1, 'The whole rig from the front, without perspective.'],
+  ['side', 'Side', 3, 'The whole rig from the side, without perspective.'],
+  ['top', 'Top', 7, 'The whole rig from above, without perspective.'],
+];
 
 /* ---------- the camera ---------- */
+// Turned by yaw and pitch (in degrees) round a point, t, and so far from it; deep: how much perspective there is, from 1 to
+// none, 0 (Front, Side and Top, so what is in line shows in line)
 function cam3() {
   // another project opened: its rig in view
-  if (!ui.cam3 || ui.cam3.pid !== project.id) { ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0], pid: project.id }; fit3d(); }
+  if (!ui.cam3 || ui.cam3.pid !== project.id) { ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0], deep: 1, pid: project.id }; fit3d(); }
   return ui.cam3;
 }
 // The room an empty 3D view shows the floor of: what the first shape added, a cube, fills
 const ROOM3 = { lo: [-200, -200, -200], hi: [200, 200, 200], c: [0, 0, 0], size: [400, 400, 400] };
 // The rig in the middle, at a distance that shows all of it
 function fit3d() {
-  const C = ui.cam3 || (ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0] }), { c, dist } = whole3();
-  C.t = c; C.dist = dist;
-  known3(C);
+  const C = ui.cam3 || cam3();
+  flight3++;
+  known3(Object.assign(C, whole3()));
   redrawStage();
 }
 // The middle of the rig and how near the camera can be to it: as the ball round it lets it be, so it stays in view however it
 // is turned
 function whole3() {
   const list = project.fixtures.filter(f => f._p3 && f._n), B = bounds3(list) || ROOM3;
-  return { c: B.c.slice(), dist: Math.max(200, 2.9 * (list.length ? far3(list, B.c) : Math.hypot(...B.size) / 2)) };
+  return { t: B.c.slice(), dist: Math.max(200, 2.9 * (list.length ? far3(list, B.c) : Math.hypot(...B.size) / 2)) };
 }
 // How far from a point the furthest of their LEDs is: the ball round them, the same however they are turned
 function far3(list, [x, y, z]) {
@@ -50,21 +59,49 @@ function seen3(C, list) {
   for (let k = 0; B && k < 8; k++) { const [x, y, d] = proj3(C, M, [0, 1, 2].map(q => (k >> q & 1 ? B.hi : B.lo)[q])); if (!(d > 0 && x >= 0 && y >= 0 && x <= VW && y <= VH)) return false; }
   return true;
 }
-function setCamView(v) { const C = cam3(); [C.yaw, C.pitch] = CAM_VIEWS[v]; redrawStage(); }
+// To one of the points of view with the whole rig in view, or (whole false) only turned to it, from where one is
+function goView3(v, whole = true) {
+  const [yaw, pitch] = CAM_VIEWS[v];
+  flyTo(Object.assign({ yaw, pitch, deep: v === 'iso' ? 1 : 0 }, whole && whole3()));
+}
+// The view goes there in a quarter of a second, the short way round, so one keeps one's bearings. Whatever else moves it
+// meanwhile (a drag, the wheel, Fit) takes over
+let flight3 = 0;
+function flyTo(to) {
+  const C = cam3(), a = Object.assign({}, C), id = ++flight3, t0 = performance.now();
+  const go = () => {
+    if (id !== flight3 || C !== ui.cam3) return;
+    const k = ui.perf ? 1 : Math.min(1, (performance.now() - t0) / 250), e = k * k * (3 - 2 * k), mix = (x, y) => x + (y - x) * e;
+    if ('yaw' in to) { C.yaw = k < 1 ? wrap180(a.yaw + wrap180(to.yaw - a.yaw) * e) : to.yaw; C.pitch = mix(a.pitch, to.pitch); }
+    if (to.t) { C.dist = a.dist * (to.dist / a.dist) ** e; C.t = a.t.map((v, q) => mix(v, to.t[q])); }
+    C.deep = mix(a.deep, to.deep);
+    redrawStage();
+    if (k < 1) requestAnimationFrame(go);
+  };
+  go();
+}
+// The name of the one the view is at stands out
+let viewAt3 = '';
+function litView3(C) {
+  const at = VIEWS3.slice(1).map(x => x[0]).find(v => Math.abs(wrap180(C.yaw - CAM_VIEWS[v][0])) < 0.5 && Math.abs(C.pitch - CAM_VIEWS[v][1]) < 0.5) || '';
+  if (at === viewAt3) return;
+  viewAt3 = at;
+  for (const b of $('#views3').children) b.classList.toggle('on', b.dataset.v === at);
+}
 // The camera's turn: about Y by -yaw, then about X by pitch (as Frontal projects, space.js)
 const camM = C => mulM(axisM('x', C.pitch), axisM('y', -C.yaw));
 const focal = () => Math.min(VW, VH) * 1.1;
-// A point in space on screen: x, y and how far in front of the camera (≤ 0: behind it)
+// A point in space on screen: x, y, how far in front of the camera (≤ 0: behind it) and how large a unit is there. With less
+// perspective the camera is further back, seeing nearer: with none, a unit is as large everywhere and nothing is behind it
 function proj3(C, M, p) {
-  const v = mulV(M, [p[0] - C.t[0], p[1] - C.t[1], p[2] - C.t[2]]), d = C.dist - v[2], s = focal() / Math.max(d, 1e-3);
-  return [VW / 2 + v[0] * s, VH / 2 - v[1] * s, d, s];
+  const v = mulV(M, [p[0] - C.t[0], p[1] - C.t[1], p[2] - C.t[2]]), d = C.dist - v[2] * C.deep, s = focal() / Math.max(d, 1e-3);
+  return [VW / 2 + v[0] * s, VH / 2 - v[1] * s, d > 0 ? C.dist - v[2] + (1 - C.deep) * 1e6 : d, s];
 }
 // The ray under a point on screen, from the camera, in space
 function ray3(sx, sy) {
   const C = cam3(), M = camM(C), T = [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]], F = focal();
-  const eye = mulV(T, [0, 0, C.dist]).map((v, q) => v + C.t[q]);
-  const dir = mulV(T, [(sx - VW / 2) / F, -(sy - VH / 2) / F, -1]);
-  return { eye, dir };
+  const x = (sx - VW / 2) / F, y = -(sy - VH / 2) / F, back = C.dist / Math.max(C.deep, 1e-3), aside = C.dist - C.deep * back;   // (aside: 0 with perspective)
+  return { eye: mulV(T, [x * aside, y * aside, back]).map((v, q) => v + C.t[q]), dir: mulV(T, [x * C.deep, y * C.deep, -1]) };
 }
 // Where a ray meets the plane through p0 facing n
 function onPlane(r, p0, n) {
@@ -80,18 +117,18 @@ let pick3 = null;   // the fixtures as last drawn on screen, for picking: [{ f, 
 // still, so a frame of content only costs its colours
 let shown3 = null;
 function project3(C, M) {
-  const key = [C.yaw, C.pitch, C.dist, ...C.t, VW, VH, geomVersion].join('|');
+  const key = [C.yaw, C.pitch, C.dist, ...C.t, C.deep, VW, VH, geomVersion].join('|');
   if (shown3 && shown3.key === key && shown3.of === project.fixtures) return shown3;
   const list = project.fixtures.filter(f => f._p3 && f._n), F = focal(), [tx, ty, tz] = C.t, out = [];
   for (const f of list) {
     const P = f._p3, n = f._n, sp = new Float32Array(n * 2);
     let depth = 0, scale = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0, j = 0; i < n; i++, j += 3) {   // proj3, without an array for each LED
-      const x = P[j] - tx, y = P[j + 1] - ty, z = P[j + 2] - tz, d = C.dist - (M[6] * x + M[7] * y + M[8] * z), s = F / Math.max(d, 1e-3);
+      const x = P[j] - tx, y = P[j + 1] - ty, z = P[j + 2] - tz, near = M[6] * x + M[7] * y + M[8] * z, s = F / Math.max(C.dist - near * C.deep, 1e-3);
       const u = VW / 2 + (M[0] * x + M[1] * y + M[2] * z) * s, v = VH / 2 - (M[3] * x + M[4] * y + M[5] * z) * s;
       sp[2 * i] = u; sp[2 * i + 1] = v;
       if (u < x0) x0 = u; if (u > x1) x1 = u; if (v < y0) y0 = v; if (v > y1) y1 = v;
-      depth += d; scale += s;
+      depth -= near; scale += s;
     }
     const gap = (n > 1 ? (f.each ? step3(P, n) : Math.hypot(P[3] - P[0], P[4] - P[1], P[5] - P[2])) : (f._pitch || 10)) * scale / n, r = clamp(gap * 0.36, 1.2, 9);
     out.push({ f, sp, n, r, gap: Math.max(gap, 0.1), depth: depth / n, line: linePath3(f, sp, n, r), x0, y0, x1, y1 });
@@ -125,6 +162,7 @@ function draw3d() {
   // removed or brought back by an undo leave the view where it is
   const news = known3(C);
   if (news.length && (news.length === project.fixtures.length || !seen3(C, news))) fit3d();
+  litView3(C);
   const M = camM(C);
   const { list: shown, B } = project3(C, M);
   pick3 = shown;
@@ -152,7 +190,7 @@ function draw3d() {
   drawLabels3(shown, where, H);
   drawHandles3(C, M, H);
   const z = selZone(), map = spaceMapOf(spaceOf(z).map);
-  if (map.id !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(project.zones.length > 1 ? `${z.name} · ${map.name} mapping` : `${map.name} mapping`, 76, VH - 14); }
+  if (map.id !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(project.zones.length > 1 ? `${z.name} · ${map.name} mapping` : `${map.name} mapping`, 87, VH - 14); }
 }
 // What is under the LEDs (black, the floor, the axes, the fixtures' lines) as one picture while none of it changes: a frame
 // of content draws it at once, not line by line
@@ -162,19 +200,22 @@ function keepUnder3() {
   if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
   c.getContext('2d', { alpha: false }).drawImage(cv, 0, 0);
 }
-// A grid on the floor under the rig, in round steps
+// A grid on the floor under the rig, in round steps; from the front or the side with no perspective, where the floor is only a
+// line, up from it behind the rig
 let floor3 = null;
 function drawFloor(C, M, B) {
-  const span = Math.max(B.size[0], B.size[2], 100) * 1.6, step = niceStep(span / 10), y = B.lo[1];
-  const x0 = Math.floor((B.c[0] - span / 2) / step) * step, z0 = Math.floor((B.c[2] - span / 2) / step) * step, k = Math.ceil(span / step);
+  const away = mostly([M[6], M[7], M[8]]), wall = C.deep < 0.5 && away !== 1, a = wall ? 2 - away : 0, b = wall ? 1 : 2, c = 3 - a - b;   // (across, along or up, and through)
+  const span = Math.max(...B.size, 100) * 1.6, step = niceStep(span / 10), k = Math.ceil(span / step), from = q => Math.floor((B.c[q] - span / 2) / step) * step;
+  const u0 = from(a), v0 = wall ? B.lo[1] : from(b), at = (u, v) => { const p = []; p[a] = u0 + u * step; p[b] = v0 + v * step; p[c] = wall ? B.c[c] : B.lo[1]; return proj3(C, M, p); };
   ctx.save(); ctx.strokeStyle = withAlpha(SC.canvasInk, 0.14); ctx.lineWidth = 1;
   // (a stroke for each: all of them as one path, as wide as the stage, takes twice as long to paint)
-  const seg = (a, b) => { const A = proj3(C, M, a), Bq = proj3(C, M, b); if (A[2] > 0 && Bq[2] > 0) { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(Bq[0], Bq[1]); ctx.stroke(); } };
-  for (let i = 0; i <= k; i++) { seg([x0 + i * step, y, z0], [x0 + i * step, y, z0 + k * step]); seg([x0, y, z0 + i * step], [x0 + k * step, y, z0 + i * step]); }
+  const seg = (A, Bq) => { if (A[2] > 0 && Bq[2] > 0) { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(Bq[0], Bq[1]); ctx.stroke(); } };
+  for (let i = 0; i <= k; i++) { seg(at(i, 0), at(i, k)); seg(at(0, i), at(k, i)); }
+  if (wall) { ctx.strokeStyle = withAlpha(SC.canvasInk, 0.35); seg(at(0, 0), at(k, 0)); }   // (the floor)
   ctx.restore();
 }
-// Which way X, Y and Z point, in the corner. They are also the points of view: a click on X looks from the side, on Y
-// from above, on Z from the front, on the middle at an angle (gizmo3 keeps where they are, for down3)
+// Which way X, Y and Z point, in the corner. A click on X turns the view to the side, on Y to look from above, on Z from the
+// front, on the middle at an angle, as near as it was (gizmo3 keeps where they are, for down3)
 let gizmo3 = [];
 function drawAxes(M) {
   const ox = 40, oy = VH - 40, L = 22;
@@ -445,10 +486,11 @@ function pixelAt3(sx, sy, only, within = 10) {
 }
 let drag3 = null;
 function down3(e, sx, sy) {
+  flight3++;
   if (e.button === 1 || e.button === 2 || spaceHeld) { drag3 = { kind: 'pan', sx, sy, t: cam3().t.slice(), button: e.button }; cv.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return;
   const g = gizmo3.find(q => Math.hypot(q.x - sx, q.y - sy) <= 9);
-  if (g) { setCamView(g.v); return; }
+  if (g) { goView3(g.v, false); return; }
   if (ui.outputMode === 'pixel') { const hp = pixelAt3(sx, sy); if (hp) { pickPixel(hp.f, hp.i); return; } }
   const hd = !mappingLocked() && hitHandle3(sx, sy);
   if (hd && hd.kind === 'axis') {
@@ -499,7 +541,11 @@ function move3d(e, sx, sy) {
   }
   const d = drag3, C = cam3();
   d.moved = d.moved || Math.hypot(sx - d.sx, sy - d.sy) > 3;
-  if (d.kind === 'orbit') { C.yaw = wrap180(d.yaw - (sx - d.sx) * 0.4); C.pitch = clamp(d.pitch + (sy - d.sy) * 0.4, -89.9, 89.9); redrawStage(); return; }
+  if (d.kind === 'orbit') {
+    if (!d.moved) return;
+    if (C.deep < 1 && !d.deep) { d.deep = true; flyTo({ deep: 1 }); }   // (from Front, Side or Top: its perspective back)
+    C.yaw = wrap180(d.yaw - (sx - d.sx) * 0.4); C.pitch = clamp(d.pitch + (sy - d.sy) * 0.4, -89.9, 89.9); redrawStage(); return;
+  }
   if (d.kind === 'pan') {
     const M = camM(C), s = C.dist / focal(), dx = -(sx - d.sx) * s, dy = (sy - d.sy) * s;
     const right = [M[0], M[1], M[2]], up = [M[3], M[4], M[5]];
@@ -568,6 +614,7 @@ function up3(e, sx, sy) {
 // closest to it, so the view then turns round it. Not so far that the rig is lost: a tenth as large as all in view
 function wheel3(e) {
   const C = cam3(), M = camM(C), [sx, sy] = evPos(e), was = C.dist;
+  flight3++;
   C.dist = clamp(was * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), 20, Math.max(was, whole3().dist * 10));
   const k = C.dist / was, px = k < 1 && pixelAt3(sx, sy, null, 40);
   C.dist = was;   // (the ray under the pointer, from where the camera was)
@@ -588,7 +635,7 @@ function set3dView(on) {
   markGeom(); rebuildGeometry();   // (places in space worked out now that the view uses them)
   if (ui.rightTab !== 'settings') renderRight();   // (what the Inspector and the Content tab offer is the view's)
   if (!project.fixtures.length) renderFxList();   // (how to begin, too)
-  if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view (beta): drag to turn, right-drag to pan, scroll to zoom. X, Y and Z in the corner look along them.'); } }
+  if (on) { setTool('select'); fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D view (beta): drag to turn, right-drag to pan, scroll to zoom. Reset, Front, Side and Top are in the corner.'); } }
   savePrefs(); update3dUI(); redrawStage();
 }
 function update3dUI() {
@@ -596,7 +643,7 @@ function update3dUI() {
   if (!box) return;
   box.checked = in3d();
   // the drawing tools work on the canvas, not in the 3D view, nor what is shown over it: content, guide, grid, zones
-  for (const el of [$('#rail'), $('.stagebar')]) el.classList.toggle('in3d', in3d());
+  for (const el of [$('#rail'), $('.stagebar'), $('#views3')]) el.classList.toggle('in3d', in3d());
   $('#zoomLbl').style.visibility = in3d() ? 'hidden' : '';   // (its room kept: Fit and the side panel's button stay at the right)
   $('#btnFit').dataset.tip = in3d() ? 'Fit · F|The whole rig in view.' : 'Fit · F|Shows the whole canvas.';
   // under the fixtures: what to add and what to import, for the view on the stage
@@ -607,6 +654,7 @@ function update3dUI() {
 }
 function init3dUI() {
   $('#v3d').addEventListener('change', e => set3dView(e.target.checked));
+  $('#views3').replaceChildren(...VIEWS3.map(([v, name, key, what]) => { const b = gbtn({ text: name, onclick: () => goView3(v) }); b.dataset.v = v; b.dataset.tip = `${name} · Num ${key}|${what}`; return b; }));
   update3dUI();
 }
 

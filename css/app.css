@@ -1968,6 +1968,11 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 
 /* ---------- 3D (ui-3d.js) ---------- */
 .rail.in3d, .stagebar.in3d .only2d, .stagebar:not(.in3d) .beta { display: none; }   /* what works on the canvas only; the word Beta, in the 3D view only */
+/* the points of view, by the axes in the corner, on black in both looks */
+.views3 { position: absolute; left: 82px; bottom: 27px; z-index: 3; display: flex; gap: 2px; }
+.views3:not(.in3d) { display: none; }
+.views3 .gbtn { font-size: 9.5px; color: color-mix(in srgb, var(--canvas-ink) 75%, transparent); }
+.views3 .gbtn:hover, .views3 .gbtn.on { color: var(--canvas-sel); }
 .stagebar .beta { margin: 0 3px; font: 600 9.5px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); cursor: default; }
 .turn3 { display: flex; gap: 4px; }
 .turn3 input { width: 52px; flex: none; }

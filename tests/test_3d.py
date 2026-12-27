@@ -16,6 +16,8 @@ try:
   with sync_playwright() as pw:
     br = pw.chromium.launch(args=CHROME_ARGS); pg = br.new_page(viewport={"width": 1440, "height": 950})
     errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if app_error(m) else None)
+    # (straight to a point of view, with its perspective, where a test isn't about getting there)
+    pg.add_init_script("window.VIEW = v => { const C = cam3(); [C.yaw, C.pitch] = CAM_VIEWS[v]; C.deep = 1; redrawStage(); };")
     pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_function("window.olm && olm.bridge.connected")
     ev = pg.evaluate
     frame = lambda: pg.wait_for_timeout(120)
@@ -117,14 +119,39 @@ try:
         return ev(f"(() => {{ const s = pick3.find(s => s.f.name === '{name}'), r = cv.getBoundingClientRect(), i = Math.round((s.f._n - 1) * {k}); return [r.left + s.sp[2 * i], r.top + s.sp[2 * i + 1]]; }})()")
     def axis(v):
         return ev(f"(() => {{ const g = gizmo3.find(q => q.v === '{v}'), r = cv.getBoundingClientRect(); return [r.left + g.x, r.top + g.y]; }})()")
-    pg.mouse.click(*axis('front')); frame()
+    fly = lambda: pg.wait_for_timeout(420)
+    pg.mouse.click(*axis('front')); fly()
     check("Z in the corner looks from the front", ev("ui.cam3.yaw === 0 && ui.cam3.pitch === 0"))
-    pg.mouse.click(*axis('top')); frame()
+    pg.mouse.click(*axis('top')); fly()
     check("Y looks from above", ev("ui.cam3.pitch") > 89)
-    pg.mouse.click(*axis('side')); frame()
+    pg.mouse.click(*axis('side')); fly()
     check("X looks from the side", ev("ui.cam3.yaw === -90 && ui.cam3.pitch === 0"))
-    pg.mouse.click(*axis('iso')); frame(); frame()
+    pg.mouse.click(*axis('iso')); fly()
     check("the middle looks at an angle", ev("ui.cam3.yaw === -35 && ui.cam3.pitch === 25"))
+    # by the axes, the views to go back to, with all in view; Front, Side and Top with no perspective
+    words = "(() => $$('#views3 button').filter(b => b.offsetWidth).map(b => b.textContent))()"; lit = lambda: ev("$$('#views3 .on').map(b => b.textContent)"); view = lambda v: pg.click(f'#views3 [data-v={v}]')
+    cam = lambda: ev("(() => { const C = cam3(), W = whole3(); return { yaw: C.yaw, pitch: C.pitch, deep: C.deep, whole: Math.abs(C.dist - W.dist) < .01 && C.t.every((v, q) => Math.abs(v - W.t[q]) < .01) }; })()")
+    ev("set3dView(false)"); frame(); flat_words = ev(words); ev("set3dView(true)"); frame()
+    check("Reset, Front, Side and Top by the axes, in the 3D view only", flat_words == [] and ev(words) == ['Reset', 'Front', 'Side', 'Top'], [flat_words, ev(words)])
+    pg.mouse.move(*axis('front')); pg.mouse.wheel(0, -900); frame(); before = cam(); view('front'); fly(); c = cam()
+    sq = ev("(() => { drawView(); const p = (n, k) => { const s = pick3.find(s => s.f.name === n), i = k ? s.n - 1 : 0; return [s.sp[2 * i], s.sp[2 * i + 1]]; }; return [p('Top front', 0), p('Top back', 0), p('Top front', 1), p('Top back', 1)]; })()")
+    check("Front from near: the whole rig from the front, flat: what is behind right behind, its name lit", not before['whole'] and c == dict(yaw=0, pitch=0, deep=0, whole=True) and math.dist(sq[0], sq[1]) < .01 and math.dist(sq[2], sq[3]) < .01 and lit() == ['Front'], [before, c, sq, lit()])
+    view('top'); fly(); c = cam(); check("Top: from above, flat", c['pitch'] > 89 and c['deep'] == 0 and c['whole'] and lit() == ['Top'], [c, lit()])
+    view('side'); half = []
+    for _ in range(4): pg.wait_for_timeout(40); half.append(ev("[ui.cam3.yaw, ui.cam3.pitch]"))
+    fly(); check("it goes there turning, not at once", any(5 < p < 85 for _, p in half) and cam()['yaw'] == -90 and lit() == ['Side'], [half, cam()])
+    # flat, what is under the pointer is still what is picked, and a drag moves it as far as the pointer
+    view('front'); fly(); x, y = at('Top front', .3); under = ev("([x, y]) => { const b = cv.getBoundingClientRect(), r = ray3(x - b.left, y - b.top), f = project.fixtures.find(f => f.name === 'Top front'), p = onPlane(r, f.a3, [0, 0, 1]), i = Math.round((f._n - 1) * .3), P = f._p3; return Math.hypot(p[0] - P[3 * i], p[1] - P[3 * i + 1]); }", [x, y])
+    check("flat, a point on the stage is that point in space", under < .5, under)
+    pg.mouse.move(400, 200); pg.mouse.down(); pg.mouse.move(402, 200); pg.mouse.up(); frame(); still = cam(); pg.mouse.down(); pg.mouse.move(470, 220, steps=6); fly(); c = cam(); pg.mouse.up()
+    check("a click there leaves it as it is; turning the view brings the perspective back", still == dict(yaw=0, pitch=0, deep=0, whole=True) and c['deep'] == 1 and c['yaw'] < -20 and lit() == [], [still, c, lit()])
+    view('front'); pg.wait_for_timeout(60); pg.mouse.move(*at('Front left post')); pg.mouse.wheel(0, -120); fly(); check("the wheel on the way takes over", not cam()['whole'], cam())
+    view('iso'); fly(); check("Reset: at an angle, all in view, with its perspective", cam() == dict(yaw=-35, pitch=25, deep=1, whole=True) and lit() == [], [cam(), lit()])
+    keys = []
+    for k in ('Numpad1', 'Numpad3', 'Numpad7', 'Numpad0'): pg.keyboard.press(k); fly(); keys.append((lit() or ['-'])[0])
+    check("the number pad's 1, 3, 7 and 0, as in Blender", keys == ['Front', 'Side', 'Top', '-'] and cam()['yaw'] == -35, keys)
+    pg.hover('#views3 [data-v=top]'); pg.wait_for_timeout(500); tip = ev("(() => { const t = $('.tip:not([hidden])'), b = t.getBoundingClientRect(); return [t.textContent, b.top >= 0 && b.bottom <= innerHeight]; })()"); check("each says what it shows, and its key", tip[0].startswith('Top · Num 7') and tip[1], tip)
+    pg.mouse.move(700, 350)
     x, y = at('Front right post'); pg.mouse.click(x, y); frame()
     check("a click on a strip selects it (its group first)", len(ev("selected()")) in (1, 12))
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Front right post').id]); onSelection()"); frame()
@@ -141,7 +168,7 @@ try:
     check("dragging empty space turns the view", ev("ui.cam3.yaw") != yaw)
     d0 = ev("ui.cam3.dist"); pg.mouse.move(700, 350); pg.mouse.wheel(0, 300); frame()
     check("scrolling zooms", ev("ui.cam3.dist") > d0)
-    ev("() => { setCamView('iso'); fit3d(); }"); frame(); b = ev("(() => { const b = cv.getBoundingClientRect(); return [b.left, b.top]; })()"); led = lambda: ev("(() => { drawView(); const s = pick3.find(s => s.f.name === 'Front left post'); return [s.sp[0], s.sp[1]]; })()")
+    ev("() => { VIEW('iso'); fit3d(); }"); frame(); b = ev("(() => { const b = cv.getBoundingClientRect(); return [b.left, b.top]; })()"); led = lambda: ev("(() => { drawView(); const s = pick3.find(s => s.f.name === 'Front left post'); return [s.sp[0], s.sp[1]]; })()")
     p0 = led(); d0 = ev("ui.cam3.dist"); pg.mouse.move(round(b[0] + p0[0]), round(b[1] + p0[1])); ptr = [round(b[0] + p0[0]) - b[0], round(b[1] + p0[1]) - b[1]]
     for _ in range(5): pg.mouse.wheel(0, -240); frame()
     p1 = led(); d1 = ev("ui.cam3.dist"); near = ev("(() => { const f = project.fixtures.find(f => f.name === 'Front left post'); return Math.hypot(...f.a3.map((v, q) => v - ui.cam3.t[q])); })()")
@@ -155,7 +182,7 @@ try:
     check("Fit: the rig fills the stage, all of it in view however it is turned", fit[0] >= 10 and fit[1] > 0.4 and fit[2] > 0.65, fit)
 
     # handles: a strip's end dragged onto another's corner clicks onto it; an arrow moves along its axis only
-    ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection(); setCamView('iso'); fit3d()"); frame(); frame()
+    ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection(); VIEW('iso'); fit3d()"); frame(); frame()
     r0 = ev("(() => { const b = cv.getBoundingClientRect(); return [b.left, b.top]; })()")
     hd = ev("handles3.filter(h => h.kind === 'end').map(h => [h.k, h.x, h.y])")
     check("a strip selected in the 3D view: three arrows and its two ends as handles", len(hd) == 2 and ev("handles3.filter(h => h.kind === 'axis').length") >= 2, hd)
@@ -196,11 +223,11 @@ try:
     x, y = ring('Z', 25); pg.mouse.move(r0[0] + x, r0[1] + y); pg.keyboard.down('Shift'); pg.mouse.down(); degs = []
     for i in range(12): pg.mouse.move(r0[0] + x + 2 * i, r0[1] + y - 3 * i); degs.append(ev("drag3.deg"))
     pg.mouse.up(); pg.keyboard.up('Shift'); frame(); check("with Shift, in steps of 15°", len(set(degs)) >= 3 and all(d % 15 == 0 for d in degs) and of()[2] == s0[2], degs)
-    ev("undo(); setCamView('front'); fit3d()"); frame(); frame()
+    ev("undo(); VIEW('front'); fit3d()"); frame(); frame()
     x, y = ring('Y', 30); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 15, r0[1] + y, steps=5); pg.mouse.move(r0[0] + x + ev("hold3(cam3(), camM(cam3())).R"), r0[1] + y + 2, steps=8); frame(); e1 = ev("drag3.deg")
     pg.mouse.move(r0[0] + x, r0[1] + y, steps=8); frame(); e0 = ev("drag3.deg"); h0 = ev("hist.idx"); pg.mouse.up(); frame()
     check("a ring seen from its edge turns evenly along its line, about a radian for its radius; back where it was held, nothing changed nor kept", 45 <= abs(e1) <= 60 and e0 == 0 and of() == s0 and ev("hist.idx") == h0, [e1, e0, of()])
-    ev("setCamView('iso'); ui.sel = new Set(project.fixtures.filter(f => f.group).map(f => f.id)); onSelection(); fit3d()"); frame(); frame(); all_rings = rings()
+    ev("VIEW('iso'); ui.sel = new Set(project.fixtures.filter(f => f.group).map(f => f.id)); onSelection(); fit3d()"); frame(); frame(); all_rings = rings()
     held = lambda: ev("hold3(cam3(), camM(cam3())).R"); was = held()
     g0 = ev("project.fixtures.filter(f => f.group).map(f => f.a3.concat(f.b3))"); x, y = ring('X', 25); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 2, r0[1] + y + 20, steps=6); frame(); turning = held(); pg.mouse.up(); frame()
     check("a ring keeps its size while it turns them, and after", abs(turning - was) < .01 and abs(held() - was) < 1, [was, turning, held()])
@@ -209,7 +236,7 @@ try:
     ev("undo()"); frame()
     ev("() => { project.fixtures.push(newFixture('dot', { id: 'DOT', cx: 500, cy: 300, size: 10, t3: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } })); ui.sel = new Set(['DOT']); markGeom(); rebuildGeometry(); onSelection(); }"); frame(); frame()
     check("a dot has nothing to turn: arrows only", rings() == [] and ev("handles3.filter(h => h.kind === 'axis').length") >= 2)
-    ev("() => { project.fixtures = project.fixtures.filter(f => f.id !== 'DOT'); ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); setCamView('iso'); fit3d(); }"); frame()
+    ev("() => { project.fixtures = project.fixtures.filter(f => f.id !== 'DOT'); ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); VIEW('iso'); fit3d(); }"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
     check("the Content tab's Mapping shows its picture, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
@@ -296,7 +323,7 @@ try:
     check("with Wiring: where each output begins, by its mark; the marks in red, nothing painted in colours", w['outs'] == used and max(w['at']) < 30 and w['red'] > plain['red'] + 100 and w['other'] <= plain['other'] + 20 and not errs, [plain, w, used, errs[:3]])
     check("a strip pointed at: all of its output stands out, line and name", len(on['lit']) == 1 and not w['lit'] and on['light'] > w['light'] + 200, [w, on, hov])
     along = ev("""() => { const real = arrowHead, got = [], keep = project.fixtures, C = cam3(), was = [C.yaw, C.pitch]; ui.showWiring = false; project.fixtures = [newFixture('circle', { id: 'ROUND', cx: 500, cy: 300, r: 100, pixels: 60 })]; ui.sel = new Set(['ROUND']);
-      markGeom(); rebuildGeometry(); setCamView('front'); fit3d(); window.arrowHead = (x, y, a) => got.push([x, y, a]); try { drawView(); } finally { window.arrowHead = real; }
+      markGeom(); rebuildGeometry(); VIEW('front'); fit3d(); window.arrowHead = (x, y, a) => got.push([x, y, a]); try { drawView(); } finally { window.arrowHead = real; }
       const s = pick3[0], cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, off = got.map(([x, y, a]) => Math.abs(Math.cos(a - Math.atan2(y - cy, x - cx)))); project.fixtures = keep; ui.sel.clear(); [C.yaw, C.pitch] = was; markGeom(); rebuildGeometry(); fit3d(); ui.showWiring = true; drawView(); return off; }""")
     check("the arrow of a ring points along it", len(along) == 1 and along[0] < .1, along)
     ev("() => { project.zones.forEach((z, i) => { z.layers = window.kept[i]; }); }"); frame()

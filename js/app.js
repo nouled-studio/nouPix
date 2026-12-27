@@ -492,6 +492,9 @@ function onKey(e) {
   if (mod) return;
   const digit = /^Digit([1-9])$/.exec(e.code);
   if (digit) { const z = selZone(), sc = z && z.scenes[+digit[1] - 1]; if (sc) goScene(z, sc, e.shiftKey); return; }
+  // the number pad, in the 3D view: its points of view, on Blender's keys
+  const view = in3d() && VIEWS3.find(v => e.code === 'Numpad' + v[2]);
+  if (view) { e.preventDefault(); goView3(view[0]); return; }
   // Space taps the tempo when set to (Settings → Tempo), wherever the mouse is (the view still pans by its middle button)
   if (e.code === 'Space' && ui.tapSpace) { e.preventDefault(); if (!e.repeat) tempoTap(); return; }
   // Space is GO while a cue list shows and the mouse is off the stage (on it, Space held pans the view)
