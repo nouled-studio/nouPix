@@ -351,7 +351,7 @@ aside { background: var(--bg1); min-height: 0; display: flex; flex-direction: co
 .tip[hidden] { display: none; }
 .stagebar input[type=range] { width: 70px; margin: 0 8px 0 4px; }
 .stagebar .zoom { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--muted); }
-.stage { position: relative; min-height: 0; overflow: hidden; }
+.stage { position: relative; min-height: 0; overflow: hidden; container: stage / size; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* its canvas, or, side by side, the 2D's and the 3D's with the line between them to drag (--split: the 2D's share) */
 .pane { position: absolute; inset: 0; overflow: hidden; }
@@ -1978,33 +1978,45 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 @media (max-width: 560px) { .palwin .palc { grid-template-columns: 110px minmax(0, 1fr) 24px; } .palwin .palc .uses { display: none; } }
 
 /* ---------- 3D (ui-3d.js) ---------- */
-.rail.no2d :is([data-tool=zone], hr:last-of-type), .stagebar.no2d .only2d, .stagebar .beta[hidden] { display: none; }   /* what works in 2D only; the word Beta, with the 3D only */
-.stagebar .viewseg { flex: none; }
-.stagebar .viewseg button { padding: 0 10px; font: 600 10px var(--label); letter-spacing: .08em; white-space: nowrap; }
-/* with less room for the stage: first the content's slider goes, then the zoom and the word Beta */
-@container bar (max-width: 660px) { #vContentOp { display: none; } }
-@container bar (max-width: 570px) { .stagebar .zoom, .stagebar .beta { display: none; } #btnFit { margin-left: auto; } .stagebar .viewseg button { padding: 0 7px; } }
-/* the points of view, by the axes in the corner, on black in both looks */
-.views3 { position: absolute; left: 82px; right: 6px; bottom: 27px; z-index: 3; display: flex; flex-wrap: wrap; gap: 2px; pointer-events: none; }
-.views3 .gbtn { pointer-events: auto; }
-.stage.split .views3 { left: calc(var(--split) * 100% + 82px); }
-.views3[hidden] { display: none; }
-.views3 .gbtn { padding: 0 4px; font-size: 9.5px; color: color-mix(in srgb, var(--canvas-ink) 75%, transparent); }
-.views3 .gbtn:hover, .views3 .gbtn.on { color: var(--canvas-sel); }
-.stagebar .beta { margin: 0 3px; font: 600 9.5px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); cursor: default; }
+.rail.no2d :is([data-tool=zone], hr:last-of-type), .stagebar.no2d .only2d { display: none; }   /* what works in 2D only */
+/* the 2D, both side by side or the 3D: one of the three on, as the bar's toggles; the 3D's β says it is a beta */
+.views { flex: none; display: flex; gap: 2px; }
+.views button { position: relative; width: 28px; height: 26px; padding: 0; display: grid; place-items: center; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; }
+.views button:hover { color: var(--text2); background: var(--bg3); }
+.views button.on { color: var(--text); background: var(--bg3); border-color: var(--line2); }
+.views svg { width: 16px; height: 16px; }
+.views sup { position: absolute; right: 2px; top: 1px; font: 400 8px/1 var(--ui); }
+/* with less room for the stage: first the content's slider goes, then the zoom */
+@container bar (max-width: 550px) { #vContentOp { display: none; } }
+@container bar (max-width: 460px) { .stagebar .zoom { display: none; } #btnFit { margin-left: auto; } }
+/* the cube in the 3D's corner, the side one looks from lit; on black in both looks */
+.cube3 { position: absolute; left: 12px; bottom: 10px; z-index: 3; width: 72px; height: 72px; pointer-events: none; user-select: none; touch-action: none; }
+.stage.split .cube3 { left: calc(var(--split) * 100% + 12px); }
+@container stage (max-height: 380px) { .stage:not(.split) .cube3 { left: 56px; } }   /* (beside the tools, on a low stage) */
+.cube3[hidden] { display: none; }
+.cube3 svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.cube3 [data-v] { pointer-events: auto; cursor: pointer; }
+.cube3 path { fill: var(--canvas); stroke: color-mix(in srgb, var(--canvas-ink) 70%, var(--canvas)); stroke-linejoin: round; }
+.cube3 text { font: 600 9.5px var(--label); letter-spacing: .06em; text-transform: uppercase; text-anchor: middle; fill: color-mix(in srgb, var(--canvas-ink) 80%, var(--canvas)); }
+.cube3 [data-v=bottom] text { font-size: 8px; letter-spacing: 0; }
+.cube3 g:hover path { fill: color-mix(in srgb, var(--canvas-ink) 25%, var(--canvas)); }
+.cube3 g:hover text { fill: var(--canvas-sel); }
+.cube3 g.on path { fill: var(--canvas-sel); stroke: var(--canvas-sel); }
+.cube3 g.on text { fill: var(--canvas); }
+.cube3 circle { fill: transparent; }
+.cube3 circle:hover { fill: var(--canvas-sel); }
 .turn3 { display: flex; gap: 4px; }
 .turn3 input { width: 52px; flex: none; }
 .turn3 .btn { height: 26px; padding: 0 8px; }
 /* a place in space: X, Y and Z on one line */
 .pair:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .pair:has(> :nth-child(3)) input { padding-right: 1px; }
-/* the four mappings side by side, a picture over each name */
-.mapseg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line2); }
-.mapseg button { display: grid; justify-items: center; gap: 5px; min-width: 0; padding: 8px 1px 6px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 600 9px var(--label); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
-.mapseg button + button { border-left: 1px solid var(--line2); }
-.mapseg button:hover { color: var(--text2); background: var(--bg3); }
-.mapseg button.on { color: var(--text); background: var(--bg3); border-bottom-color: var(--accent); }
-.mapseg svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+/* the zone's mapping: a list at the right of its head, its small picture inside */
+.mapsel { position: relative; flex: none; display: flex; align-items: center; }
+.mapsel select { width: auto; min-width: 126px; height: 26px; padding-left: 28px; letter-spacing: normal; }
+.mapsel svg { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--text2); stroke-width: 2; pointer-events: none; }
+.mapsel > svg { position: absolute; left: 7px; }
+.mapsel option { display: flex; align-items: center; gap: 8px; }
 .mapprev { position: relative; margin: 8px 0 4px; border: 1px solid var(--line2); background: var(--canvas); }
 .mapprev canvas { display: block; width: 100%; height: 128px; }
 .mapprev canvas[hidden] { display: none; }

@@ -147,7 +147,9 @@ function zoomAt(sx, sy, factor) {
 // 3D says where it goes, not the hand. With the Zone tool always where it is drawn, as that says which zone it is in
 const placed = f => !!f._at && f._at !== f._pts && ui.tool !== 'zone';
 const shownAt = f => (f._fly && f._fly.length === f._pts.length ? f._fly : placed(f) ? f._at : f._pts);
-const placedSaid = f => { const z = project.zones.find(z => mapped(z) && placesIn(z, f).length); toast(`${f.name} is where ${z ? `${z.name}’s ${spaceMapOf(spaceOf(z).map).name} mapping` : 'its zone’s mapping'} puts it. Move it in 3D, or choose No mapping to place it by hand.`); };
+// (what to do instead: in the 3D, or with No mapping, which the Content tab offers while the 3D is on the stage)
+const mapWay = (what, then = '') => (shows3() ? `${what} in the 3D, or choose No mapping${then}.` : `Turn 3D on, above the stage, to ${what.toLowerCase()} there or to choose No mapping.`);
+const placedSaid = f => { const z = project.zones.find(z => mapped(z) && placesIn(z, f).length); toast(`${f.name} is where ${z ? `${z.name}’s ${spaceMapOf(spaceOf(z).map).name} mapping` : 'its zone’s mapping'} puts it. ${mapWay('Move it', ' to place it by hand')}`); };
 // What is worked out from places, kept with them: the box around them, the step most take to the next, and the line through them
 const kept2 = new WeakMap();
 function keep2(P) { let k = kept2.get(P); if (!k) kept2.set(P, k = {}); return k; }
@@ -1127,7 +1129,7 @@ function stageDown(e) {
   }
   // in a zone with a mapping the 3D says where everything goes: nothing is drawn there by hand
   const over = tool !== 'select' && !pathDraft && project.zones.slice().reverse().find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h);
-  if (over && mapped(over)) { toast(`${over.name} has a mapping (${spaceMapOf(spaceOf(over).map).name}): draw in 3D, or choose No mapping.`); return; }
+  if (over && mapped(over)) { toast(`${over.name} has a mapping (${spaceMapOf(spaceOf(over).map).name}). ${mapWay('Draw')}`); return; }
   if (tool === 'line' || tool === 'circle' || tool === 'matrix' || tool === 'dot') {
     const px = snapV(x, e), py = snapV(y, e);
     drag = { kind: 'create', type: tool, x0: px, y0: py, moved: false };

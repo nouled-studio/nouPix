@@ -87,21 +87,22 @@ try:
     t = ev("() => { const m = touchMap(zoneById('z1')); return [m.length, Math.min(...m), Math.max(...m)]; }"); check("the pads show where the zone's own LEDs take their colours", t[0] == 600 and 0 <= t[1] and t[2] <= 1, t)
     r = ev("() => { ui.sel = new Set(['R0', 'R1']); return fixtureRect(selected(), 0); }"); check("a zone around the selection goes round where they are drawn", abs(r['x'] - 20) <= 1 and abs(r['w'] - 175) <= 2 and abs(r['y'] - 510) <= 1, r)
 
-    # ---- 6. on screen: with the 3D, for the zone picked, or in 2D for one that has a mapping
+    # ---- 6. on screen: with the 3D only, for the zone picked
     ev(RIG, True); ev("() => { setSpace({ map: 'flat', axis: 'view' }, false, zoneById('z2')); ui.rightTab = 'content'; ui.zone = 'z2'; renderRight(); }"); wait(300)
-    there = pg.locator('#mapping').count(); ev("selectZone(zoneById('z1'))"); wait(200); check("in 2D the Content tab has Mapping only for a zone that has one", there == 1 and pg.locator('#mapping').count() == 0 and pg.locator('.mapprev').count() == 0); ev("selectZone(zoneById('z2'))"); wait(200)
+    check("in 2D the Content tab has no Mapping, though the zone has one", pg.locator('#mapping').count() == 0 and pg.locator('.mapprev').count() == 0)
+    ev("() => { $$('.toast').forEach(t => t.click()); ui.sel = new Set(['P3']); nudge(5, 0); }"); wait(200); t = ev("$$('.toast').map(t => t.textContent).join()"); check("moved by hand there, it says where to: 3D on, above the stage", 'Flat mapping puts it' in t and 'Turn 3D on, above the stage' in t and 'No mapping' in t, t); ev("ui.sel.clear(); onSelection(); ui.rightTab = 'content'; renderRight()")
     ev("() => { ui.showZones = true; window.said = []; const f = ctx.fillText.bind(ctx); ctx.fillText = (t, ...a) => { said.push(t); return f(t, ...a); }; drawView(); }"); s = ev("said"); check("the stage says it beside the zone's name", any('Flat' in x for x in s) and 'Zone 2' in s, s[:12])
-    pg.click('#viewSeg [data-view="3d"]'); wait(400)
+    pg.click('#views [data-view="3d"]'); wait(400)
     look = "() => { const c = $('.mapprev canvas'), x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, c.height).data, m = mapPrev.plan.half * devicePixelRatio; const n = { left: [0, 0], right: [0, 0] }; for (let i = 0; i < d.length; i += 4) { const k = (i / 4 % c.width) < m ? 'left' : 'right'; if (d[i] > 60 && d[i + 2] < 40) n[k][0]++; if (d[i + 2] > 60 && d[i] < 40) n[k][1]++; } return n; }"
     n = ev(look); head = lambda: pg.locator('.sec:has(#mapping) h3').inner_text().lower(); cap = head()
-    check("in the 3D view: Mapping, the zone's; its picture and the rig with only its fixtures lit", ev("$('#mapping .on').dataset.map") == 'flat' and 'zone 2' in cap and n['left'][1] > 500 and n['left'][0] == 0 and n['right'][1] > 100 and n['right'][0] == 0, [cap, n])
-    ev("selectZone(zoneById('z1'))"); wait(400); n = ev(look); check("another zone picked: its own mapping (none) and picture", ev("$('#mapping .on').dataset.map") == 'layout' and 'zone 1' in head() and n['left'][0] > 300 and n['left'][1] == 0 and n['right'][0] > 60 and n['right'][1] == 0, n)
-    pg.click('#mapping [data-map=cylinder]'); wait(300); z = ev("project.zones.map(z => spaceOf(z).map)"); check("chosen there, only that zone's changes", z == ['flat', 'cylinder'] and pg.locator('#rightBody .row .lbl', has_text='Seam').count() == 1, [z, pg.locator('#rightBody .row .lbl').all_inner_texts()[:8]])
+    check("in the 3D view: Mapping, the zone's; its picture and the rig with only its fixtures lit", ev("$('#mapping').value") == 'flat' and 'zone 2' in cap and n['left'][1] > 500 and n['left'][0] == 0 and n['right'][1] > 100 and n['right'][0] == 0, [cap, n])
+    ev("selectZone(zoneById('z1'))"); wait(400); n = ev(look); check("another zone picked: its own mapping (none) and picture", ev("$('#mapping').value") == 'layout' and 'zone 1' in head() and n['left'][0] > 300 and n['left'][1] == 0 and n['right'][0] > 60 and n['right'][1] == 0, n)
+    pg.select_option('#mapping', 'cylinder'); wait(300); z = ev("project.zones.map(z => spaceOf(z).map)"); check("chosen there, only that zone's changes", z == ['flat', 'cylinder'] and pg.locator('#rightBody .row .lbl', has_text='Seam').count() == 1, [z, pg.locator('#rightBody .row .lbl').all_inner_texts()[:8]])
     ev("undo()"); wait(200); z = ev("project.zones.map(z => spaceOf(z).map)"); check("one step of undo", z == ['flat', 'layout'], z)
     ev("selectZone(zoneById('z2'))"); wait(200)
     ev("() => { const r = [...$$('#rightBody .row')].find(r => /Scale/.test(r.textContent)).querySelector('input[type=range]'); r.value = 2; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); }"); wait(200)
     check("its Scale dragged is that zone's", ev("[spaceOf(zoneById('z2')).scale, spaceOf(zoneById('z1')).scale]") == [2, 1])
-    pg.click('#viewSeg [data-view="2d"]'); wait(300); ev("selectZone(zoneById('z1'))"); wait(200); check("back in 2D it is out of the way, and the lights stay as mapped", pg.locator('#mapping').count() == 0 and play() == [{'red': 300}, {'blue': 240}] and ev("mapped()"))
+    pg.click('#views [data-view="2d"]'); wait(300); ev("selectZone(zoneById('z1'))"); wait(200); check("back in 2D it is out of the way, and the lights stay as mapped", pg.locator('#mapping').count() == 0 and play() == [{'red': 300}, {'blue': 240}] and ev("mapped()"))
 
     # ---- 7. files
     b = ev("() => { const p = hydrate(JSON.parse(serialize())); return [p.zones.map(z => (z.space || {}).map || ''), p.zones[0].space.scale, 'space' in p]; }"); check("a file keeps each zone's mapping, and nothing for one without", b == [['flat', ''], 2, False], b)

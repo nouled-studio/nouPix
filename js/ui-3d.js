@@ -1,7 +1,7 @@
 // nouPix · js/ui-3d.js
-// 3D in the interface, kept to what is needed: the stage shows the 2D, the 3D or both (2D | 2D/3D | 3D on its bar), the
-// 3D being the rig in space (draw3d: a camera that orbits, pans and zooms, points of view from the axes in its corner, the LEDs in the
-// colours they send; fixtures picked, selected and moved there; with Wiring, the patch drawn over it), the mapping
+// 3D in the interface, kept to what is needed: the stage shows the 2D, the 3D or both (three buttons on its bar), the
+// 3D being the rig in space (draw3d: a camera that orbits, pans and zooms, points of view from the sides of a cube in its corner, the
+// LEDs in the colours they send; fixtures picked, selected and moved there; with Wiring, the patch drawn over it), the mapping
 // onto the rig as a section of the Content tab, and a fixture's place in space in the Inspector. Space and the
 // mapping are in space.js; what the buttons do in actions.js.
 
@@ -14,21 +14,25 @@ function workIn(three) {
   work3 = three;
   if (ui.rightTab === 'inspector' && ui.sel.size) renderRight();
 }
-const CAM_VIEWS = { iso: [-35, 25], front: [0, 0], side: [-90, 0], top: [0, 89.9] };
-// The ones to go back to, by the axes in the corner: which, its name, its key on the number pad (as in Blender) and what it shows
-const VIEWS3 = [
-  ['iso', 'Reset', 0, 'The whole rig in view, at an angle: as the 3D view opens.'],
-  ['front', 'Front', 1, 'The whole rig from the front, without perspective.'],
-  ['side', 'Side', 3, 'The whole rig from the side, without perspective.'],
-  ['top', 'Top', 7, 'The whole rig from above, without perspective.'],
-];
+// The points of view: the one the 3D opens with, at an angle, and one for each side of the cube in its corner. Where one looks from
+// (at: yaw and pitch), its name and its key on the number pad (as in Blender); of a side also which way it faces (n), which way its
+// name runs (u), and how far the cube stays turned from it, so that the sides next to it are there to click too (tilt)
+const CAM_VIEWS = {
+  iso: { name: 'Reset', key: 0, at: [-35, 25] },
+  front: { name: 'Front', key: 1, from: 'the front', at: [0, 0], tilt: [-35, 25], n: [0, 0, 1], u: [1, 0, 0] },
+  side: { name: 'Side', key: 3, from: 'its left side', at: [-90, 0], tilt: [35, 25], n: [-1, 0, 0], u: [0, 0, 1] },
+  top: { name: 'Top', key: 7, from: 'above', at: [0, 89.9], tilt: [-35, -35], n: [0, 1, 0], u: [1, 0, 0] },
+  back: { name: 'Back', from: 'behind', at: [180, 0], tilt: [-35, 25], n: [0, 0, -1], u: [-1, 0, 0] },
+  right: { name: 'Side', from: 'its right side', at: [90, 0], tilt: [-35, 25], n: [1, 0, 0], u: [0, 0, -1] },
+  bottom: { name: 'Bottom', from: 'below', at: [0, -89.9], tilt: [-35, 35], n: [0, -1, 0], u: [1, 0, 0] },
+};
 
 /* ---------- the camera ---------- */
 // Turned by yaw and pitch (in degrees) round a point, t, and so far from it; deep: how much perspective there is, from 1 to
-// none, 0 (Front, Side and Top, so what is in line shows in line)
+// none, 0 (Front, Side and Top, so what is in line shows in line); tilt: how far the cube in the corner is turned from it
 function cam3() {
   // another project opened: its rig in view
-  if (!ui.cam3 || ui.cam3.pid !== project.id) { ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0], deep: 1, pid: project.id }; fit3d(); }
+  if (!ui.cam3 || ui.cam3.pid !== project.id) { ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0], deep: 1, tilt: [0, 0], pid: project.id }; fit3d(); }
   return ui.cam3;
 }
 // The room an empty 3D view shows the floor of: what the first shape added, a cube, fills
@@ -67,10 +71,10 @@ function seen3(C, list) {
   for (let k = 0; B && k < 8; k++) { const [x, y, d] = proj3(C, M, [0, 1, 2].map(q => (k >> q & 1 ? B.hi : B.lo)[q])); if (!(d > 0 && x >= 0 && y >= 0 && x <= VW && y <= VH)) return false; }
   return true;
 }
-// To one of the points of view with the whole rig in view, or (whole false) only turned to it, from where one is
-function goView3(v, whole = true) {
-  const [yaw, pitch] = CAM_VIEWS[v];
-  flyTo(Object.assign({ yaw, pitch, deep: v === 'iso' ? 1 : 0 }, whole && whole3()));
+// To one of the points of view, with the whole rig in view
+function goView3(v) {
+  const { at: [yaw, pitch], tilt } = CAM_VIEWS[v];
+  flyTo(Object.assign({ yaw, pitch, tilt: tilt || [0, 0], deep: tilt ? 0 : 1 }, whole3()));
 }
 // The view goes there in a quarter of a second, the short way round, so one keeps one's bearings. Whatever else moves it
 // meanwhile (a drag, the wheel, Fit) takes over
@@ -82,19 +86,17 @@ function flyTo(to) {
     const k = ui.perf ? 1 : Math.min(1, (performance.now() - t0) / 250), e = k * k * (3 - 2 * k), mix = (x, y) => x + (y - x) * e;
     if ('yaw' in to) { C.yaw = k < 1 ? wrap180(a.yaw + wrap180(to.yaw - a.yaw) * e) : to.yaw; C.pitch = mix(a.pitch, to.pitch); }
     if (to.t) { C.dist = a.dist * (to.dist / a.dist) ** e; C.t = a.t.map((v, q) => mix(v, to.t[q])); }
-    C.deep = mix(a.deep, to.deep);
+    C.deep = mix(a.deep, to.deep); C.tilt = a.tilt.map((v, q) => mix(v, to.tilt[q]));
     redrawStage();
     if (k < 1) requestAnimationFrame(go);
   };
   go();
 }
-// The name of the one the view is at stands out
-let viewAt3 = '';
-function litView3(C) {
-  const at = VIEWS3.slice(1).map(x => x[0]).find(v => Math.abs(wrap180(C.yaw - CAM_VIEWS[v][0])) < 0.5 && Math.abs(C.pitch - CAM_VIEWS[v][1]) < 0.5) || '';
-  if (at === viewAt3) return;
-  viewAt3 = at;
-  for (const b of $('#views3').children) b.classList.toggle('on', b.dataset.v === at);
+// A drag turns it, from where it was (d: yaw, pitch); from Front, Side or Top its perspective comes back
+function orbit3(d, dx, dy) {
+  const C = cam3();
+  if (C.deep < 1 && !d.deep) { d.deep = true; flyTo({ deep: 1, tilt: [0, 0] }); }
+  C.yaw = wrap180(d.yaw - dx * 0.4); C.pitch = clamp(d.pitch + dy * 0.4, -89.9, 89.9); redrawStage();
 }
 // The camera's turn: about Y by -yaw, then about X by pitch (as Flat projects from a point of view, space.js)
 const camM = C => mulM(axisM('x', C.pitch), axisM('y', -C.yaw));
@@ -173,7 +175,7 @@ function draw3d() {
   // removed or brought back by an undo leave the view where it is
   const news = known3(C);
   if (news.length && (news.length === project.fixtures.length || !seen3(C, news))) fit3d();
-  litView3(C);
+  drawCube3(C);
   const M = camM(C);
   const { list: shown, B } = project3(C, M);
   pick3 = shown;
@@ -186,7 +188,6 @@ function draw3d() {
     // black in both looks, as the canvas: the LEDs' light reads best on it
     ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
     drawFloor(C, M, floor3);
-    drawAxes(M);
     shown.forEach((s, i) => drawLine3(s.line, looks[i]));
     Object.assign(U, { of: shown, look: SC, key, kept: again });   // (kept from the second time on, as the LEDs' map)
     if (again) keepUnder3();
@@ -201,10 +202,11 @@ function draw3d() {
   drawLabels3(shown, where, H);
   drawHandles3(C, M, H);
   drawTool3(C, M);
+  // the mapping of the zone picked, where the 2D beside doesn't say it
   const z = selZone(), map = spaceMapOf(spaceOf(z).map);
-  if (map.id !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(project.zones.length > 1 ? `${z.name} · ${map.name} mapping` : `${map.name} mapping`, 87, VH - 14); }
+  if (map.id !== 'layout' && !shows2()) { ctx.font = '10px ' + FONT_MONO; ctx.textAlign = 'right'; ctx.fillStyle = SC.muted; ctx.fillText(project.zones.length > 1 ? `${z.name} · ${map.name} mapping` : `${map.name} mapping`, VW - 12, VH - 14); ctx.textAlign = 'start'; }
 }
-// What is under the LEDs (black, the floor, the axes, the fixtures' lines) as one picture while none of it changes: a frame
+// What is under the LEDs (black, the floor, the fixtures' lines) as one picture while none of it changes: a frame
 // of content draws it at once, not line by line
 const under3 = { cv: null, of: null, look: null, key: '', kept: false };
 function keepUnder3() {
@@ -226,22 +228,48 @@ function drawFloor(C, M, B) {
   if (wall) { ctx.strokeStyle = withAlpha(SC.canvasInk, 0.35); seg(at(0, 0), at(k, 0)); }   // (the floor)
   ctx.restore();
 }
-// Which way X, Y and Z point, in the corner. A click on X turns the view to the side, on Y to look from above, on Z from the
-// front, on the middle at an angle, as near as it was (gizmo3 keeps where they are, for down3)
-let gizmo3 = [];
-function drawAxes(M) {
-  const ox = 40, oy = VH - 40, L = 22;
-  gizmo3 = [{ v: 'iso', x: ox, y: oy }];
-  ctx.save(); ctx.lineWidth = 1.5; ctx.font = '600 10px ' + FONT_MONO; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const [name, v, col, view] of [['X', [1, 0, 0], SC.first, 'side'], ['Y', [0, 1, 0], SC.canvasSel, 'top'], ['Z', [0, 0, 1], SC.canvasInk, 'front']]) {
-    const w = mulV(M, v), ex = ox + w[0] * L, ey = oy - w[1] * L, lx = ox + w[0] * (L + 9), ly = oy - w[1] * (L + 9);
-    ctx.strokeStyle = col; ctx.fillStyle = col;
-    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ex, ey); ctx.stroke();
-    ctx.fillText(name, lx, ly);
-    gizmo3.push({ v: view, x: lx, y: ly });
+// The cube in the corner turns with the view, so one always sees which side of the rig one is on. A click on a side looks from there;
+// that one is then lit, and clicked again looks at an angle, as the corner of the cube nearest does (Reset). Dragged, it turns the view
+const cube3 = { sides: [], corner: null, key: '', at: '', t: 0 }, CUBE_R = 20;   // (at: the side one looks from; t: when it was last clicked; half its edge)
+function initCube3() {
+  const box = $('#views3'), svg = svgEl('<svg viewBox="-36 -36 72 72"><circle data-v="iso" role="button" aria-label="Reset" r="5"/></svg>');
+  cube3.corner = svg.firstChild;
+  cube3.corner.dataset.tip = 'Reset · Num 0|The whole rig in view, at an angle: as the 3D opens.';
+  for (const [v, V] of Object.entries(CAM_VIEWS)) if (V.n) {
+    const el = svgEl(`<svg><g data-v="${v}" role="button" aria-label="From ${V.from}"><path/><text y="3.3">${V.name}</text></g></svg>`).firstChild;
+    cube3.sides.push({ v, V, el, d: v3.cross(V.u, V.n) }); svg.insertBefore(el, cube3.corner);
   }
-  ctx.beginPath(); ctx.arc(ox, oy, 2.5, 0, 6.2832); ctx.fillStyle = SC.canvasInk; ctx.fill();
-  ctx.restore();
+  box.append(svg);
+  box.addEventListener('wheel', e => { usePane(pane3()); stageWheel(e); }, { passive: false }); box.addEventListener('contextmenu', e => e.preventDefault());
+  box.addEventListener('pointerdown', e => {
+    const on = e.target.closest('[data-v]'), d = { yaw: cam3().yaw, pitch: cam3().pitch };
+    if (!on || e.button !== 0) return;
+    let moved = false;
+    box.setPointerCapture(e.pointerId); workIn(true); flight3++;
+    followPointer(box, ev => { const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY; if (moved = moved || Math.hypot(dx, dy) > 3) orbit3(d, dx, dy); }, ev => {
+      const now = performance.now(), again = on.dataset.v === cube3.at && now - cube3.t > 400;   // (the second of a double-click changes nothing)
+      if (moved || ev.type !== 'pointerup') return;
+      cube3.t = now; goView3(again ? 'iso' : on.dataset.v);
+    });
+  });
+}
+function drawCube3(C) {
+  const from = ({ V: { at: [yaw, pitch] } }) => Math.abs(wrap180(C.yaw - yaw)) < 0.5 && Math.abs(C.pitch - pitch) < 0.5;
+  const at = (cube3.sides.find(from) || { v: '' }).v, yaw = C.yaw + C.tilt[0], pitch = C.pitch + C.tilt[1], key = [yaw, pitch, at].join();
+  if (key === cube3.key) return;
+  Object.assign(cube3, { key, at });
+  const M = camM({ yaw, pitch }), flat = p => { const v = mulV(M, p); return [r3(v[0]), r3(-v[1]), v[2]]; }, R = CUBE_R;
+  for (const { v, V, el, d } of cube3.sides) {
+    const [x, y, z] = flat(V.n), [ux, uy] = flat(V.u), [dx, dy] = flat(d), on = v === at;
+    el.style.display = z > 0.03 ? '' : 'none';
+    if (z <= 0.03) continue;
+    el.classList.toggle('on', on);
+    el.dataset.tip = on ? `${V.name}|Click it again to look at an angle.` : `${V.name}${V.key ? ' · Num ' + V.key : ''}|The whole rig from ${V.from}, without perspective.`;
+    el.firstChild.setAttribute('d', `M${R * (x - ux - dx)} ${R * (y - uy - dy)}l${2 * R * ux} ${2 * R * uy} ${2 * R * dx} ${2 * R * dy} ${-2 * R * ux} ${-2 * R * uy}z`);
+    el.lastChild.setAttribute('transform', `matrix(${ux} ${uy} ${dx} ${dy} ${R * x} ${R * y})`);
+  }
+  const [cx, cy] = flat([M[6], M[7], M[8]].map(v => (v < 0 ? -1 : 1)));
+  cube3.corner.setAttribute('cx', R * cx); cube3.corner.setAttribute('cy', R * cy);
 }
 // A fixture's line, under the LEDs: white when selected, else its group's colour or grey; dashed when it is off or, with
 // Wiring, not patched (its colour, how strong, how wide, and whether dashed)
@@ -334,7 +362,7 @@ function drawLabels3(shown, where, H) {
 
 /* ---------- handles: arrows to move along an axis, rings to turn about one, a strip's ends to drag onto corners ---------- */
 let handles3 = [], hot3 = '';   // hot3: the arrow or ring pointed at (its kind and axis)
-const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], mostly = v => [0, 1, 2].reduce((a, q) => (Math.abs(v[q]) > Math.abs(v[a]) ? q : a), 0);   // (which axis a direction runs along most)
+const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], AXES3 = 'XYZ', mostly = v => [0, 1, 2].reduce((a, q) => (Math.abs(v[q]) > Math.abs(v[a]) ? q : a), 0);   // (which axis a direction runs along most)
 // What they hold: the box round what is selected, its middle (where it was, while it is turned) and that on screen, and the
 // rings' radius there (R) and in space (r). They are a part of what is selected, about a quarter of it, so they come nearer and
 // go further with it: from the least that can be taken hold of to a sixth of the stage
@@ -385,9 +413,13 @@ function drawRings3(C, M, { B, c, at: [cx, cy, d], T, R, r }) {
     ctx.globalAlpha = 0.5; line([cx, cy], on(T.a0));
     ctx.globalAlpha = 1; ctx.lineWidth = 1.5; line([cx, cy], on(to));
     const e = on(to); ctx.beginPath(); ctx.arc(e[0], e[1], 3, 0, 6.2832); ctx.fill();
-    ctx.font = '12px ' + FONT_MONO; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = SC.canvas; ctx.fillStyle = SC.canvasSel;
-    ctx.strokeText(`${T.deg}°`, cx, cy - R - 14); ctx.fillText(`${T.deg}°`, cx, cy - R - 14);
+    say3(`${AXES3[q]} ${T.deg}°`, cx, cy - R - 14);
   });
+}
+// A few letters over the rig, to be read on anything
+function say3(t, x, y) {
+  ctx.save(); ctx.font = '12px ' + FONT_MONO; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = SC.canvas; ctx.fillStyle = SC.canvasSel;
+  ctx.strokeText(t, x, y); ctx.fillText(t, x, y); ctx.restore();
 }
 // Where a ring is held: the angle on it under the pointer. A ring seen nearly from its edge has no angle to speak of: there the
 // pointer runs along its near side instead, a radius for a radian
@@ -414,10 +446,12 @@ function drawHandles3(C, M, H) {
     const [x1, y1, d1] = proj3(C, M, c.map((v, k) => v + e[k] * len));
     if (d1 <= 0 || Math.hypot(x1 - cx, y1 - cy) < R * 0.18) return;   // pointing at the camera: no use
     const a = Math.atan2(y1 - cy, x1 - cx);
-    ctx.strokeStyle = ctx.fillStyle = cols[q]; ctx.lineWidth = hot3 === 'axis' + q ? 2.5 : 1.5;
+    const hot = hot3 === 'axis' + q;
+    ctx.strokeStyle = ctx.fillStyle = cols[q]; ctx.lineWidth = hot ? 2.5 : 1.5;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.stroke();
-    const u = Math.cos(a), v = Math.sin(a), w = (hot3 === 'axis' + q ? 4 : 3.25) * big;
+    const u = Math.cos(a), v = Math.sin(a), w = (hot ? 4 : 3.25) * big;
     ctx.beginPath(); ctx.moveTo(x1 + u * 9 * big, y1 + v * 9 * big); ctx.lineTo(x1 - v * w, y1 + u * w); ctx.lineTo(x1 + v * w, y1 - u * w); ctx.fill();
+    if (hot) say3(AXES3[q], x1 + u * (9 * big + 11), y1 + v * (9 * big + 11) + 4);   // (which one it is, pointed at or dragged)
     handles3.push({ kind: 'axis', q, x0: cx, y0: cy, x1, y1, len });
   });
   ctx.fillStyle = SC.canvasSel; ctx.beginPath(); ctx.arc(cx, cy, 2, 0, 6.2832); ctx.fill();
@@ -519,8 +553,6 @@ function down3(e, sx, sy) {
   if (turn) { orbit({ add: true }); return; }
   if (e.button === 1 || e.button === 2 || spaceHeld) { drag3 = { kind: 'pan', sx, sy, t: cam3().t.slice(), button: e.button }; cv.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return;
-  const g = gizmo3.find(q => Math.hypot(q.x - sx, q.y - sy) <= 9);
-  if (g) { goView3(g.v, false); return; }
   if (ui.outputMode === 'pixel') { const hp = pixelAt3(sx, sy); if (hp) { pickPixel(hp.f, hp.i); return; } }
   if (drawing3()) { drawDown3(e, sx, sy); return; }
   const hd = !mappingLocked() && hitHandle3(sx, sy);
@@ -569,17 +601,13 @@ function move3d(e, sx, sy) {
     const px = ui.hoverPx; ui.hoverPx = f ? pixelAt3(sx, sy, f) : null;   // its address in the status bar, its place in the 2D beside
     if (ui.hoverPx) ui.hoverPx.on = pane;
     if (sideBySide() && (px && px.i) !== (ui.hoverPx && ui.hoverPx.i)) redrawStage();
-    cv.style.cursor = hd ? (hd.q == null ? 'crosshair' : 'grab') : f ? 'move' : gizmo3.some(q => Math.hypot(q.x - sx, q.y - sy) <= 9) ? 'pointer' : 'grab';
+    cv.style.cursor = hd ? (hd.q == null ? 'crosshair' : 'grab') : f ? 'move' : 'grab';
     if (was !== ui.hoverFx) redrawStage();
     return;
   }
   const d = drag3, C = cam3();
   d.moved = d.moved || Math.hypot(sx - d.sx, sy - d.sy) > 3;
-  if (d.kind === 'orbit') {
-    if (!d.moved) return;
-    if (C.deep < 1 && !d.deep) { d.deep = true; flyTo({ deep: 1 }); }   // (from Front, Side or Top: its perspective back)
-    C.yaw = wrap180(d.yaw - (sx - d.sx) * 0.4); C.pitch = clamp(d.pitch + (sy - d.sy) * 0.4, -89.9, 89.9); redrawStage(); return;
-  }
+  if (d.kind === 'orbit') { if (d.moved) orbit3(d, sx - d.sx, sy - d.sy); return; }
   if (d.kind === 'pan') {
     const M = camM(C), s = C.dist / focal(), dx = -(sx - d.sx) * s, dy = (sy - d.sy) * s;
     const right = [M[0], M[1], M[2]], up = [M[3], M[4], M[5]];
@@ -672,7 +700,7 @@ function dbl3(sx, sy) {
   if (f) pickOne(f); else fit3d();
 }
 
-/* ---------- the stage bar's 2D | 2D/3D | 3D ---------- */
+/* ---------- the stage bar's 2D, both and 3D ---------- */
 // The 2D (false: the canvas, where fixtures and zones are drawn, and where the mapping puts each LED), the 3D (true: the rig in
 // space) or both side by side ('both')
 function set3dView(v) {
@@ -684,16 +712,16 @@ function set3dView(v) {
   if (v === true && ui.tool === 'zone') setTool('select');
   if (ui.rightTab !== 'settings') renderRight();   // (what the Inspector and the Content tab offer is the view's)
   if (!project.fixtures.length) renderFxList();   // (how to begin, too)
-  if (v && !had) { fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D (beta): drag to turn, right-drag to pan, scroll to zoom. Reset, Front, Side and Top are in the corner.'); } }
+  if (v && !had) { fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D (beta): drag to turn, right-drag to pan, scroll to zoom. The cube in the corner looks from the front, the side or the top.'); } }
   savePrefs(); redrawStage();
 }
 function update3dUI() {
-  const now = sideBySide() ? 'both' : shows3() ? '3d' : '2d', two = shows2(), three = shows3();
-  for (const b of $('#viewSeg').children) { b.classList.toggle('on', b.dataset.view === now); b.setAttribute('aria-pressed', String(b.dataset.view === now)); }
+  const two = shows2(), three = shows3(), now = !three ? '2d' : two ? 'both' : '3d';
+  for (const b of $('#views').children) { const on = b.dataset.view === now; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   stageEl.classList.toggle('split', sideBySide()); setSplit(ui.split);
   // without the 2D, what works there only is out of the way: the Zone tool, and what is shown over the canvas
   for (const el of [$('#rail'), $('.stagebar')]) el.classList.toggle('no2d', !two);
-  $('#v3dBeta').hidden = $('#views3').hidden = !three;
+  $('#views3').hidden = !three;
   $('#zoomLbl').style.visibility = two ? '' : 'hidden';   // (its room kept: Fit and the side panel's button stay at the right)
   $('#btnFit').dataset.tip = two && three ? 'Fit · F|The whole canvas and the whole rig in view.' : three ? 'Fit · F|The whole rig in view.' : 'Fit · F|Shows the whole canvas.';
   // under the fixtures: what to add and what to import, for the view on the stage
@@ -703,14 +731,13 @@ function update3dUI() {
   b.title = three ? 'A 3D model (OBJ, STL, glTF, DXF), or pixels from MADRIX, ELM or nouPix (CSV)' : 'Import an SVG as fixtures and/or guide';
 }
 function init3dUI() {
-  for (const b of $('#viewSeg').children) b.addEventListener('click', () => { const v = { '2d': false, both: 'both', '3d': true }[b.dataset.view]; if (v !== ui.view3) set3dView(v); });
-  initPaneGrip();
-  $('#views3').replaceChildren(...VIEWS3.map(([v, name, key, what]) => { const b = gbtn({ text: name, onclick: () => goView3(v) }); b.dataset.v = v; b.dataset.tip = `${name} · Num ${key}|${what}`; return b; }));
+  for (const b of $('#views').children) b.addEventListener('click', () => { const v = { '2d': false, both: 'both', '3d': true }[b.dataset.view]; if (v !== ui.view3) set3dView(v); });
+  initPaneGrip(); initCube3();
   update3dUI();
 }
 
 /* ---------- the mapping, in the Content tab ---------- */
-// Each mapping's picture, over its name
+// Each mapping's picture, small beside its name
 const MAP_ICONS = {
   layout: '<rect x="3" y="5" width="24" height="20"/><path d="M4 22l7-9 5 6 4-4 6 7"/>',
   flat: '<path d="M4 8h10v16H4z M14 12l12-4v16l-12-4"/>',
@@ -894,25 +921,33 @@ function mapFrame(now) {
   const b = mapPrev.cv.getBoundingClientRect(), p = $('#rightBody').getBoundingClientRect();
   if (b.bottom > p.top && b.top < p.bottom) drawMapPreview();
 }
-// The mapping of the zone picked. Shown with the 3D on the stage, once something is placed in space, and wherever the zone has
-// one: who works in 2D only never meets it
-const mappingShown = () => !!selZone() && (mapped(selZone()) || (shows3() && project.fixtures.some(has3)));
+// The mapping of the zone picked. Shown with the 3D on the stage only, once something is placed in space: who works in 2D
+// never meets it
+const mappingShown = () => shows3() && !!selZone() && (mapped(selZone()) || project.fixtures.some(has3));
 function mappingSection() {
   const z = selZone(), S = spaceOf(z), m = spaceMapOf(S.map), live = () => { redrawStage(); drawMapPreview(); }, hard = () => setSpace({});
   const draw = () => { renderRight(); update3dUI(); }, view = () => { const C = cam3(); return { yaw: r3(C.yaw), pitch: r3(C.pitch) }; };
-  const pick = h('div', { class: 'mapseg', role: 'group', id: 'mapping', 'aria-label': 'Mapping onto the rig' }, SPACE_MAPS.map(x => h('button', { type: 'button', class: x === m ? 'on' : '', 'data-map': x.id, 'aria-pressed': String(x === m), 'data-tip': `${x.name}|${x.about}`,
-    onclick: () => { setSpace(Object.assign({ map: x.id }, x.axis && { axis: x.axis })); draw(); } }, svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[x.id]}</svg>`), x.name)));
+  const pic1 = x => svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[x.id]}</svg>`);
+  const list = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), m.id, v => { const { axis } = spaceMapOf(v); setSpace(Object.assign({ map: v }, axis && { axis })); draw(); }, { id: 'mapping', aria: 'Mapping onto the rig' });
+  SPACE_MAPS.forEach((x, i) => list.options[i].prepend(pic1(x)));   // (seen where the browser draws lists in the app's look)
+  const pick = h('span', { class: 'mapsel', 'data-tip': `${m.name}|${m.about}` }, pic1(m), list);
   // this rig with it: the zone's picture, where each LED takes its colour, beside the rig lit by it (pic: the picture read
   // back, never shown itself)
   const pv = h('canvas', { 'aria-label': `${z.name}’s picture, where each LED takes its colour, and the rig lit by it` }), pic = h('canvas', { hidden: true, width: 1, height: 1 });
   mapPrev = { cv: pv, pic };
   requestAnimationFrame(() => { mixer.ok && mixer.forgetGone(); drawMapPreview(); });
-  const rows = [pick, h('figure', { class: 'mapprev' }, pv, pic, h('span', { class: 'ml' }, '2D'), h('span', { class: 'mr' }, '3D'))];
+  const rows = [h('figure', { class: 'mapprev' }, pv, pic, h('span', { class: 'ml' }, '2D'), h('span', { class: 'mr' }, '3D'))];
+  // which way it goes, by the words on the cube in the 3D's corner
+  const sides = [['z', 'Front'], ['x', 'Side'], ['y', 'Top']];
   if (m.id === 'flat') {
-    const from = seg([['z', 'Front'], ['x', 'Side'], ['y', 'Top'], ['view', 'View']], S.axis, v => { setSpace(v === 'view' ? { axis: v, cam: view() } : { axis: v }); draw(); });
+    const from = seg([...sides, ['view', 'View']], S.axis, v => { setSpace(v === 'view' ? { axis: v, cam: view() } : { axis: v }); draw(); });
     from.lastChild.dataset.tip = 'View|From where the 3D view looks now. Turning it afterwards changes nothing: press View again for a new one.';
     rows.push(row('From', from));
-  } else if (m.axes) rows.push(row('Axis', seg([['x', 'X'], ['y', 'Y'], ['z', 'Z']], S.axis, v => { setSpace({ axis: v }); drawMapPreview(); })));
+  } else if (m.axes) {
+    const axis = seg(sides, S.axis, v => { setSpace({ axis: v }); drawMapPreview(); });
+    axis.dataset.tip = m.id === 'sphere' ? 'Axis|Where its poles are. Top: above and below, as a globe’s.' : 'Axis|Where its ends are. Top: it stands upright. Side or Front: it lies down.';
+    rows.push(row('Axis', axis));
+  }
   if (m.axes && S.axis !== 'view') rows.push(sliderRow(m.id === 'flat' ? 'Turn' : 'Seam', S, 'turn', { min: -180, max: 180, step: 1, wrap: true, fmt: v => Math.round(v) + '°', onInput: live, onCommit: hard }));
   if (m.axes) rows.push(sliderRow('Scale', S, 'scale', { min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2) + '×', onInput: live, onCommit: hard }));
   if (m.axes) rows.push(row('', h('button', { class: 'btn', type: 'button', id: 'mapKeep', 'data-tip': 'Keep as 2D layout|Draws the fixtures in 2D where this mapping shows them, and goes on with No mapping: from there you move each one by hand. The drawing you had goes (undo brings it back).', onclick: () => drawAsMapped(z) }, 'Keep as 2D layout')));
@@ -922,7 +957,7 @@ function mappingSection() {
     const to = [now && keep('mapScene', now.name, now, 'The scene playing takes this mapping.'), z.scenes.some(sc => sc !== now && !sameSpace(sc.space, z.space)) && keep('mapAll', 'All scenes', null, `Every scene of ${z.name} takes this mapping.`)].filter(Boolean);
     if (to.length) rows.push(row('Save in', h('div', { class: 'savein' }, to)));
   }
-  const el = sec(null, h('h3', null, 'Mapping', h('span', { style: { color: z.tag || 'var(--text2)', letterSpacing: '.06em' } }, '· ' + z.name)), ...rows);
+  const el = sec(null, h('h3', null, 'Mapping', h('span', { style: { color: z.tag || 'var(--text2)', letterSpacing: '.06em' } }, '· ' + z.name), h('span', { class: 'fill' }), pick), ...rows);
   if (mappingLocked()) lockPanel(el);
   return el;
 }

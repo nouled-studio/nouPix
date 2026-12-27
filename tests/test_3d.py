@@ -1,5 +1,5 @@
-# 3D: fixtures placed in space (a strip by its two ends, anything else placed and turned), the 3D view (2D, 2D/3D or 3D on
-# the stage bar; orbit, the axes as points of view, pick, move), the mapping onto the rig in the Content tab (No mapping, Flat,
+# 3D: fixtures placed in space (a strip by its two ends, anything else placed and turned), the 3D view (2D and 3D on the
+# stage bar; orbit, the cube in the corner and its points of view, pick, move), the mapping onto the rig in the Content tab (No mapping, Flat,
 # Cylinder, Sphere), a cube from + Add 3D (the other shapes: test_shapes.py), patching through Patch to (in the order clicked,
 # in runs over a controller's outputs), the Output run, the Inspector's place in space, files and their repair. What is drawn in
 # the three views, and the tools in 3D: test_views.py. Scenes and their mappings: test_scenemap.py.
@@ -18,7 +18,7 @@ try:
     br = pw.chromium.launch(args=CHROME_ARGS); pg = br.new_page(viewport={"width": 1440, "height": 950})
     errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if app_error(m) else None)
     # (straight to a point of view, with its perspective, where a test isn't about getting there)
-    pg.add_init_script("window.VIEW = v => { const C = cam3(); [C.yaw, C.pitch] = CAM_VIEWS[v]; C.deep = 1; redrawStage(); };")
+    pg.add_init_script("window.VIEW = v => { const C = cam3(); [C.yaw, C.pitch] = CAM_VIEWS[v].at; C.deep = 1; C.tilt = [0, 0]; redrawStage(); };")
     pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_function("window.olm && olm.bridge.connected")
     ev = pg.evaluate
     frame = lambda: pg.wait_for_timeout(120)
@@ -34,20 +34,21 @@ try:
     check("in 2D nothing is worked out in space: a flat project costs nothing more on a drag", ev("project.fixtures.every(f => f._p3 === null)"))
     check("asked for, each pixel is in space flat where drawn (X right, Y up, the canvas's middle at 0)",
           ev("(() => { const f = fxById('L'); f._p3 = fx3(f, f._pts); const W = project.settings.compW, H = project.settings.compH; return Math.abs(f._p3[0] - (100 - W / 2)) < 1e-3 && Math.abs(f._p3[1] - (H / 2 - 100)) < 1e-3 && f._p3[2] === 0; })()"))
-    check("the stage bar says 2D, 2D/3D and 3D, and nothing else new; three tabs on the right", ev("$$('.stagebar #viewSeg button').map(b => b.textContent).join()") == '2D,2D/3D,3D' and ev("$('#viewSeg .on').textContent === '2D' && $$('#rightTabs button[data-tab]').length === 3"))
+    on = lambda: ev("$$('#views .on').map(b => b.dataset.view).join()")
+    check("the stage bar has three small icons, 2D, on, both and 3D, and nothing else new; three tabs on the right", ev("$$('.stagebar #views button').filter(b => $('svg', b) && b.offsetWidth < 30).map(b => b.getAttribute('aria-label')).join()") == '2D,2D and 3D,3D (beta)' and on() == '2d' and ev("$$('#rightTabs button[data-tab]').length") == 3, on())
     check("no Mapping in the Content tab while the rig is flat", not ev("!!$('#mapping')"))
     check("the Inspector has no In space for a flat fixture on the canvas", (ev("ui.sel = new Set(['L']); ui.rightTab = 'inspector'; renderRight(); 0") or 0) == 0 and pg.locator('#rightBody .sec h3', has_text='In space').count() == 0)
 
     check("nor anything written in its place", ev("[...$('#rightBody').childNodes].every(n => n.nodeType === 1)"))
 
     # ---- 2. the 3D view
-    right_at = pg.locator('#btnRight').bounding_box()['x']; flat_beta = pg.locator('#v3dBeta').is_visible()
-    view3 = lambda v='3d': (pg.click(f'#viewSeg [data-view="{v}"]'), frame())
-    view3()
-    check("marked Beta in the 3D view only, and what that means on pointing at it", not flat_beta and pg.locator('#v3dBeta').is_visible() and ev("$('#v3dBeta').dataset.tip").startswith('Beta|'), flat_beta)
+    right_at = pg.locator('#btnRight').bounding_box()['x']
+    pg.click('#views [data-view="3d"]'); frame()
+    check("the 3D marked β, and what that means on pointing at it", pg.locator('#views [data-view="3d"] #v3dBeta').inner_text() == 'β' and ev("$('#views [data-view=\"3d\"]').dataset.tip").startswith('3D (beta)|'))
     check("the stage bar's buttons stay where they are", pg.locator('#btnRight').bounding_box()['x'] == right_at, [right_at, pg.locator('#btnRight').bounding_box()['x']])
     tools = lambda: ev("$$('#rail button').filter(b => b.offsetWidth).map(b => b.dataset.tool)")
-    check("3D shows the rig in space alone, with the drawing tools but the Zone's", ev("in3d() && $('#viewSeg .on').textContent === '3D' && !$('#view3').offsetWidth") and tools() == ['select', 'line', 'matrix', 'circle', 'dot', 'path', 'pen'], tools())
+    check("3D shows the rig in space alone, with the drawing tools but the Zone's", on() == '3d' and ev("in3d() && !$('#view3').offsetWidth") and tools() == ['select', 'line', 'matrix', 'circle', 'dot', 'path', 'pen'], tools())
+    check("what is the canvas's only is out of the way: the content and its slider, the guide, the grid and the zones", ev("['vContent', 'vContentOp', 'vGuide', 'vGrid', 'vSnap', 'vLabels', 'vWiring', 'vZones'].filter(i => ($('#' + i).closest('label') || $('#' + i)).offsetWidth)") == ['vSnap', 'vLabels', 'vWiring'])
     check("its hint once, saying beta", ev("ui.seen3") is True and ev("$$('.toast').some(t => t.textContent.startsWith('3D (beta): '))"), ev("$$('.toast').map(t => t.textContent)"))
     check("its numbers with the decimals there is room for", ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)") == ['341.3', '-341', '12.35', '-1235', '0'], ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)"))
     check("the Inspector shows a fixture's place in space in the 3D view", pg.locator('#rightBody .sec h3', has_text='In space').count() == 1)
@@ -78,11 +79,11 @@ try:
     ev("ui.sel.clear(); onSelection(); ui.rightTab = 'content'; renderRight()"); frame()
     check("in 2D the Content tab has no Mapping, though the rig is in space", pg.locator('#mapping').count() == 0)
     ev("set3dView(true)"); frame()
-    names = ev("$$('#mapping button').map(b => b.textContent)"); check("with the 3D, Mapping shows in the Content tab under the zones: four, No mapping at first", names == ['No mapping', 'Flat', 'Cylinder', 'Sphere'] and ev("$('#mapping .on').textContent") == 'No mapping'
+    names = ev("[...$('#mapping').options].map(o => o.textContent)"); check("with the 3D, Mapping shows in the Content tab under the zones: a list of four, No mapping at first", names == ['No mapping', 'Flat', 'Cylinder', 'Sphere'] and ev("$('#mapping').value") == 'layout'
           and ev("$$('#rightBody .sec').findIndex(s => s.contains($('#mapping'))) === 1"))
     inside = "project.fixtures.every(f => { const P = placesIn(project.zones[0], f); for (let i = 0; i < P.length; i += 2) if (!(P[i] >= 0 && P[i] <= project.settings.compW && P[i + 1] >= 0 && P[i + 1] <= project.settings.compH)) return false; return true; })"
     same = lambda name: f"(() => {{ const P = placesIn(project.zones[0], project.fixtures.find(f => f.name === '{name}')); let d = 0; for (let i = 2; i < P.length; i += 2) d = Math.max(d, Math.hypot(P[i] - P[0], P[i + 1] - P[1])); return d; }})()"
-    pg.click('#mapping [data-map=flat]'); frame()
+    pg.select_option('#mapping', 'flat'); frame()
     check("Flat, chosen in the Content tab: from the front at first, one step of undo", ev("project.zones[0].space.map === 'flat' && project.zones[0].space.axis === 'z'"))
     check("only what Flat needs shows: From, Turn, Scale", pg.locator('#rightBody .row .lbl', has_text='From').count() == 1 and pg.locator('#rightBody .row', has_text='Scale').count() == 1)
     check("Flat from the front: a strip running front to back lands on one point, one across spreads", ev(same('Bottom left')) < 0.01 and ev(same('Bottom front')) > 100, (ev(same('Bottom left')), ev(same('Bottom front'))))
@@ -92,7 +93,7 @@ try:
     ev("setSpace({ axis: 'y' })"); frame()
     check("Flat from the top: a post is one point", ev(same('Front left post')) < 0.01)
     for m in ['cylinder', 'sphere', 'flat']:
-        pg.click(f'#mapping [data-map={m}]'); frame()
+        pg.select_option('#mapping', m); frame()
         check(f"{m}: every pixel on the canvas", ev("project.zones[0].space.map") == m and ev(inside))
     look = lambda: ev("[spaceOf(project.zones[0]).axis, spaceOf(project.zones[0]).cam.yaw, spaceOf(project.zones[0]).cam.pitch]"); from_view = lambda: (pg.locator('#rightBody .row', has_text='From').locator('button', has_text='View').click(), frame())
     ev("Object.assign(cam3(), { yaw: 60, pitch: 10 })"); from_view(); a = look(); at_view = ev(inside); ev("Object.assign(cam3(), { yaw: 20, pitch: 5 })"); frame(); b = look(); from_view(); c = look()
@@ -118,39 +119,38 @@ try:
     ev("set3dView(true); ui.sel.clear(); onSelection(); fit3d()"); frame(); frame()
     def at(name, k=0.5):
         return ev(f"(() => {{ const s = pick3.find(s => s.f.name === '{name}'), r = cv.getBoundingClientRect(), i = Math.round((s.f._n - 1) * {k}); return [r.left + s.sp[2 * i], r.top + s.sp[2 * i + 1]]; }})()")
-    def axis(v):
-        return ev(f"(() => {{ const g = gizmo3.find(q => q.v === '{v}'), r = cv.getBoundingClientRect(); return [r.left + g.x, r.top + g.y]; }})()")
     fly = lambda: pg.wait_for_timeout(420)
-    pg.mouse.click(*axis('front')); fly()
-    check("Z in the corner looks from the front", ev("ui.cam3.yaw === 0 && ui.cam3.pitch === 0"))
-    pg.mouse.click(*axis('top')); fly()
-    check("Y looks from above", ev("ui.cam3.pitch") > 89)
-    pg.mouse.click(*axis('side')); fly()
-    check("X looks from the side", ev("ui.cam3.yaw === -90 && ui.cam3.pitch === 0"))
-    pg.mouse.click(*axis('iso')); fly()
-    check("the middle looks at an angle", ev("ui.cam3.yaw === -35 && ui.cam3.pitch === 25"))
-    # by the axes, the views to go back to, with all in view; Front, Side and Top with no perspective
-    words = "(() => $$('#views3 button').filter(b => b.offsetWidth).map(b => b.textContent))()"; lit = lambda: ev("$$('#views3 .on').map(b => b.textContent)"); view = lambda v: pg.click(f'#views3 [data-v={v}]')
-    cam = lambda: ev("(() => { const C = cam3(), W = whole3(); return { yaw: C.yaw, pitch: C.pitch, deep: C.deep, whole: Math.abs(C.dist - W.dist) < .01 && C.t.every((v, q) => Math.abs(v - W.t[q]) < .01) }; })()")
-    ev("set3dView(false)"); frame(); flat_words = ev(words); ev("set3dView(true)"); frame()
-    check("Reset, Front, Side and Top by the axes, in the 3D view only", flat_words == [] and ev(words) == ['Reset', 'Front', 'Side', 'Top'], [flat_words, ev(words)])
-    pg.mouse.move(*axis('front')); pg.mouse.wheel(0, -900); frame(); before = cam(); view('front'); fly(); c = cam()
+    # the cube in the corner: it turns with the view, its sides named; a click on one looks from there with all in view, flat
+    side = lambda v: pg.click(f'#views3 [data-v={v}]'); names = lambda: sorted(ev("$$('#views3 g').filter(g => g.getBoundingClientRect().width).map(g => g.textContent)")); lit = lambda: ev("$$('#views3 .on').map(g => g.dataset.v)")
+    cam = lambda: ev("(() => { const C = cam3(), W = whole3(); return { yaw: C.yaw, pitch: C.pitch, deep: C.deep, whole: Math.abs(C.dist - W.dist) < .01 && C.t.every((v, q) => Math.abs(v - W.t[q]) < .01) }; })()"); angle = dict(yaw=-35, pitch=25, deep=1, whole=True)
+    middle = lambda v: ev(f"(() => {{ const r = $('#views3 [data-v={v}]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"); place = lambda: ev("$$('#views3 g').map(g => g.style.display + g.firstChild.getAttribute('d')).join()")
+    ev("set3dView(false)"); frame(); flat = names(); ev("set3dView(true)"); frame()
+    check("a cube in the corner, in the 3D view only, its front, side and top named", flat == [] and names() == ['Front', 'Side', 'Top'] and lit() == [], [flat, names()])
+    pg.mouse.move(*middle('front')); pg.mouse.wheel(0, -900); frame(); before = cam(); p0 = place(); side('front'); pg.wait_for_timeout(90); p1 = place(); fly(); c = cam()
     sq = ev("(() => { drawView(); const p = (n, k) => { const s = pick3.find(s => s.f.name === n), i = k ? s.n - 1 : 0; return [s.sp[2 * i], s.sp[2 * i + 1]]; }; return [p('Top front', 0), p('Top back', 0), p('Top front', 1), p('Top back', 1)]; })()")
-    check("Front from near: the whole rig from the front, flat: what is behind right behind, its name lit", not before['whole'] and c == dict(yaw=0, pitch=0, deep=0, whole=True) and math.dist(sq[0], sq[1]) < .01 and math.dist(sq[2], sq[3]) < .01 and lit() == ['Front'], [before, c, sq, lit()])
-    view('top'); fly(); c = cam(); check("Top: from above, flat", c['pitch'] > 89 and c['deep'] == 0 and c['whole'] and lit() == ['Top'], [c, lit()])
-    view('side'); half = []
+    check("Front from near (the wheel works over it too): the whole rig from the front, flat: what is behind right behind, that side lit", not before['whole'] and c == dict(yaw=0, pitch=0, deep=0, whole=True) and math.dist(sq[0], sq[1]) < .01 and math.dist(sq[2], sq[3]) < .01 and lit() == ['front'], [before, c, sq, lit()])
+    check("the cube stays at its angle, the other sides there to click", names() == ['Front', 'Side', 'Top'] and p0 == p1 == place(), [names(), p0[:80], p1[:80], place()[:80]])
+    side('top'); fly(); c = cam(); check("Top: from above, flat", c['pitch'] > 89 and c['deep'] == 0 and c['whole'] and lit() == ['top'], [c, lit()])
+    side('side'); half = []
     for _ in range(4): pg.wait_for_timeout(40); half.append(ev("[ui.cam3.yaw, ui.cam3.pitch]"))
-    fly(); check("it goes there turning, not at once", any(5 < p < 85 for _, p in half) and cam()['yaw'] == -90 and lit() == ['Side'], [half, cam()])
+    fly(); check("it goes there turning, not at once", any(5 < p < 85 for _, p in half) and cam()['yaw'] == -90 and lit() == ['side'], [half, cam()])
+    side('side'); fly(); check("the side lit clicked again: at an angle, as the 3D opens", cam() == angle and lit() == [], [cam(), lit()])
+    pg.mouse.dblclick(*middle('front')); fly(); fly(); check("a double-click goes there, not back", lit() == ['front'] and cam()['yaw'] == 0, [lit(), cam()])
+    pg.mouse.move(700, 300); pg.hover('#views3 [data-v=front]'); pg.wait_for_timeout(500); tip = ev("$('.tip:not([hidden])').textContent"); side('iso'); fly(); check("so does the cube's nearest corner; pointed at, each says so", cam() == angle and 'again' in tip, [cam(), tip])
+    ev("(() => { cam3().yaw = 150; redrawStage(); })()"); frame(); n = names(); side('back'); fly(); check("it turns with the view: from behind, its back, a click there", n == ['Back', 'Side', 'Top'] and cam() == dict(yaw=180, pitch=0, deep=0, whole=True) and lit() == ['back'], [n, cam()])
+    x, y = middle('back'); pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 30, y - 20, steps=4); pg.mouse.move(x + 100, y - 100, steps=4); fly(); pg.mouse.up(); frame(); c = cam()
+    check("dragged, it turns the view, its perspective back", abs(c['yaw'] - 140) < .01 and abs(c['pitch'] + 40) < .01 and c['deep'] == 1 and names() == ['Back', 'Bottom', 'Side'] and lit() == [], [c, names()])
+    clear = "(() => { const a = $('#views3 svg').getBoundingClientRect(), b = $('#rail').getBoundingClientRect(); return [a.left >= b.right || a.top >= b.bottom, Math.round(a.left - b.left)]; })()"; tall = ev(clear); pg.set_viewport_size({"width": 1440, "height": 640}); frame(); low = ev(clear); pg.set_viewport_size({"width": 1440, "height": 950}); frame()
+    check("on a low window it stands beside the tools, not under them", tall == [True, 4] and low[0] and low[1] > 40, [tall, low])
     # flat, what is under the pointer is still what is picked, and a drag moves it as far as the pointer
-    view('front'); fly(); x, y = at('Top front', .3); under = ev("([x, y]) => { const b = cv.getBoundingClientRect(), r = ray3(x - b.left, y - b.top), f = project.fixtures.find(f => f.name === 'Top front'), p = onPlane(r, f.a3, [0, 0, 1]), i = Math.round((f._n - 1) * .3), P = f._p3; return Math.hypot(p[0] - P[3 * i], p[1] - P[3 * i + 1]); }", [x, y])
+    side('iso'); fly(); side('front'); fly(); x, y = at('Top front', .3); under = ev("([x, y]) => { const b = cv.getBoundingClientRect(), r = ray3(x - b.left, y - b.top), f = project.fixtures.find(f => f.name === 'Top front'), p = onPlane(r, f.a3, [0, 0, 1]), i = Math.round((f._n - 1) * .3), P = f._p3; return Math.hypot(p[0] - P[3 * i], p[1] - P[3 * i + 1]); }", [x, y])
     check("flat, a point on the stage is that point in space", under < .5, under)
     pg.mouse.move(400, 200); pg.mouse.down(); pg.mouse.move(402, 200); pg.mouse.up(); frame(); still = cam(); pg.mouse.down(); pg.mouse.move(470, 220, steps=6); fly(); c = cam(); pg.mouse.up()
     check("a click there leaves it as it is; turning the view brings the perspective back", still == dict(yaw=0, pitch=0, deep=0, whole=True) and c['deep'] == 1 and c['yaw'] < -20 and lit() == [], [still, c, lit()])
-    view('front'); pg.wait_for_timeout(60); pg.mouse.move(*at('Front left post')); pg.mouse.wheel(0, -120); fly(); check("the wheel on the way takes over", not cam()['whole'], cam())
-    view('iso'); fly(); check("Reset: at an angle, all in view, with its perspective", cam() == dict(yaw=-35, pitch=25, deep=1, whole=True) and lit() == [], [cam(), lit()])
+    side('front'); pg.wait_for_timeout(60); pg.mouse.move(*at('Front left post')); pg.mouse.wheel(0, -120); fly(); check("the wheel on the way takes over", not cam()['whole'], cam())
     keys = []
     for k in ('Numpad1', 'Numpad3', 'Numpad7', 'Numpad0'): pg.keyboard.press(k); fly(); keys.append((lit() or ['-'])[0])
-    check("the number pad's 1, 3, 7 and 0, as in Blender", keys == ['Front', 'Side', 'Top', '-'] and cam()['yaw'] == -35, keys)
+    check("the number pad's 1, 3, 7 and 0, as in Blender", keys == ['front', 'side', 'top', '-'] and cam() == angle, [keys, cam()])
     pg.hover('#views3 [data-v=top]'); pg.wait_for_timeout(500); tip = ev("(() => { const t = $('.tip:not([hidden])'), b = t.getBoundingClientRect(); return [t.textContent, b.top >= 0 && b.bottom <= innerHeight]; })()"); check("each says what it shows, and its key", tip[0].startswith('Top · Num 7') and tip[1], tip)
     pg.mouse.move(700, 350)
     x, y = at('Front right post'); pg.mouse.click(x, y); frame()
@@ -194,7 +194,9 @@ try:
     ev("undo()"); frame(); frame()
     a0 = ev("project.fixtures.find(f => f.name === 'Top front').a3.slice()")
     ya = ev("(() => { const h = handles3.find(h => h.kind === 'axis' && h.q === 1); return [h.x1, h.y1]; })()")
-    pg.mouse.move(r0[0] + ya[0], r0[1] + ya[1]); pg.mouse.down(); pg.mouse.move(r0[0] + ya[0] + 15, r0[1] + ya[1] - 50, steps=5); pg.mouse.up(); frame()
+    letters = lambda: ev("() => { const out = [], f = ctx.fillText; ctx.fillText = function (t, ...a) { out.push(t); return f.call(this, t, ...a); }; drawView(); delete ctx.fillText; return out.filter(t => /^[XYZ]\\b/.test(t)); }"); none = letters()
+    pg.mouse.move(r0[0] + ya[0], r0[1] + ya[1]); frame(); one = letters(); pg.mouse.down(); pg.mouse.move(r0[0] + ya[0] + 15, r0[1] + ya[1] - 50, steps=5); two = letters(); pg.mouse.up(); frame()
+    check("an arrow says which axis it is, pointed at and dragged", [none, one, two] == [[], ['Y'], ['Y']], [none, one, two])
     a1 = ev("project.fixtures.find(f => f.name === 'Top front').a3")
     check("the Y arrow moves it straight up, nothing else", a1[1] > a0[1] and a1[0] == a0[0] and a1[2] == a0[2], (a0, a1))
     ev("undo()"); frame()
@@ -212,10 +214,10 @@ try:
     s0 = of(); x, y = ring('Y', 25); h0 = ev("hist.idx")
     pg.mouse.move(r0[0] + x, r0[1] + y); frame(); hot = ev("[hot3, cv.style.cursor]")
     pg.mouse.down(); pg.mouse.move(r0[0] + x + 10, r0[1] + y, steps=4); pg.mouse.move(r0[0] + x + 22, r0[1] + y - 2, steps=4); frame()
-    during = ev("[drag3.deg, handles3.length]"); pg.mouse.up(); frame(); s1 = of(); mid = lambda s: [(s[i] + s[i + 3]) / 2 for i in range(3)]; length = lambda s: math.dist(s[:3], s[3:])
+    during = ev("[drag3.deg, handles3.length]"); word = letters(); pg.mouse.up(); frame(); s1 = of(); mid = lambda s: [(s[i] + s[i + 3]) / 2 for i in range(3)]; length = lambda s: math.dist(s[:3], s[3:])
     check("pointed at, the ring lights up; dragged, it turns the strip about Y round its middle, as long as before, one step of undo", hot == ['turn1', 'grab'] and 10 < abs(during[0]) < 90 and s1[1] == s0[1] and s1[4] == s0[4]
           and math.dist(mid(s0), mid(s1)) < .01 and abs(length(s1) - length(s0)) < .01 and s1[2] != s0[2] and ev("hist.idx") == h0 + 1, [hot, during, s1])
-    want = abs(math.degrees(math.atan2(s1[5] - s1[2], s1[3] - s1[0]))); check("by the angle it said, in whole degrees", abs(want - abs(during[0])) < .1 and during[0] == round(during[0]) and rings() == ['X', 'Y', 'Z'], [want, during, rings()])
+    want = abs(math.degrees(math.atan2(s1[5] - s1[2], s1[3] - s1[0]))); check("by the angle it said, in whole degrees, after its axis", abs(want - abs(during[0])) < .1 and during[0] == round(during[0]) and word == [f'Y {during[0]}°'] and rings() == ['X', 'Y', 'Z'], [want, during, rings()])
     ev("undo()"); frame(); check("undo turns it back", of() == s0, of())
     took = ev("""() => { const out = [], dir = h => { const L = Math.hypot(h.x1 - h.x0, h.y1 - h.y0); return [L, (h.x1 - h.x0) / L, (h.y1 - h.y0) / L]; };
       for (const h of handles3.filter(h => h.kind === 'axis')) { const [L, u, v] = dir(h), at = (k, off) => { const g = hitHandle3(h.x0 + u * k - v * off, h.y0 + v * k + u * off); return !!g && g.kind + g.q === 'axis' + h.q; }; out.push(at(L + 5, 0), at(L, 3)); }
@@ -239,7 +241,7 @@ try:
     check("a dot has nothing to turn: arrows only", rings() == [] and ev("handles3.filter(h => h.kind === 'axis').length") >= 2)
     ev("() => { project.fixtures = project.fixtures.filter(f => f.id !== 'DOT'); ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); VIEW('iso'); fit3d(); }"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
-    check("the Content tab's Mapping shows the four in pictures, then the canvas beside the rig in its light", pg.locator('#rightBody .mapseg svg').count() == 4 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
+    check("the Content tab's Mapping: a list with its small pictures, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel > svg').count() == 1 and pg.locator('#mapping option svg').count() == 4 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
 
     # ---- 6. the Inspector: typed, turned, laid flat

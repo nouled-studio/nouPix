@@ -28,7 +28,7 @@ try:
     check("on the canvas: + Add and SVG…", foot() == ['+ ADD', 'SVG…'], foot())
     pg.click('#btnAddFx'); wait()
     check("+ Add: the 2D fixtures, nothing else", items() == ['Line / strip', 'Matrix', 'Circle / ring', 'Dot (one big pixel)', 'Path (draw on stage)'], items()); pg.keyboard.press('Escape')
-    pg.click('#viewSeg [data-view="3d"]'); wait(200)
+    pg.click('#views [data-view="3d"]'); wait(200)
     check("in the 3D view: + Add 3D and Import…", foot() == ['+ ADD 3D', 'IMPORT…'], foot())
     with pg.expect_file_chooser(timeout=5000) as fc: pg.click('#btnImportSvg')
     check("Import… opens models and lists of pixels", ev("$('#file3d').accept") == '.obj,.stl,.gltf,.glb,.dxf,.csv'); fc.value.set_files([])

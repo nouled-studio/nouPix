@@ -25,7 +25,9 @@ try:
     br = pw.chromium.launch(args=CHROME_ARGS); pg = br.new_page(viewport={"width": 1440, "height": 860})
     errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if app_error(m) else None)
     pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_function("window.olm && olm.bridge.connected"); ev = pg.evaluate; wait = lambda ms=150: pg.wait_for_timeout(ms)
-    show = lambda v: (pg.click(f'#viewSeg [data-view="{v}"]'), wait(250)); said = lambda: ev("$$('.toast').map(t => t.textContent).join(' | ')"); hush = lambda: ev("$$('.toast').forEach(t => t.click())")
+    # what the stage shows, by its three buttons
+    on = lambda: ev("$$('#views .on').map(b => b.dataset.view).join()"); show = lambda v: (pg.click(f'#views [data-view="{v}"]'), wait(250))
+    said = lambda: ev("$$('.toast').map(t => t.textContent).join(' | ')"); hush = lambda: ev("$$('.toast').forEach(t => t.click())")
     heads = lambda: [h.lower() for h in pg.locator('#rightBody .sec h3').all_inner_texts()]
     # where a fixture's i-th LED is on screen: on the 2D where it is shown, on the 3D
     on2 = lambda i, k=0: ev("([i, k]) => { const r = PANES[0].cv.getBoundingClientRect(), P = shownAt(fxById(i)), [x, y] = toS(P[2 * k], P[2 * k + 1]); return [r.left + x, r.top + y]; }", [i, k])
@@ -34,8 +36,11 @@ try:
         pg.mouse.move(*a); pg.mouse.down(); [pg.keyboard.down(k) for k in keys]; pg.mouse.move(*b, steps=steps); pg.mouse.up(); [pg.keyboard.up(k) for k in keys]; wait()
 
     # ---- 1. three views, one at a time
-    ev(RIG); wait(300); one = ev("PANES[0].w"); show('both')
-    w = ev("[PANES[0].w, PANES[1].w, stageEl.getBoundingClientRect().width]"); check("2D/3D: half each, on two canvases", abs(w[0] - w[1]) <= 1 and abs(w[0] + w[1] - w[2]) <= 1 and w[2] == one, [w, one])
+    ev(RIG); wait(300); one = ev("PANES[0].w"); a = [on()]
+    for v in ('3d', 'both', 'both', '2d', '3d', '2d'): show(v); a.append([on(), ev("ui.view3")])
+    check("2D, both side by side or 3D on the stage bar, one of the three on", a == ['2d', ['3d', True], ['both', 'both'], ['both', 'both'], ['2d', False], ['3d', True], ['2d', False]] and ev("$$('#views button').map(b => b.getAttribute('aria-pressed')).join()") == 'true,false,false', a)
+    show('both')
+    w = ev("[PANES[0].w, PANES[1].w, stageEl.getBoundingClientRect().width]"); check("both: half each, on two canvases", abs(w[0] - w[1]) <= 1 and abs(w[0] + w[1] - w[2]) <= 1 and w[2] == one, [w, one])
     drawn = lambda: ev("() => { drawView(); return PANES.map(p => { const d = p.ctx.getImageData(0, 0, p.cv.width, p.cv.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) > 150) n++; return n; }); }")
     d = drawn(); check("both drawn: the canvas and the rig", min(d) > 300, d)
     fits = "(() => { const F = fitOf2(); return ['zoom', 'x', 'y'].every(k => Math.abs(F[k] - ui.view[k]) < 0.01); })()"; check("the whole canvas in view in its half", ev(fits))
@@ -62,7 +67,7 @@ try:
 
     # ---- 3. the 2D follows the mapping
     ev(RIG); ev("() => { ui.rightTab = 'content'; set3dView('both'); }"); wait(300); D0 = ev("JSON.stringify(project.fixtures.map(f => [f.cx, f.cy, f.x1, f.y1, f.x2, f.y2]))")
-    pg.click('#mapping [data-map=cylinder]'); way = ev("() => new Promise(r => { const t0 = performance.now(), look = () => { const f = fxById('R0'), a = f._pts[0], b = f._at[0], v = f._fly && f._fly[0]; if (v > Math.min(a, b) + 1 && v < Math.max(a, b) - 1) r([a, v, b]); else if (performance.now() - t0 < 2000) requestAnimationFrame(look); else r(null); }; look(); })"); pg.mouse.move(700, 250); wait(700)
+    pg.select_option('#mapping', 'cylinder'); way = ev("() => new Promise(r => { const t0 = performance.now(), look = () => { const f = fxById('R0'), a = f._pts[0], b = f._at[0], v = f._fly && f._fly[0]; if (v > Math.min(a, b) + 1 && v < Math.max(a, b) - 1) r([a, v, b]); else if (performance.now() - t0 < 2000) requestAnimationFrame(look); else r(null); }; look(); })"); pg.mouse.move(700, 250); wait(700)
     check("a mapping chosen: they travel there, from where they are drawn", way and min(way[0], way[2]) < way[1] < max(way[0], way[2]) and not ev("project.fixtures.some(f => f._fly)"), way)
     same = "project.fixtures.every(f => { const P = placesIn(project.zones[0], f), A = shownAt(f); return A !== f._pts && P.every((v, i) => Math.abs(v - A[i]) < 0.01); })"
     check("each LED shown just where it takes its colour, the drawing left as it is", ev(same) and ev("JSON.stringify(project.fixtures.map(f => [f.cx, f.cy, f.x1, f.y1, f.x2, f.y2]))") == D0)
@@ -83,7 +88,7 @@ try:
 
     # ---- 4. the tools in 3D
     fresh = lambda: (ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Draw'), replacer))); ui.seen3 = true; ui.snap = true; project.zones[0].layers = [newLayer('b-solid')]; set3dView(true); VIEW('iso'); fit3d(); }"), wait(400))
-    ev("() => { window.VIEW = v => { const [yaw, pitch] = CAM_VIEWS[v]; flight3++; Object.assign(cam3(), { yaw, pitch, deep: v === 'iso' ? 1 : 0 }); redrawStage(); }; }")
+    ev("() => { window.VIEW = v => { const { at: [yaw, pitch], tilt } = CAM_VIEWS[v]; flight3++; Object.assign(cam3(), { yaw, pitch, tilt: tilt || [0, 0], deep: tilt ? 0 : 1 }); redrawStage(); }; }")
     to = lambda p: ev("p => { const C = cam3(), r = pane3().cv.getBoundingClientRect(), [x, y] = inPane(pane3(), () => proj3(C, camM(C), p)); return [r.left + x, r.top + y]; }", p)
     last = lambda: ev("() => { const f = project.fixtures[project.fixtures.length - 1]; return f && Object.assign(JSON.parse(JSON.stringify(f, replacer)), { n: f._n, lo: bounds3([f]).lo.map(Math.round), hi: bounds3([f]).hi.map(Math.round), inside: f._pts.every((v, i) => v >= 0 && v <= (i % 2 ? project.settings.compH : project.settings.compW)) }); }")
     near = lambda a, b, t=.01: all(abs(x - y) <= t for x, y in zip(a, b))

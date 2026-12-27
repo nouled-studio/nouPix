@@ -157,20 +157,21 @@ function initTips(doc = document) {
   let el = null, on = null, timer = 0, pressed = null;
   const hide = () => { clearTimeout(timer); on = null; if (el) el.hidden = true; };
   doc.addEventListener('pointerover', e => {
-    const t = e.target.closest ? e.target.closest('[data-tip]') : null;
+    const t = e.target.closest && !e.target.closest('option') ? e.target.closest('[data-tip]') : null;   // (not over a list's own choices)
+    const still = pressed && Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) < 3;
+    if (!still) pressed = null;
     if (t === on) return;
     hide();
     if (!t) return;
     on = t;
-    if (pressed && Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) < 3) return;   // (just clicked, and drawn again under the mouse)
-    pressed = null;
+    if (still) return;   // (just clicked, and drawn again under the mouse)
     timer = setTimeout(() => {
       if (!t.dataset.tip || !t.isConnected) return;   // (its explanation gone meanwhile: a macro back to neutral)
       if (!el) { el = h('div', { class: 'tip', role: 'tooltip' }); doc.body.append(el); }
       const [head, text] = t.dataset.tip.split('|');
       el.replaceChildren(h('b', {}, head), text ? h('span', {}, text) : '');
       el.hidden = false;
-      const r = t.getBoundingClientRect(), w = el.offsetWidth, vw = doc.documentElement.clientWidth;
+      const r = (t.ownerSVGElement || t).getBoundingClientRect(), w = el.offsetWidth, vw = doc.documentElement.clientWidth;   // (a part of a drawing: clear of all of it)
       el.style.left = clamp(r.left + r.width / 2 - w / 2, 6, vw - w - 6) + 'px';
       el.style.top = (r.bottom + 6 + el.offsetHeight > doc.documentElement.clientHeight ? r.top - 6 - el.offsetHeight : r.bottom + 6) + 'px';   // (over it when there is no room under it)
     }, 350);
