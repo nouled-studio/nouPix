@@ -6,8 +6,6 @@
 // mapping are in space.js; what the buttons do in actions.js.
 
 const in3d = () => ui.view3 === true;
-// Colours that tell outputs apart on the rig, in turn
-const OUT_COLORS = ['#3cc8ff', '#ffb341', '#a7f432', '#ff5fd2', '#9d8cff', '#ff7a59', '#4fe0b0', '#f5e663'];
 const CAM_VIEWS = { iso: [-35, 25], front: [0, 0], side: [-90, 0], top: [0, 89.9] };
 
 /* ---------- the camera ---------- */
@@ -20,15 +18,22 @@ function cam3() {
 const ROOM3 = { lo: [-200, -200, -200], hi: [200, 200, 200], c: [0, 0, 0], size: [400, 400, 400] };
 // The rig in the middle, at a distance that shows all of it
 function fit3d() {
-  const C = ui.cam3 || (ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0] });
-  const list = project.fixtures.filter(f => f._p3 && f._n), B = bounds3(list) || ROOM3, [x, y, z] = B.c;
-  // as near as the ball round it lets it be, so it stays in view however it is turned
-  let far = list.length ? 0 : Math.hypot(...B.size) / 2;
-  for (const { _p3: P } of list) for (let j = 0; j < P.length; j += 3) far = Math.max(far, Math.hypot(P[j] - x, P[j + 1] - y, P[j + 2] - z));
-  C.t = B.c.slice();
-  C.dist = Math.max(200, far * 2.9);
+  const C = ui.cam3 || (ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0] }), { c, dist } = whole3();
+  C.t = c; C.dist = dist;
   known3(C);
   redrawStage();
+}
+// The middle of the rig and how near the camera can be to it: as the ball round it lets it be, so it stays in view however it
+// is turned
+function whole3() {
+  const list = project.fixtures.filter(f => f._p3 && f._n), B = bounds3(list) || ROOM3;
+  return { c: B.c.slice(), dist: Math.max(200, 2.9 * (list.length ? far3(list, B.c) : Math.hypot(...B.size) / 2)) };
+}
+// How far from a point the furthest of their LEDs is: the ball round them, the same however they are turned
+function far3(list, [x, y, z]) {
+  let far = 0;
+  for (const { _p3: P } of list) for (let j = 0; j < P.length; j += 3) { const a = P[j] - x, b = P[j + 1] - y, c = P[j + 2] - z, d = a * a + b * b + c * c; if (d > far) far = d; }
+  return Math.sqrt(far);
 }
 // The fixtures this view hasn't had yet (it remembers them by their ids; asked at each drawing, looked for when the list changed)
 function known3(C) {
@@ -125,7 +130,7 @@ function draw3d() {
   pick3 = shown;
   // (the floor stays as it was while something is dragged, instead of growing and shrinking under it)
   if (!floor3 || !drag3 || drag3.kind === 'orbit' || drag3.kind === 'pan') floor3 = B || ROOM3;
-  const patching = ui.showWiring, where = patching ? patchPlaces() : null, looks = shown.map(s => lineLook(s.f, where)), U = under3;
+  const where = ui.showWiring ? patchPlaces() : null, looks = shown.map(s => lineLook(s.f, where)), U = under3;
   const key = [cv.width, cv.height, DPR, ...floor3.lo, ...floor3.size, looks.join()].join('|'), again = U.of === shown && U.look === SC && U.key === key;
   if (again && U.kept) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(U.cv, 0, 0); ctx.restore(); }
   else {
@@ -142,9 +147,10 @@ function draw3d() {
   drawDotPicture(shown, { glow: !ui.perf, off: true, still: shown3 });
   for (const s of shown) drawOver3(s, where);
   for (const { f, i, pick } of pixelMarks()) { const s = shown.find(s => s.f === f); if (s) drawPixelMark(s.sp[2 * i], s.sp[2 * i + 1], pick); }
-  if (patching) drawCables(shown);
-  drawLabels3(shown, where);
-  drawHandles3(C, M);
+  if (where) { const on = new Map(shown.map(s => [s.f.id, s])); drawDataLinks(id => { const s = on.get(id); return s && [s.sp[0], s.sp[1], s.sp[2 * s.n - 2], s.sp[2 * s.n - 1]]; }, id => !!id && where.get(id).hot); }
+  const H = hold3(C, M);
+  drawLabels3(shown, where, H);
+  drawHandles3(C, M, H);
   const z = selZone(), map = spaceMapOf(spaceOf(z).map);
   if (map.id !== 'layout') { ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(project.zones.length > 1 ? `${z.name} · ${map.name} mapping` : `${map.name} mapping`, 76, VH - 14); }
 }
@@ -184,12 +190,11 @@ function drawAxes(M) {
   ctx.beginPath(); ctx.arc(ox, oy, 2.5, 0, 6.2832); ctx.fillStyle = SC.canvasInk; ctx.fill();
   ctx.restore();
 }
-// A fixture's line, under the LEDs: the output's colour while patching, white when selected, else its group's or grey
-// (its colour, how strong, how wide, and whether dashed)
+// A fixture's line, under the LEDs: white when selected, else its group's colour or grey; dashed when it is off or, with
+// Wiring, not patched (its colour, how strong, how wide, and whether dashed)
 function lineLook(f, where) {
-  const sel = ui.sel.has(f.id), at = where && where.get(f.id);
-  if (where) return [sel ? SC.canvasSel : at ? at.color : SC.muted, at || sel ? 0.95 : 0.5, 1, !at];
-  return [sel ? SC.canvasSel : fxTag(f) || SC.muted, sel ? 0.95 : ui.hoverFx === f.id ? 0.8 : f.enabled ? 0.35 : 0.2, sel ? 1.5 : 1, !f.enabled];
+  const sel = ui.sel.has(f.id), at = where && where.get(f.id), hot = ui.hoverFx === f.id || !!at && at.hot;
+  return [sel ? SC.canvasSel : fxTag(f) || SC.muted, sel ? 0.95 : hot ? 0.8 : !f.enabled ? 0.2 : at ? 0.5 : 0.35, sel ? 1.5 : 1, !f.enabled || !!where && !at];
 }
 function drawLine3(line, [col, alpha, width, dashed]) {
   ctx.save();
@@ -198,90 +203,77 @@ function drawLine3(line, [col, alpha, width, dashed]) {
   ctx.stroke(line);
   ctx.restore();
 }
-// Over the LEDs: while patching, the output's colour along the fixture, thin enough to see them either side; where its
-// data comes in and which way it runs, always while patching, else when selected (a few)
+// Over the LEDs: where its data comes in and which way it runs, with Wiring on every one patched, else when selected (a few);
+// a thin line along all of the output pointed at. The light of the LEDs stays as it is
 function drawOver3({ f, sp, n, r, line }, where) {
-  const sel = ui.sel.has(f.id), at = where && where.get(f.id);
-  if (at && n > 1) { ctx.save(); ctx.strokeStyle = sel ? SC.canvasSel : at.color; ctx.lineWidth = 2; ctx.globalAlpha = 0.95; ctx.stroke(line); ctx.restore(); }
-  if (at || (sel && ui.sel.size <= 6)) drawStart3(sp, n, r, at ? at.color : SC.first);
+  const at = where && where.get(f.id);
+  if (at && at.hot && n > 1) drawLine3(line, [SC.canvasInk, 0.9, 1]);
+  if (at || (ui.sel.has(f.id) && ui.sel.size <= 6)) drawStart3(sp, n, r);
 }
 // a ring or a closed path: its line goes round, back to its first pixel
 const closed3 = f => (f.type === 'path' && f.closed) || (f.type === 'circle' && clamp(f.sweep, 1, 360) >= 359.99);
-function drawStart3(sp, n, r, col) {
+function drawStart3(sp, n, r) {
   const x0 = sp[0], y0 = sp[1];
   ctx.save();
   ctx.beginPath(); ctx.arc(x0, y0, r + 4, 0, 6.2832); ctx.strokeStyle = SC.first; ctx.lineWidth = 2; ctx.stroke();
   if (n > 1) {
-    // the arrow a little way along, pointing the way the data runs
-    const k = Math.min(n - 1, Math.max(1, Math.round(n * 0.18))), x1 = sp[2 * k], y1 = sp[2 * k + 1], a = Math.atan2(y1 - y0, x1 - x0);
-    ctx.beginPath(); ctx.moveTo(x1 + Math.cos(a) * 7, y1 + Math.sin(a) * 7);
-    ctx.lineTo(x1 + Math.cos(a + 2.5) * 7, y1 + Math.sin(a + 2.5) * 7); ctx.lineTo(x1 + Math.cos(a - 2.5) * 7, y1 + Math.sin(a - 2.5) * 7);
-    ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+    // the arrow a little way along, pointing the way the data runs there: along a curve, or a matrix's row (not back to the next)
+    const step = i => Math.hypot(sp[2 * i] - sp[2 * i - 2], sp[2 * i + 1] - sp[2 * i - 1]);
+    let k = Math.min(n - 1, Math.max(1, Math.round(n * 0.18)));
+    if (k < n - 1 && step(k) > 1.5 * step(k + 1)) k++;
+    ctx.fillStyle = SC.first; arrowHead(sp[2 * k], sp[2 * k + 1], Math.atan2(sp[2 * k + 1] - sp[2 * k - 1], sp[2 * k] - sp[2 * k - 2]), 7);
   }
   ctx.restore();
 }
-// Where every patched fixture is: its controller, output, place in the chain and the output's colour
+// Every patched fixture: whether it is the first on its output, and whether that output is the one pointed at
 function patchPlaces() {
   const m = new Map();
-  let k = 0;
-  for (const c of project.controllers) c.chains.forEach((chain, o) => {
-    const color = OUT_COLORS[k++ % OUT_COLORS.length];
-    chain.forEach((id, i) => m.set(id, { c, o, i, color, chain }));
-  });
-  return m;
-}
-// The data cable from one fixture's last LED to the next one's first, dashed; red where they are far apart (a jump)
-function drawCables(shown) {
-  const byId = new Map(shown.map(s => [s.f.id, s]));
-  ctx.save(); ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
   for (const c of project.controllers) for (const chain of c.chains) {
-    let prev = null;
-    for (const id of chain) {
-      const s = byId.get(id);
-      if (!s) continue;
-      if (prev) {
-        const n = prev.f._n, ax = prev.sp[2 * n - 2], ay = prev.sp[2 * n - 1], bx = s.sp[0], by = s.sp[1], jump = jumpBetween(prev.f, s.f);
-        if (Math.hypot(bx - ax, by - ay) > 2) {
-          ctx.strokeStyle = jump ? SC.first : withAlpha(SC.canvasInk, 0.7);
-          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-        }
-      }
-      prev = s;
-    }
+    const outs = c.mode !== 'manual', hot = outs && chain.includes(ui.hoverFx);   // (a manual controller has no outputs: each fixture its address)
+    chain.forEach((id, i) => m.set(id, { first: outs && !i, hot }));
   }
-  ctx.restore();
+  return m;
 }
 // A group's name once, over it; a fixture's own when it is in no group, pointed at, or picked out of its group (a few).
 // Where names would cover each other, only those with room (labelRoom), those picked first, then the nearest
-function drawLabels3(shown, where) {
+function drawLabels3(shown, where, H) {
   if (!ui.showLabels && !where) return;
-  ctx.save(); ctx.font = '500 11px ' + FONT_UI;
+  ctx.save(); ctx.font = '500 11px ' + FONT_UI; ctx.strokeStyle = SC.canvas; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  const write = (t, x, y) => { ctx.strokeText(t, x, y); ctx.fillText(t, x, y); };   // (an edge of black, to be read over lit LEDs)
   const room = labelRoom(), few = ui.sel.size <= 6, groups = new Map();
   for (const s of shown) if (s.f.group != null) { const l = groups.get(s.f.group); if (l) l.push(s); else groups.set(s.f.group, [s]); }
   for (const [id, l] of groups) if (l.length < 2 || !groupById(id)) groups.delete(id);
   const whole = new Set([...groups].filter(([, l]) => l.every(s => ui.sel.has(s.f.id))).map(([id]) => id));   // (picked as one)
   const own = f => ui.hoverFx === f.id || (few && ui.sel.has(f.id) && !whole.has(f.group));
   // (one picked by itself: under its arrows and rings, not over them)
-  const held = f => ui.sel.size === 1 && ui.sel.has(f.id) && !f.locked && !mappingLocked() && ui.tool === 'select';
+  const held = f => !!H && ui.sel.size === 1 && H.list[0] === f;
   const name = (s, must) => {
-    const { f, sp } = s, m = f._n >> 1, at = where && where.get(f.id), low = held(f), x = sp[2 * m] + (low ? -ctx.measureText(f.name).width / 2 : 8), y = sp[2 * m + 1] + (low ? RING3 + 18 : -8);
-    if (at && room(x, y, '00·00', must)) {
-      ctx.font = '600 10px ' + FONT_MONO; ctx.fillStyle = at.color;
-      ctx.fillText(`${at.o + 1}·${at.i + 1}`, x, y);
-      ctx.font = '500 11px ' + FONT_UI;
-    }
-    if (!ui.showLabels || (!must && groups.has(f.group)) || !room(x, y + (at ? 13 : 0), f.name, must)) return;
+    const { f, sp } = s, m = f._n >> 1, low = held(f), x = sp[2 * m] + (low ? -ctx.measureText(f.name).width / 2 : 8), y = sp[2 * m + 1] + (low ? H.R + 18 : -8);
+    if (!ui.showLabels || (!must && groups.has(f.group)) || !room(x, y, f.name, must)) return;
     ctx.fillStyle = ui.sel.has(f.id) ? SC.canvasSel : fxTag(f) || SC.canvasInk; ctx.globalAlpha = f.enabled ? 0.9 : 0.5;
-    ctx.fillText(f.name, x, y + (at ? 13 : 0));
+    write(f.name, x, y);
     ctx.globalAlpha = 1;
   };
+  // with Wiring, each output where its data comes in: by the mark there, on the side away from the fixture's own LEDs
+  if (where) {
+    ctx.font = '600 10px ' + FONT_MONO;
+    for (const { f, sp, r, x0, y0, x1, y1 } of [...shown].reverse()) {
+      const at = where.get(f.id);
+      if (!at || !at.first) continue;
+      const t = 'OUT ' + (f._patch ? outLabel(f._patch) : ''), w = ctx.measureText(t).width, dx = sp[0] - (x0 + x1) / 2, dy = sp[1] - (y0 + y1) / 2, beside = 2 * Math.abs(dx) >= Math.abs(dy);
+      const x = !beside ? sp[0] - w / 2 : dx < 0 ? sp[0] - r - 9 - w : sp[0] + r + 9, y = beside ? sp[1] + 3.5 : dy < 0 ? sp[1] - r - 9 : sp[1] + r + 16;
+      if (!room(x, y, t, at.hot)) continue;
+      ctx.fillStyle = at.hot ? SC.canvasSel : SC.canvasInk; write(t, x, y);
+    }
+    ctx.font = '500 11px ' + FONT_UI;
+  }
   for (const s of shown) if (own(s.f)) name(s, true);
   if (ui.showLabels) for (const [id, l] of groups) {
     const g = groupById(id), t = groupName(g), w = ctx.measureText(t).width;
     const x = (Math.min(...l.map(s => s.x0)) + Math.max(...l.map(s => s.x1)) - w) / 2, y = Math.min(...l.map(s => s.y0)) - 12;
     if (!room(x, y, t, whole.has(id))) continue;
     ctx.fillStyle = whole.has(id) ? SC.canvasSel : g.tag || SC.canvasInk;
-    ctx.fillText(t, x, y);
+    write(t, x, y);
   }
   for (let k = shown.length - 1; k >= 0; k--) if (!own(shown[k].f)) name(shown[k], false);
   ctx.restore();
@@ -290,14 +282,24 @@ function drawLabels3(shown, where) {
 /* ---------- handles: arrows to move along an axis, rings to turn about one, a strip's ends to drag onto corners ---------- */
 let handles3 = [], hot3 = '';   // hot3: the arrow or ring pointed at (its kind and axis)
 const AXIS3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], mostly = v => [0, 1, 2].reduce((a, q) => (Math.abs(v[q]) > Math.abs(v[a]) ? q : a), 0);   // (which axis a direction runs along most)
-const RING3 = 44, ARROW3 = 60;   // on screen: the rings' radius, the arrows' length through them
+// What they hold: the box round what is selected, its middle (where it was, while it is turned) and that on screen, and the
+// rings' radius there (R) and in space (r). They are a part of what is selected, about a quarter of it, so they come nearer and
+// go further with it: from the least that can be taken hold of to a sixth of the stage
+function hold3(C, M) {
+  const list = mappingLocked() || ui.tool !== 'select' ? [] : selected().filter(f => !f.locked && f._p3);
+  if (!list.length) return null;
+  const T = drag3 && drag3.kind === 'turn' ? drag3 : null, B = bounds3(list), c = T ? T.c : B.c, at = proj3(C, M, c), s = at[3];
+  if (at[2] <= 0) return null;
+  const R = T ? T.r * s : clamp(far3(list, c) * s * 0.26, 20, Math.min(VW, VH) / 6);
+  return { list, B, c, at, T, R, r: R / s };
+}
 // A point of the ring round an axis, its angle counted as turn3 turns (right-handed)
 const ringAt = (c, q, r, a) => { const p = c.slice(); p[(q + 1) % 3] += Math.cos(a) * r; p[(q + 2) % 3] += Math.sin(a) * r; return p; };
 // The rings, one fine line each, bright on the side towards the eye and fading round the back: one for each axis that turning
 // about does something, so a strip lying along an axis has two and a dot none; red when pointed at. While one is dragged, it
 // alone: a mark every 15° from where it was held, and how far it has turned, in red with its angle
-function drawRings3(C, M, B, c, d, s) {
-  const r = RING3 / s, most = Math.max(...B.size), T = drag3 && drag3.kind === 'turn' ? drag3 : null, N = 96;
+function drawRings3(C, M, { B, c, at: [cx, cy, d], T, R, r }) {
+  const most = Math.max(...B.size), N = 96;
   if (!T && !(most > 0.5)) return;
   AXIS3.forEach((_, q) => {
     if (T ? T.q !== q : Math.max(B.size[(q + 1) % 3], B.size[(q + 2) % 3]) < most * 0.01) return;
@@ -321,7 +323,7 @@ function drawRings3(C, M, B, c, d, s) {
       handles3.push({ kind: 'turn', q, near, c, r });
       return;
     }
-    const [cx, cy] = proj3(C, M, c), line = (a, b) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }, to = T.a0 + rad(T.deg);
+    const line = (a, b) => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }, to = T.a0 + rad(T.deg);
     ctx.globalAlpha = 0.45; for (let k = 0; k < 24; k++) line(on(T.a0 + rad(15 * k)), on(T.a0 + rad(15 * k), k % 6 ? 1.09 : 1.18));
     ctx.fillStyle = ctx.strokeStyle = SC.first;
     ctx.globalAlpha = 0.18; ctx.beginPath(); ctx.moveTo(cx, cy);
@@ -331,7 +333,7 @@ function drawRings3(C, M, B, c, d, s) {
     ctx.globalAlpha = 1; ctx.lineWidth = 1.5; line([cx, cy], on(to));
     const e = on(to); ctx.beginPath(); ctx.arc(e[0], e[1], 3, 0, 6.2832); ctx.fill();
     ctx.font = '12px ' + FONT_MONO; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = SC.canvas; ctx.fillStyle = SC.canvasSel;
-    ctx.strokeText(`${T.deg}°`, cx, cy - RING3 - 14); ctx.fillText(`${T.deg}°`, cx, cy - RING3 - 14);
+    ctx.strokeText(`${T.deg}°`, cx, cy - R - 14); ctx.fillText(`${T.deg}°`, cx, cy - R - 14);
   });
 }
 // Where a ring is held: the angle on it under the pointer. A ring seen nearly from its edge has no angle to speak of: there the
@@ -348,34 +350,29 @@ function angleOn(q, c, sx, sy) {
   const p = onPlane(ray3(sx, sy), c, AXIS3[q]), u = (q + 1) % 3, v = (q + 2) % 3;
   return p && Math.atan2(p[v] - c[v], p[u] - c[u]);
 }
-function drawHandles3(C, M) {
+function drawHandles3(C, M, H) {
   handles3 = [];
-  if (mappingLocked() || ui.tool !== 'select') return;
-  const sel = selected().filter(f => !f.locked && f._p3);
-  if (!sel.length) return;
-  // (what turns does so about where its middle was)
-  const B = bounds3(sel), T = drag3 && drag3.kind === 'turn' ? drag3 : null, c = T ? T.c : B.c, [cx, cy, d, s] = proj3(C, M, c);
-  if (d <= 0) return;
-  const len = ARROW3 / s, cols = [SC.first, SC.canvasSel, SC.canvasInk];
+  if (!H) return;
+  const { list, c, at: [cx, cy], T, R, r } = H, len = r * 1.36, big = clamp(R / 44, 0.7, 1.4), cols = [SC.first, SC.canvasSel, SC.canvasInk];
   ctx.save();
-  if (T || !drag3 || drag3.kind === 'orbit' || drag3.kind === 'pan') drawRings3(C, M, B, c, d, s);
+  if (T || !drag3 || drag3.kind === 'orbit' || drag3.kind === 'pan') drawRings3(C, M, H);
   if (T) { ctx.restore(); return; }
   AXIS3.forEach((e, q) => {
-    const [x1, y1, d1] = proj3(C, M, B.c.map((v, k) => v + e[k] * len));
-    if (d1 <= 0 || Math.hypot(x1 - cx, y1 - cy) < 8) return;   // pointing at the camera: no use
+    const [x1, y1, d1] = proj3(C, M, c.map((v, k) => v + e[k] * len));
+    if (d1 <= 0 || Math.hypot(x1 - cx, y1 - cy) < R * 0.18) return;   // pointing at the camera: no use
     const a = Math.atan2(y1 - cy, x1 - cx);
     ctx.strokeStyle = ctx.fillStyle = cols[q]; ctx.lineWidth = hot3 === 'axis' + q ? 2.5 : 1.5;
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.stroke();
-    const u = Math.cos(a), v = Math.sin(a), w = hot3 === 'axis' + q ? 4 : 3.25;
-    ctx.beginPath(); ctx.moveTo(x1 + u * 9, y1 + v * 9); ctx.lineTo(x1 - v * w, y1 + u * w); ctx.lineTo(x1 + v * w, y1 - u * w); ctx.fill();
+    const u = Math.cos(a), v = Math.sin(a), w = (hot3 === 'axis' + q ? 4 : 3.25) * big;
+    ctx.beginPath(); ctx.moveTo(x1 + u * 9 * big, y1 + v * 9 * big); ctx.lineTo(x1 - v * w, y1 + u * w); ctx.lineTo(x1 + v * w, y1 - u * w); ctx.fill();
     handles3.push({ kind: 'axis', q, x0: cx, y0: cy, x1, y1, len });
   });
   ctx.fillStyle = SC.canvasSel; ctx.beginPath(); ctx.arc(cx, cy, 2, 0, 6.2832); ctx.fill();
-  if (sel.length === 1 && sel[0].type === 'line') {
-    const f = sel[0];
+  if (list.length === 1 && list[0].type === 'line') {
+    const f = list[0];
     for (const [k, two] of [['a3', false], ['b3', true]]) {
       const p = f[k] || toWorld(two ? f.x2 : f.x1, two ? f.y2 : f.y1), [x, y, dd] = proj3(C, M, p);
-      if (dd <= 0) continue;
+      if (dd <= 0 || Math.hypot(x - cx, y - cy) < 28) continue;   // (so small there, or seen from its end: they would be over the arrows and rings)
       ctx.fillStyle = SC.canvasSel; ctx.strokeStyle = SC.canvas; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.rect(x - 4, y - 4, 8, 8); ctx.fill(); ctx.stroke();
       handles3.push({ kind: 'end', f, k, two, x, y, p });
@@ -436,12 +433,13 @@ function hit3(sx, sy) {
   }
   return best;
 }
-// The pixel nearest the pointer on screen, of one fixture or of all
-function pixelAt3(sx, sy, only) {
+// The pixel nearest the pointer on screen, of one fixture or of all, no further from it than so many pixels
+function pixelAt3(sx, sy, only, within = 10) {
   let best = null, bd = Infinity;
   for (const { f, sp, r, x0, y0, x1, y1 } of pick3 || []) {
-    if ((only && f !== only) || sx < x0 - 20 || sx > x1 + 20 || sy < y0 - 20 || sy > y1 + 20) continue;
-    for (let i = 0; i < f._n; i++) { const d = Math.hypot(sx - sp[2 * i], sy - sp[2 * i + 1]); if (d < bd && d < r + 10) { bd = d; best = { f, i }; } }
+    const o = r + within;
+    if ((only && f !== only) || sx < x0 - o || sx > x1 + o || sy < y0 - o || sy > y1 + o) continue;
+    for (let i = 0; i < f._n; i++) { const d = Math.hypot(sx - sp[2 * i], sy - sp[2 * i + 1]); if (d < bd && d < o) { bd = d; best = { f, i }; } }
   }
   return best;
 }
@@ -461,7 +459,7 @@ function down3(e, sx, sy) {
   }
   if (hd && hd.kind === 'turn') {
     const list = selected().filter(x => !x.locked), g = gripRing(hd.q, hd.c, hd.r, sx, sy);
-    drag3 = { kind: 'turn', q: hd.q, c: hd.c, ...g, last: g.run ? 0 : g.a0, sum: 0, deg: 0, sx, sy, origs: new Map(list.map(x => [x.id, keep3(x)])), moved: false };
+    drag3 = { kind: 'turn', q: hd.q, c: hd.c, r: hd.r, ...g, last: g.run ? 0 : g.a0, sum: 0, deg: 0, sx, sy, origs: new Map(list.map(x => [x.id, keep3(x)])), moved: false };
     cv.style.cursor = 'grabbing'; redrawStage();
     return;
   }
@@ -566,9 +564,16 @@ function up3(e, sx, sy) {
     if (!f) spaceMenu(e); else if (!mappingLocked()) fixtureMenu(e, f, stagePick(f));
   }
 }
+// Nearer or further: what is under the pointer stays there, as on the canvas. Coming nearer, that is at the depth of the LED
+// closest to it, so the view then turns round it. Not so far that the rig is lost: a tenth as large as all in view
 function wheel3(e) {
-  const C = cam3();
-  C.dist = clamp(C.dist * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), 20, 1e6);
+  const C = cam3(), M = camM(C), [sx, sy] = evPos(e), was = C.dist;
+  C.dist = clamp(was * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), 20, Math.max(was, whole3().dist * 10));
+  const k = C.dist / was, px = k < 1 && pixelAt3(sx, sy, null, 40);
+  C.dist = was;   // (the ray under the pointer, from where the camera was)
+  const p = onPlane(ray3(sx, sy), px ? [0, 1, 2].map(q => px.f._p3[3 * px.i + q]) : C.t, [M[6], M[7], M[8]]);
+  C.dist = was * k;
+  if (p) C.t = C.t.map((v, q) => p[q] + (v - p[q]) * k);
   redrawStage();
 }
 function dbl3(sx, sy) {

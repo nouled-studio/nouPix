@@ -511,36 +511,34 @@ function drawWiring(f, color) {
   if (n > 1) { // direction arrow
     const [x1, y1] = toS(P[2], P[3]);
     const a = Math.atan2(y1 - y0, x1 - x0), L = r + 9;
-    const ax = x0 + Math.cos(a) * L, ay = y0 + Math.sin(a) * L;
-    ctx.beginPath(); ctx.moveTo(ax + Math.cos(a) * 5, ay + Math.sin(a) * 5);
-    ctx.lineTo(ax + Math.cos(a + 2.5) * 5, ay + Math.sin(a + 2.5) * 5); ctx.lineTo(ax + Math.cos(a - 2.5) * 5, ay + Math.sin(a - 2.5) * 5);
-    ctx.closePath(); ctx.fillStyle = SC.first; ctx.fill();
+    ctx.fillStyle = SC.first; arrowHead(x0 + Math.cos(a) * L, y0 + Math.sin(a) * L, a, 5);
   }
   ctx.font = '600 10px ' + FONT_MONO;
   ctx.fillStyle = SC.first; ctx.fillText('1', x0 - r - 8, y0 - r);
   ctx.restore();
 }
-// With Wiring on: the data cable between fixtures chained on one output, from the last pixel of one to the
-// first pixel of the next, as a thin dashed line
-function drawDataLinks() {
-  ctx.save();
-  ctx.strokeStyle = withAlpha(SC.text, 0.55); ctx.fillStyle = withAlpha(SC.text, 0.7); ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+// A small solid arrowhead, pointing along a
+function arrowHead(x, y, a, size) {
+  ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * size, y + Math.sin(a) * size);
+  for (const b of [a + 2.5, a - 2.5]) ctx.lineTo(x + Math.cos(b) * size, y + Math.sin(b) * size);
+  ctx.fill();
+}
+// With Wiring on, on the canvas and in the 3D view: the data cable between fixtures chained on one output, from the last pixel
+// of one to the first of the next, dashed, with which way the data runs. ends: where a fixture's first and last pixels are on
+// the stage (none: it isn't shown); hot: whether the output with this fixture stands out
+function drawDataLinks(ends, hot = () => false) {
+  ctx.save(); ctx.strokeStyle = ctx.fillStyle = SC.canvasInk; ctx.setLineDash([4, 4]);
   for (const c of project.controllers) for (const chain of c.chains) {
-    let prev = null;
+    let from = null;
+    ctx.globalAlpha = hot(chain[0]) ? 1 : 0.7; ctx.lineWidth = hot(chain[0]) ? 1.6 : 1;
     for (const id of chain) {
-      const f = fxById(id);
-      if (!f || !f._pts || !f._n) continue;
-      if (prev) {
-        const P = prev._pts, n = prev._n, [ax, ay] = toS(P[2 * n - 2], P[2 * n - 1]), [bx, by] = toS(f._pts[0], f._pts[1]);
-        const d = Math.hypot(bx - ax, by - ay);
-        if (d > 2) {
-          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-          const a = Math.atan2(by - ay, bx - ax), mx = (ax + bx) / 2, my = (ay + by) / 2;   // which way the data runs
-          ctx.beginPath(); ctx.moveTo(mx + Math.cos(a) * 4, my + Math.sin(a) * 4);
-          ctx.lineTo(mx + Math.cos(a + 2.5) * 4, my + Math.sin(a + 2.5) * 4); ctx.lineTo(mx + Math.cos(a - 2.5) * 4, my + Math.sin(a - 2.5) * 4); ctx.fill();
-        }
+      const at = ends(id);
+      if (!at) continue;
+      if (from && Math.hypot(at[0] - from[0], at[1] - from[1]) > 2) {
+        ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(at[0], at[1]); ctx.stroke();
+        arrowHead((from[0] + at[0]) / 2, (from[1] + at[1]) / 2, Math.atan2(at[1] - from[1], at[0] - from[0]), 4);
       }
-      prev = f;
+      from = at.slice(2);
     }
   }
   ctx.restore();
@@ -636,7 +634,7 @@ function drawView() {
       ctx.restore();
     }
   }
-  if (ui.showWiring) drawDataLinks();
+  if (ui.showWiring) drawDataLinks(id => { const f = fxById(id), P = f && f._pts, n = P ? f._n : 0; return n ? [...toS(P[0], P[1]), ...toS(P[2 * n - 2], P[2 * n - 1])] : null; });
   drawGroups();
   drawSelRotate();
   const sel = selected();

@@ -200,6 +200,8 @@ const csvOrder = per => ['W', 'WC', 'RGB', 'RGBW'][per - 1];
 // Where a row is in space: X right, Y up, Z to the front; MADRIX counts Y down from the top and Z away from the front, ELM
 // Y up and Z away from it (away)
 const csvUp = (p, up, away) => (up === 'down' ? [p[0], -p[1], -p[2]] : up === 'z' ? [p[0], p[2], -p[1]] : away ? [p[0], p[1], -p[2]] : p);
+// Colours that tell its fixtures apart, in turn
+const RUN_COLORS = ['#3cc8ff', '#ffb341', '#a7f432', '#ff5fd2', '#9d8cff', '#ff7a59', '#4fe0b0', '#f5e663'];
 // Each fixture's pixels as small squares, in a colour of its own; what has no depth from the front, else at an angle
 function drawCsvPic(cv2, runs, up, away) {
   stageLook();
@@ -209,7 +211,7 @@ function drawCsvPic(cv2, runs, up, away) {
   const L = runs.map(run => run.flatMap(r => csvUp(r.p, up, away))), z = L[0][2], flat = L.every(P => { for (let i = 2; i < P.length; i += 3) if (Math.abs(P[i] - z) > 1e-6) return false; return true; });
   const V = fitIn(L, flat ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : PIC_M(), 14, 14, s.w - 28, s.h - 28), gaps = V.filter(v => v.length > 3).map(apart).filter(d => d > 0.01).sort((a, b) => a - b);
   const size = clamp((gaps[gaps.length >> 1] || 6) * 0.45, 1, 4);
-  V.forEach((v, i) => squares(s.c, v, runs.length > 1 ? OUT_COLORS[i % OUT_COLORS.length] : SC.canvasSel, size));
+  V.forEach((v, i) => squares(s.c, v, runs.length > 1 ? RUN_COLORS[i % RUN_COLORS.length] : SC.canvasSel, size));
 }
 
 /* ---------- the fixtures and their patch ---------- */

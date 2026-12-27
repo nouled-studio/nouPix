@@ -111,7 +111,7 @@ try:
     C = "olm.project.controllers[0]"
     # ---------- Art-Net, as before
     check("a controller starts on Art-Net", E(C + ".protocol") == "artnet" and E("newController().protocol") == "artnet")
-    t0 = time.time(); time.sleep(0.6)
+    t0 = time.time(); time.sleep(0.6); wait(lambda: node.count(t0, time.time()) > 5)   # (a busy computer sends fewer frames)
     check("Art-Net goes out (universes 0 and 1), no sACN", node.count(t0, time.time()) > 5 and node.last(0)[:3] == bytes([255, 0, 0]) and node.last(1)[:3] == bytes([0, 0, 255]) and not uni_rx.since(t0), (node.count(t0, time.time()), len(uni_rx.since(t0))))
     art0, art1 = node.last(0), node.last(1)
 
@@ -122,7 +122,7 @@ try:
           and "Art-Net" in pg.locator(".ctrl .s").first.text_content())
     t0 = time.time(); proto("sACN").click(); time.sleep(1.0)
     check("choosing sACN sets the controller's protocol", E(C + ".protocol") == "sacn" and "sACN" in pg.locator(".ctrl .s").first.text_content())
-    t1 = time.time(); time.sleep(0.6)
+    t1 = time.time(); time.sleep(0.6); wait(lambda: min(len(uni_rx.since(t1, universe=u)) for u in (1, 2)) > 5)
     p1, p2 = uni_rx.since(t1, universe=1), uni_rx.since(t1, universe=2)
     check("sACN goes out instead: universe 0 as sACN universe 1, 1 as 2, to the controller's address", len(p1) > 5 and len(p2) > 5 and node.count(t1, time.time()) == 0, (len(p1), len(p2), node.count(t1, time.time())))
     check("with the same channels Art-Net had", p1 and p1[-1]["data"] == art0 and p2[-1]["data"] == art1)

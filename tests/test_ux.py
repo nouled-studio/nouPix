@@ -129,7 +129,7 @@ try:
     said = ev(names); check("in space, one name for each shape, not one for each strip", said.count('Cube') == 1 and said.count('Pyramid') == 1 and not any(t.startswith(('Front', 'Back', 'Edge', 'Base')) for t in said), said)
     one = ev("() => { const f = project.fixtures[0]; ui.sel = new Set([f.id]); onSelection(); return f.name; }"); said = ev(names); check("a strip picked out of its group says its own", one in said, [one, said])
     low = ev("""n => { let at = null; const real = ctx.fillText; ctx.fillText = function (t, x, y) { if (t === n) at = [x + ctx.measureText(t).width / 2, y]; return real.apply(this, arguments); }; try { drawView(); } finally { ctx.fillText = real; }
-      const s = shown3.list.find(s => s.f.name === n), m = s.n >> 1; return [at[0] - s.sp[2 * m], at[1] - s.sp[2 * m + 1], RING3]; }""", one); check("under its arrows and rings, not over them", abs(low[0]) < 2 and low[1] > low[2], low)
+      const s = shown3.list.find(s => s.f.name === n), m = s.n >> 1; return [at[0] - s.sp[2 * m], at[1] - s.sp[2 * m + 1], hold3(cam3(), camM(cam3())).R]; }""", one); check("under its arrows and rings, not over them", abs(low[0]) < 2 and low[1] > low[2], low)
     ev("() => { ui.sel = new Set(project.fixtures.filter(f => f.group === project.groups[0].id).map(f => f.id)); onSelection(); fit3d(); }"); wait(200)
     floor = "() => { drawView(); return [floor3.size.map(Math.round), floor3.lo.map(Math.round)]; }"
     before = ev(floor); ev("() => { const L = selected(); drag3 = { kind: 'move' }; for (const f of L) move3(f, [0, -300, 400]); markGeom(); rebuildGeometry(); }"); during = ev(floor); ev("() => { drag3 = null; }"); after = ev(floor)

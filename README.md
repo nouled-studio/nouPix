@@ -1,4 +1,4 @@
-# nouPix 1.8.0
+# nouPix 1.7.2
 
 <img src="icons/noupix-256.png" alt="" width="96" align="right">
 

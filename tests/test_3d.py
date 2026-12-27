@@ -141,6 +141,14 @@ try:
     check("dragging empty space turns the view", ev("ui.cam3.yaw") != yaw)
     d0 = ev("ui.cam3.dist"); pg.mouse.move(700, 350); pg.mouse.wheel(0, 300); frame()
     check("scrolling zooms", ev("ui.cam3.dist") > d0)
+    ev("() => { setCamView('iso'); fit3d(); }"); frame(); b = ev("(() => { const b = cv.getBoundingClientRect(); return [b.left, b.top]; })()"); led = lambda: ev("(() => { drawView(); const s = pick3.find(s => s.f.name === 'Front left post'); return [s.sp[0], s.sp[1]]; })()")
+    p0 = led(); d0 = ev("ui.cam3.dist"); pg.mouse.move(round(b[0] + p0[0]), round(b[1] + p0[1])); ptr = [round(b[0] + p0[0]) - b[0], round(b[1] + p0[1]) - b[1]]
+    for _ in range(5): pg.mouse.wheel(0, -240); frame()
+    p1 = led(); d1 = ev("ui.cam3.dist"); near = ev("(() => { const f = project.fixtures.find(f => f.name === 'Front left post'); return Math.hypot(...f.a3.map((v, q) => v - ui.cam3.t[q])); })()")
+    check("towards what is under the pointer, as on the canvas; turning then goes round it", d1 < d0 / 5 and math.dist(ptr, p1) < math.dist(ptr, p0) * d0 / d1 + 1 and near < 80, [d0, d1, ptr, p0, p1, near])
+    for _ in range(12): pg.mouse.wheel(0, 600)
+    frame(); lost = ev("(() => { drawView(); const L = pick3, x = Math.max(...L.map(s => s.x1)) - Math.min(...L.map(s => s.x0)); return [ui.cam3.dist / whole3().dist, x, L.every(s => s.x0 > 0 && s.y0 > 0 && s.x1 < VW && s.y1 < VH)]; })()")
+    check("as far as the rig still shows, no further", 9 < lost[0] <= 10.01 and lost[1] > 15 and lost[2], lost)
     fit = ev("""() => { const C = cam3(), was = [C.yaw, C.pitch], room = [], share = []; fit3d();
       for (let yaw = 0; yaw < 360; yaw += 30) for (const pitch of [-60, 0, 25, 85]) { C.yaw = yaw; C.pitch = pitch; drawView(); const L = shown3.list, m = k => Math.min(...L.map(s => s[k])), M = k => Math.max(...L.map(s => s[k]));
         room.push(m('x0'), m('y0'), VW - M('x1'), VH - M('y1')); share.push((M('y1') - m('y0')) / VH); } [C.yaw, C.pitch] = was; drawView(); return [Math.round(Math.min(...room)), +Math.min(...share).toFixed(2), +Math.max(...share).toFixed(2)]; }""")
@@ -162,6 +170,11 @@ try:
     a1 = ev("project.fixtures.find(f => f.name === 'Top front').a3")
     check("the Y arrow moves it straight up, nothing else", a1[1] > a0[1] and a1[0] == a0[0] and a1[2] == a0[2], (a0, a1))
     ev("undo()"); frame()
+    size = ev("""() => { const C = cam3(), d = C.dist, t = C.t, out = []; C.t = bounds3(selected()).c; for (const k of [9, 0.7, 0.55, 0.42, 0.05]) { C.dist = d * k; const H = hold3(C, camM(C)); out.push([H.R, H.R / (far3(H.list, H.c) * H.at[3])]); } C.dist = d; C.t = t; drawView(); return [out, Math.min(VW, VH)]; }""")
+    share = [x[1] for x in size[0][1:4]]; check("the arrows and rings come nearer and go further with what is selected, from the least one can take hold of to a sixth of the stage",
+          size[0][0][0] == 20 and max(share) - min(share) < .001 and size[0][3][0] > size[0][1][0] * 1.5 and abs(size[0][4][0] - size[1] / 6) < .01, size)
+    ends = ev("() => { const C = cam3(), d = C.dist, n = () => { drawView(); return handles3.filter(h => h.kind === 'end').length; }, near = n(); C.dist = d * 9; const far = n(); C.dist = d; drawView(); return [near, far]; }")
+    check("a strip that small on screen: its arrows and rings, not its ends over them", ends == [2, 0], ends)
     # rings: turning by dragging, about the axes that do something
     rings = lambda: ev("handles3.filter(h => h.kind === 'turn').map(h => 'XYZ'[h.q])")
     strip = "project.fixtures.find(f => f.name === 'Top front')"; of = lambda: ev(f"[...{strip}.a3, ...{strip}.b3]")
@@ -184,11 +197,13 @@ try:
     for i in range(12): pg.mouse.move(r0[0] + x + 2 * i, r0[1] + y - 3 * i); degs.append(ev("drag3.deg"))
     pg.mouse.up(); pg.keyboard.up('Shift'); frame(); check("with Shift, in steps of 15°", len(set(degs)) >= 3 and all(d % 15 == 0 for d in degs) and of()[2] == s0[2], degs)
     ev("undo(); setCamView('front'); fit3d()"); frame(); frame()
-    x, y = ring('Y', 30); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 15, r0[1] + y, steps=5); pg.mouse.move(r0[0] + x + ev("RING3"), r0[1] + y + 2, steps=8); frame(); e1 = ev("drag3.deg")
+    x, y = ring('Y', 30); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 15, r0[1] + y, steps=5); pg.mouse.move(r0[0] + x + ev("hold3(cam3(), camM(cam3())).R"), r0[1] + y + 2, steps=8); frame(); e1 = ev("drag3.deg")
     pg.mouse.move(r0[0] + x, r0[1] + y, steps=8); frame(); e0 = ev("drag3.deg"); h0 = ev("hist.idx"); pg.mouse.up(); frame()
     check("a ring seen from its edge turns evenly along its line, about a radian for its radius; back where it was held, nothing changed nor kept", 45 <= abs(e1) <= 60 and e0 == 0 and of() == s0 and ev("hist.idx") == h0, [e1, e0, of()])
     ev("setCamView('iso'); ui.sel = new Set(project.fixtures.filter(f => f.group).map(f => f.id)); onSelection(); fit3d()"); frame(); frame(); all_rings = rings()
-    g0 = ev("project.fixtures.filter(f => f.group).map(f => f.a3.concat(f.b3))"); x, y = ring('X', 25); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 2, r0[1] + y + 20, steps=6); pg.mouse.up(); frame()
+    held = lambda: ev("hold3(cam3(), camM(cam3())).R"); was = held()
+    g0 = ev("project.fixtures.filter(f => f.group).map(f => f.a3.concat(f.b3))"); x, y = ring('X', 25); pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 2, r0[1] + y + 20, steps=6); frame(); turning = held(); pg.mouse.up(); frame()
+    check("a ring keeps its size while it turns them, and after", abs(turning - was) < .01 and abs(held() - was) < 1, [was, turning, held()])
     g1 = ev("project.fixtures.filter(f => f.group).map(f => f.a3.concat(f.b3))"); same_x = all(abs(a[0] - b[0]) < .01 and abs(a[3] - b[3]) < .01 for a, b in zip(g0, g1))
     check("a group: a ring for each axis, all of it turned together about X", all_rings == ['X', 'Y', 'Z'] and g1 != g0 and same_x and all(abs(length(a) - length(b)) < .02 for a, b in zip(g0, g1)), all_rings)
     ev("undo()"); frame()
@@ -268,8 +283,23 @@ try:
     menu_click('Add a shape'); frame(); check("Add a shape… shows them drawn", pg.locator('.mgrid button').count() == 12); pg.keyboard.press('Escape'); frame()
     was = ev("ui.cam3.t.slice()"); pg.mouse.move(x, y); pg.mouse.down(button='right'); pg.mouse.move(x - 60, y + 30, steps=4); pg.mouse.up(button='right'); frame()
     check("a right-drag there pans, with no menu", ev("ui.cam3.t.slice()") != was and pg.locator('.menu').count() == 0); ev("fit3d()"); frame()
-    ev("ui.showWiring = true; redrawStage()"); frame(); frame()
-    check("with Wiring the patch is drawn over the rig without trouble", not errs, errs[:3])
+    # with Wiring, as on the canvas: the marks in red, the light as it is, no colours of its own; OUT n where each output begins
+    look = lambda hover: ev("""hover => { const f = hover && project.fixtures.find(f => f.name === hover), was = ui.hoverFx, real = ctx.fillText, said = []; ui.hoverFx = f ? f.id : null;
+      ctx.fillText = function (t, x, y) { said.push([String(t), ctx.fillStyle, x, y, ctx.measureText(t).width]); return real.apply(this, arguments); };
+      try { drawView(); } finally { ctx.fillText = real; }
+      const d = ctx.getImageData(0, 0, cv.width, cv.height).data; let red = 0, other = 0, light = 0;
+      for (let i = 0; i < d.length; i += 4) { const r = d[i], g = d[i + 1], b = d[i + 2]; if (Math.max(r, g, b) - Math.min(r, g, b) > 50) { if (r > 1.6 * g && r > 1.6 * b) red++; else other++; } else if (g > 110) light++; }
+      const outs = said.filter(s => /^OUT /.test(s[0])), at = outs.map(s => { const p = project.controllers[0].chains[+s[0].slice(4) - 1].map(id => pick3.find(q => q.f.id === id))[0]; return p ? Math.hypot(Math.max(s[2] - p.sp[0], p.sp[0] - s[2] - s[4], 0), p.sp[1] - s[3]) : 999; });
+      ctx.fillStyle = SC.canvasSel; const lit = outs.filter(s => s[1] === ctx.fillStyle).map(s => s[0]); ui.hoverFx = was; return { outs: outs.map(s => s[0]).sort(), at, lit, red, other, light }; }""", hover)
+    layers = ev("() => { const L = project.zones.map(z => z.layers); project.zones.forEach(z => { z.layers = []; }); ui.sel.clear(); onSelection(); window.kept = L; return L.length; }"); frame(); frame(); plain = look(None)
+    ev("ui.showWiring = true; redrawStage()"); frame(); frame(); w = look(None); used = ev("project.controllers[0].chains.map((c, i) => c.length ? 'OUT ' + (i + 1) : null).filter(Boolean).sort()"); hov = ev("fxById(project.controllers[0].chains.find(c => c.length > 1)[1]).name"); on = look(hov)
+    check("with Wiring: where each output begins, by its mark; the marks in red, nothing painted in colours", w['outs'] == used and max(w['at']) < 30 and w['red'] > plain['red'] + 100 and w['other'] <= plain['other'] + 20 and not errs, [plain, w, used, errs[:3]])
+    check("a strip pointed at: all of its output stands out, line and name", len(on['lit']) == 1 and not w['lit'] and on['light'] > w['light'] + 200, [w, on, hov])
+    along = ev("""() => { const real = arrowHead, got = [], keep = project.fixtures, C = cam3(), was = [C.yaw, C.pitch]; ui.showWiring = false; project.fixtures = [newFixture('circle', { id: 'ROUND', cx: 500, cy: 300, r: 100, pixels: 60 })]; ui.sel = new Set(['ROUND']);
+      markGeom(); rebuildGeometry(); setCamView('front'); fit3d(); window.arrowHead = (x, y, a) => got.push([x, y, a]); try { drawView(); } finally { window.arrowHead = real; }
+      const s = pick3[0], cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, off = got.map(([x, y, a]) => Math.abs(Math.cos(a - Math.atan2(y - cy, x - cx)))); project.fixtures = keep; ui.sel.clear(); [C.yaw, C.pitch] = was; markGeom(); rebuildGeometry(); fit3d(); ui.showWiring = true; drawView(); return off; }""")
+    check("the arrow of a ring points along it", len(along) == 1 and along[0] < .1, along)
+    ev("() => { project.zones.forEach((z, i) => { z.layers = window.kept[i]; }); }"); frame()
 
     # ---- 8. the Output run, from Highlight
     ev("(() => { const c = project.controllers[0]; c.chains = [[], [], [], []]; markPatch(); commit(); suggestRunsOn(c); })()"); frame()
