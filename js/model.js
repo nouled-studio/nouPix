@@ -179,6 +179,13 @@ function builtinSources() {
 // A layer plays one source. Parameters are kept per source, so switching back restores them.
 function newLayer(src = null) { return { id: uid(), src, params: {}, opacity: 1, blend: 'alpha', on: true }; }
 const cloneLayers = layers => JSON.parse(JSON.stringify(layers));
+// What a playlist, a cue or the timeline brings to a zone by itself is no step of undo. The last of it is noted on the zone
+// (z._auto, never saved) with when it was, as the steps of undo note when they were made (moment, counted on by each): its
+// scene (null: stopped) and whose it is, its level, and the controls of effects moved in a scene (on), [effect, control, value,
+// when] each. So going back to a step from before that leaves the lights as the show has them (showGoesOn), and what it moved
+// doesn't end up in the scene (keepScenes)
+let moment = 0;
+const autoOf = z => z._auto || (z._auto = {});
 // Colour palettes: the show's colours, by name (project.palettes: [{ id, name, colors: [{ id, name, hex }] }]). A
 // colour control linked to one (L.pal[source][key] = its id; the key a control's name, or 'colors.<id>' for a fixture's
 // or a group's colour in Fixture Colors) takes that colour, and takes it again whenever it changes (paletteRepaint).

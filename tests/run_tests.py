@@ -112,6 +112,7 @@ SUITES = [   # name, function, part of --quick
     ("pitch", simple("test_pitch.py", 8224, 300), True),
     ("dot", simple("test_dot.py", 8228, 300), True),
     ("3d", simple("test_3d.py", 8293, 300), True),
+    ("3dshow", simple("test_3d_show.py", 8337, 300), True),
     ("shapes", simple("test_shapes.py", 8325, 150), True),
     ("zonemap", simple("test_zonemap.py", 8331, 150), True),
     ("models", simple("test_models.py", 8327, 150), True),

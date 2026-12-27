@@ -41,7 +41,7 @@ function playStep(z, i) {
   i = ((i % n) + n) % n;
   const st = pl.steps[i], sc = sceneOfStep(z, st);
   Object.assign(p, { i, start: clockT, done: 0, manual: null, ended: false });
-  if (sc) recallScene(z, sc, stepFade(z, pl, st).v);
+  if (sc) autoScene(z, sc, stepFade(z, pl, st).v);
   if (ui.zone === z.id && !z.layers.some(L => L.id === ui.layer)) ui.layer = null;
   syncMedia(); saveSoon();
   playlistChanged(z, true);
@@ -70,7 +70,7 @@ function resumePlaylist(z) {
   if (p.manual) {
     p.manual = null;
     const st = pl.steps[p.i], sc = sceneOfStep(z, st);
-    if (sc) { recallScene(z, sc, stepFade(z, pl, st).v); syncMedia(); }
+    if (sc) { autoScene(z, sc, stepFade(z, pl, st).v); syncMedia(); }
     playlistChanged(z, true);
   } else playlistChanged(z);
 }

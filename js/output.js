@@ -201,6 +201,7 @@ function tick() {
   if (!REMOTE_CLIENT) try { playlistTick(); } catch (e) { report('playlists', e); }   // on a device the main computer plays them
   if (!REMOTE_CLIENT) try { cueTick(); } catch (e) { report('cues', e); }
   if (!REMOTE_CLIENT) try { tlTick(); } catch (e) { report('timeline', e); }
+  freshLayout();   // (a scene they brought in may need its fixtures' points apart: byFixture)
   sizeContent();
   if (ui.outputMode === 'content' || ui.showContent) try { renderContent(); } catch (e) { report('content', e); }
   if (ui.outputMode !== 'content') testPattern(ui.outputMode);

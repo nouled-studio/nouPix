@@ -3,11 +3,13 @@
 // handles, the drawing tools and the pointer, the pixel finder and the guide image.
 
 /* ---------- pixel finder ---------- */
-// Pixel finder: a pixel picked on the stage, with its address
+// Pixel finder: a pixel picked on the stage, with its address (in the place of the last one, as ← → step through them)
+let pixelSaid = null;
 function pickPixel(f, i) {
   ui.pickPx = { fid: f.id, i };
   const a = pixelAddrText(f, i);
-  toast(`${f.name} · pixel ${i + 1} of ${f._n}` + (a ? ` · ${a}` : ' · not patched'));
+  if (pixelSaid) pixelSaid.remove();
+  pixelSaid = toast(`${f.name} · pixel ${i + 1} of ${f._n}` + (a ? ` · ${a}` : ' · not patched'));
   pixelShown(); if (ui.rightTab === 'inspector') renderRight();
 }
 // The pixels marked on the stage: the one picked (while its fixture is selected, or the Pixel finder is on) and the one
@@ -423,9 +425,9 @@ function dotsMasked() {
   // the layers as drawn for `at`, placed for the view now (device pixels)
   const at = dotLayers.view, live = dotLayers.live.size ? project.fixtures.filter(f => dotLayers.live.has(f.id)) : [];
   const s = z / at.z, place = x => x.setTransform(s, 0, 0, s, DPR * (ox - at.ox * s), DPR * (oy - at.oy * s));
-  // In a zone mapped from space the content under a pixel isn't what it shows: over the same rings, each in the colour it
-  // sends, all in one picture
-  if (mapped()) {
+  // In a zone mapped from space (or with points of its own) the content under a pixel isn't what it shows: over the same rings,
+  // each in the colour it sends, all in one picture
+  if (zoneMaps.size) {
     ctx.save(); ctx.shadowBlur = 0; place(ctx); ctx.drawImage(base, 0, 0); ctx.restore();
     if (live.length) { ctx.save(); ctx.shadowBlur = 0; dotCircles(ctx, live, false, z, ox, oy, lv, rimmed); ctx.restore(); }
     drawDotPicture(project.fixtures.map(f => {

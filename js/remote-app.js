@@ -144,6 +144,9 @@
     // cards move only when the zones change order: moving a card would stop a finger dragging its dimmer
     if (order.length !== zones.children.length || order.some((c, i) => zones.children[i] !== c)) zones.replaceChildren(...order);
   }
+  // A slider let go: it shows the computer's value again a moment later (what the computer still sends of the way there
+  // doesn't pull it back), also when that came meanwhile
+  function letGo(free) { const at = performance.now(); setTimeout(() => { free(); if (stateAt > at) render(); }, 400); }
   // The X-Fader, when the main computer shows it here: whether it is on (turned on and off there only), and while it
   // is on, the fader between A's zone on the left and B's on the right
   let xfDrag = null;
@@ -161,7 +164,7 @@
         range.style.setProperty('--p', range.value / 10 + '%');
         if (Date.now() - last > 60) out(); else if (!pending) pending = setTimeout(out, 60);   // live, about 15 times a second
       });
-      const done = () => { if (xfDrag == null) return; clearTimeout(pending); out(); setTimeout(() => { xfDrag = null; }, 400); };
+      const done = () => { if (xfDrag == null) return; clearTimeout(pending); out(); letGo(() => { xfDrag = null; }); };
       range.addEventListener('change', done);
       range.addEventListener('pointerup', done);
       card.append(el('div', { class: 'xhead' }, el('b', null, 'X-Fader'), sw), el('div', { class: 'xrow' }, el('span', { class: 'xa' }), range, el('span', { class: 'xb' })));
@@ -186,7 +189,7 @@
       paintLevel(card, v);
       if (Date.now() - last > 60) out(); else if (!pending) pending = setTimeout(out, 60);   // live, about 15 times a second
     });
-    const done = () => { if (!dragging.has(card.dataset.id)) return; clearTimeout(pending); out(); setTimeout(() => dragging.delete(card.dataset.id), 400); };
+    const done = () => { if (!dragging.has(card.dataset.id)) return; clearTimeout(pending); out(); letGo(() => dragging.delete(card.dataset.id)); };
     range.addEventListener('change', done);
     range.addEventListener('pointerup', done);
     // the playlist playing: play or pause it, skip to its next step

@@ -86,9 +86,8 @@ function renderInspector(body) {
     if (flat) G.push(tipRow(row('Shape', h('span', { class: 'readonly' }, `${f.pts.length / 2} points${f.ctl ? ', curved' : ''}`)), 'Drag the points on the stage. Double-click a point to make it smooth or a corner; drag a handle to shape the curve, with Alt to move it on its own.'));
     if (!f.each) G.push(checkRow('Closed loop', f, 'closed', () => { markGeom(); commit(); }));
   }
-  // strips and round circles have the pitch as a field of its own (under Pixels), and a strip its length (one placed in
-  // space both of them there)
-  const pitched = (f.type === 'line' && (flat || !f.a3)) || (f.type === 'circle' && !isOval(f));
+  // strips and round circles have the pitch as a field of its own (under Pixels), and a strip its length
+  const pitched = f.type === 'line' || (f.type === 'circle' && !isOval(f));
   if (f.type !== 'line' && f.type !== 'dot') {
     const lenTxt = h('span', { class: 'readonly' });
     const upd = () => { const l = !flat && f.p3 ? long3(f) : 0; lenTxt.textContent = l ? fmtV(r3(l)) + (f.each ? '' : ` · pitch ${fmtV(r3(l / Math.max(1, closed3(f) ? f._n : f._n - 1)))}`) : f.type === 'matrix' ? `${f.cols} × ${f.rows} · pitch ${fmtV(fixturePitch(f))}` : fmtV(fixtureLength(f)) + (pitched ? '' : ` · pitch ${fmtV(fixturePitch(f))}`); };
@@ -115,10 +114,11 @@ function renderInspector(body) {
   body.append(sec(null, selectionActions()));
 }
 // The spacing between a strip's or a circle's pixels, and its lock. Typing a pitch keeps the pixel count and
-// moves the strip's end (a ring's radius, an arc's sweep); locked, the length sets the pixel count.
+// moves the strip's end (a ring's radius, an arc's sweep); locked, the length sets the pixel count. A strip placed in
+// space has its length, its pitch and its lock there, in both views.
 function pitchRows(f) {
   const locked = f.pitchLock > 0;
-  const Pt = { get pitch() { return r3(lockedPitch(f) || fixturePitch(f)); }, set pitch(v) { setPitch(f, v); } };
+  const Pt = { get pitch() { return r3(lockedPitch(f) || pitchOf(f)); }, set pitch(v) { setPitch(f, v); } };
   const o = geo({ min: 0.01, step: 0.5, aria: 'Pitch', onInput: () => { markGeom(); syncInspector(); } });
   const lock = h('button', { class: 'btn icon pitchlock' + (locked ? ' on' : ''), type: 'button', 'aria-label': 'Lock the pitch', 'aria-pressed': String(locked),
     'data-tip': locked ? 'Pitch locked|More length means more pixels, at this spacing. Click to unlock.' : 'Lock the pitch|Keep this spacing: dragging or typing a longer length adds pixels, a shorter one removes them.',
@@ -834,16 +834,16 @@ function showLeft(on) {
 // A fixture double-clicked, on the canvas or in space: into its group, just this one, its name ready to type
 function pickOne(f) {
   if (f.group != null && !(ui.sel.size === 1 && ui.sel.has(f.id))) { ui.sel = new Set([f.id]); onSelection(); }
-  focusName('fxName');
+  if (ui.rightHidden || !coloring()) focusName('fxName');
 }
 // Rename: open the Inspector (showing the panel if it is hidden) with the name selected
 function focusName(id) { if (ui.rightHidden) showRight(true); ui.rightTab = 'inspector'; renderRight(); const i = $('#' + id); if (i) { i.focus(); i.select(); } }
+// The Content tab on Fixture Colors: selecting fixtures, one of a group too, is to colour them, so it stays open
+const coloring = () => ui.rightTab === 'content' && (srcById((selLayer() || {}).src) || {}).kind === 'fxcolor';
 function onSelection() {
   unfoldForSelection();
   renderFxList();
-  // (the Content tab on Fixture Colors stays: selecting fixtures there is to colour them)
-  const L = selLayer(), coloring = ui.rightTab === 'content' && L && (srcById(L.src) || {}).kind === 'fxcolor';
-  if (ui.sel.size && ui.rightTab !== 'inspector' && !coloring) ui.rightTab = 'inspector';
+  if (ui.sel.size && ui.rightTab !== 'inspector' && !coloring()) ui.rightTab = 'inspector';
   renderRight();
   if (ui.dockTab === 'patch') { renderDock(); revealInPatch(); }
 }

@@ -164,6 +164,12 @@ try:
     check("the patch is shown locked", O("[...document.querySelectorAll('#dockBody .ctrl-edit input')].every(e => e.disabled)") and "can see the patch" in op.inner_text("#dockBody"))
     op.locator("#view").click(button="right", position={"x": 300, "y": 200}); time.sleep(0.2)
     check("no right-click menu on the stage", op.locator(".menu").count() == 0)
+    # a rig in space: the operator looks at it in the 3D view, its mapping locked too
+    H("move3(olm.project.fixtures[0], [0, 0, 5]); markGeom(); commit()"); until(op, "has3(olm.project.fixtures[0])")
+    O("ui.seen3 = true; set3dView(true); ui.sel = new Set([olm.project.fixtures[0].id]); onSelection(); ui.rightTab = 'content'; renderRight()"); time.sleep(0.4); at = O("olm.project.fixtures[0].t3.z")
+    op.locator("#view").hover(); op.keyboard.press("PageUp"); time.sleep(0.2)
+    check("in the 3D view the Mapping is shown locked, and Page Up moves nothing", op.locator("#mapping").count() == 1 and op.locator("#mapping").is_disabled() and O("olm.project.fixtures[0].t3.z") == at, at)
+    O("set3dView(false); ui.sel.clear(); onSelection()"); H("layFlat(olm.project.fixtures[0]); markGeom(); commit()"); time.sleep(0.4)
     op.click("#btnFile"); items = op.locator(".menu button").all_inner_texts(); op.keyboard.press("Escape")
     check("the Project menu only saves and exports", not any("New" in i or "Open" in i or "Import" in i for i in items) and any("Save" in i for i in items), items)
     # content: allowed, reaches the main computer

@@ -93,6 +93,13 @@ function tlStop(T) {
   refreshTimeline(); refreshScenes();
 }
 function tlHalt() { for (const a of tlAudios.values()) a.pause(); tl.playing = false; }
+// Another project opened (or the same one again): none plays, each from its start
+function tlForget() { tlHalt(); Object.assign(tl, { id: null, pos: 0, at: 0, clips: {}, free: new Set() }); }
+// Another copy of the project (an undo, a device's change): where the clip showing now plays another scene, it is applied again
+function tlAgain() {
+  const T = tl.id && tlOf(tl.id);
+  if (T) for (const z of project.zones) { const c = tlWinner(T.tracks[z.id] || [], tlPos()); if (c && c.scene !== z.scene) tl.clips[z.id] = undefined; }
+}
 // The playhead put somewhere (the ruler clicked or dragged): what is there shows at once
 function tlSeek(T, t) {
   if (!T || REMOTE_CLIENT) return;
@@ -305,7 +312,7 @@ function tlApply(T, p, jump) {
         // from the clip that showed: up a lane over this one's fade-in, back down over that one's fade-out, along a
         // lane over this one's fade-in; jumped to, or from nothing: a cut
         const d = !jump && old ? (c.lane < old.lane ? Math.max(0, tlEndOf(old) - p) : c.fadeIn) : 0;
-        playlistManual(z, sc.id); recallScene(z, sc, Math.min(d, Math.max(0, tlEndOf(c) - p))); scenes = true;
+        playlistManual(z, sc.id); autoScene(z, sc, Math.min(d, Math.max(0, tlEndOf(c) - p))); scenes = true;
       }
       tl.clips[zid] = c ? c.id : null;
     }
@@ -324,10 +331,10 @@ function tlApply(T, p, jump) {
         const inp = tlCurveInput(cv), v = inp ? tlCurveAt(cv, t, inp) : undefined;
         if (v === undefined) continue;
         if (cv.kind === 'level') lv *= clamp(+v || 0, 0, 1);
-        else if (!sameVal(cueParamNow(z, cv.src, cv.ctl), v)) { cueParamSet(z, cv.src, cv.ctl, v); z._tlAnim = true; }
+        else if (!sameVal(cueParamNow(z, cv.src, cv.ctl), v)) autoControl(z, cv.src, cv.ctl, v);
       }
     }
-    if (Math.abs(z.opacity - lv) > 1e-4) setZoneOpacity(z, lv);
+    if (Math.abs(z.opacity - lv) > 1e-4) autoLevel(z, lv); else Object.assign(autoOf(z), { level: z.opacity, levelAt: ++moment });
   }
   if (scenes) { syncMedia(); refreshScenes(); renderSrcList(); remoteLiveChanged(); }
 }

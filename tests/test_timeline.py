@@ -123,6 +123,17 @@ try:
     E("undo()"); time.sleep(0.3)
     check("undo brings it back", len(E(f"project.timelines[0].tracks['{Z[0]}']")) == n)
 
+    # ---------- an undo while it plays: the zone stays on its clip's scene and level
+    E(f"tlSeek({T}, 0.1); tlPlay({T})"); time.sleep(0.2); a = zone(); E("project.fixtures[0].name += '.'; commit(); undo()"); time.sleep(0.1); b = [zone(), E("tl.playing")]
+    check("an edit undone while it plays: the clip's scene goes on, its fade too", a[0] == sc(0, 0) and b[0][0] == sc(0, 0) and b[0][1] >= a[1] and b[1], [a, b])
+    E(f"tlPause(); tlSeek({T}, 5.5)"); time.sleep(0.1); a = zone(); E("project.fixtures[0].name += '.'; commit(); undo()"); time.sleep(0.1)
+    check("…and while it is paused", a == [sc(0, 2), 1] and zone() == a, [a, zone()])
+    E(f"(() => {{ const T = {T}, c = T.tracks['{Z[0]}'].find(c => c.start === 5); T.loop.mode = 'region'; T.loop.a = 5; T.loop.b = 6; commit(); c.scene = '{sc(0, 0)}'; tl.clips['{Z[0]}'] = undefined; commit(); tlSeek(T, 5); tlPlay(T); }})()"); time.sleep(0.3); a = zone(); E("undo()"); time.sleep(0.2); b = zone()
+    check("…a clip given another scene and undone: its own scene again at once", a[0] == sc(0, 0) and b[0] == sc(0, 2), [a, b])
+    E(f"goScene(zoneById('{Z[0]}'), zoneById('{Z[0]}').scenes[1], true); commit()"); time.sleep(0.2); a = [zone()[0], E(f"tl.free.has('{Z[0]}')")]; E("undo()"); time.sleep(0.2); b = [zone()[0], E(f"tl.free.has('{Z[0]}')"), E(f"zoneById('{Z[0]}')._by")]
+    check("…a scene picked by hand while it plays, undone: the zone is the timeline's again", a == [sc(0, 1), True] and b == [sc(0, 2), False, 'tl'], [a, b])
+    E(f"tlPause(); {T}.loop.mode = 'off'; commit()"); time.sleep(0.2)
+
     # ---------- lanes: the top lane shows over the one under, handing back to it
     E("tlPause()")
     pg.locator(f"#dockBody button[aria-label='Add a lane to {E(f'zoneById({chr(39)}{Z[0]}{chr(39)}).name')}']").click(); time.sleep(0.3)

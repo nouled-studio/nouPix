@@ -1,7 +1,7 @@
 # Cue lists (cues.js, ui-cues.js): the Cues tab, new lists, + Cue recording every zone's scene and level, GO and
 # standby, Back, a cue's actions (a scene with its fade, a level fading, both), a hand on a level during its fade,
 # going on by itself (next, go to a cue), Stop, Space as GO off the stage, the editor, a scene edited after, the
-# column beside the stage, undo and files (and their repair).
+# column beside the stage, undo (what a cue brought is no step of it) and files (and their repair).
 import os, sys, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import start_bridge, CHROME_ARGS, app_error
@@ -165,6 +165,27 @@ try:
     pg.click("#rightTabs .mplaces button[data-place=bottom]"); time.sleep(0.4)
     check("…Bottom brings it back", pg.locator("#dockBody .cue").count() == 3 and pg.locator("#rightTabs .mtab").count() == 0)
     E("ui.dockTab = 'cues'; renderDock()"); time.sleep(0.3)
+
+    # ---------- what a cue brought is no step of undo: the lights stay as they are when something else is undone
+    E('''(() => { const z = project.zones, a = z.map((x, i) => newCueAction(x.id, { scene: x.scenes[(i + 1) % 3].id, level: 0.4 + 0.1 * i, fade: 0 }));
+      project.cueLists.push(newCueList({ id: 'u', name: 'Undo', cues: [newCue({ id: 'u1', actions: a }), newCue({ id: 'u2', actions: [newCueAction(z[0].id, { scene: '', level: 1, fade: 1.5 })] }), newCue({ id: 'u3', actions: [newCueAction(z[0].id, { kind: 'stop', fade: 0, level: null })] })] })); commit(); })()'''); time.sleep(0.5)
+    U = "project.cueLists.find(l => l.id === 'u')"; shown = lambda: [zone(i) for i in range(len(Z))]; edit = lambda: E("project.fixtures[0].name += '.'; commit()")
+    E("(() => { const m = $('#master'); m.value = 0.6; m.dispatchEvent(new Event('input')); m.dispatchEvent(new Event('change')); })()")
+    E(f"cueGo({U})"); time.sleep(0.2); a = shown(); edit(); E("undo()"); b = shown(); time.sleep(0.2); c = shown(); E("redo()"); d = shown()
+    check("an edit undone and redone after a GO: its scenes and levels stay, and the master", a == b == c == d and a[0] == [sc(0, 1), 0.4] and E("project.settings.master") == 0.6 and pg.locator("#master").input_value() == "0.6", [a, b, c, d])
+    E("project.zones[1].layers[0].opacity = 0.3; commit()"); E("undo()"); time.sleep(0.1)
+    check("…an edit of what the cue plays is undone in it", shown() == a and E("project.zones[1].layers[0].opacity") == 1, E("project.zones[1].layers[0].opacity"))
+    E(f"cueGo({U})"); time.sleep(0.5); edit(); E("undo()"); m = zone(0)[1]; time.sleep(1.4)
+    check("…a level on its way goes on", 0.4 < m < 1 and zone(0) == [sc(0, 1), 1], [m, zone(0)])
+    E(f"cueGo({U})"); time.sleep(0.2); edit(); E("undo()"); time.sleep(0.2)
+    check("…a zone a cue stopped stays dark", zone(0)[0] is None and E("project.zones[0].layers.length") == 0, zone(0))
+    E(f"cueGo({U}, {U}.cues[0])"); time.sleep(0.2); E("goScene(project.zones[0], project.zones[0].scenes[2], true); commit()"); a = zone(0); E("undo()"); time.sleep(0.1); b = [zone(0), E("project.zones[0]._by")]; E("undo()"); c = zone(0); E("redo(); redo()"); d = zone(0)
+    check("…a scene picked by hand after a GO, undone: back to what the cue brought, also further back; redone, the one picked", a == d == [sc(0, 2), 0.4] and b == [[sc(0, 1), 0.4], "cues"] and c == [sc(0, 1), 0.4], [a, b, c, d])
+    E(f"cueGo({U}, {U}.cues[0])"); time.sleep(0.2); E("setZoneOpacity(project.zones[0], 0.9); commit(); undo()"); time.sleep(0.1); b = zone(0); E("redo()"); c = zone(0)
+    check("…a level moved by hand too", b == [sc(0, 1), 0.4] and c == [sc(0, 1), 0.9], [b, c])
+    E("goScene(project.zones[0], project.zones[0].scenes[0], true)"); time.sleep(0.5); E("goScene(project.zones[0], project.zones[0].scenes[2], true)"); time.sleep(0.5); E("undo()"); time.sleep(0.2)
+    check("…a scene picked by hand is a step of undo, as before", zone(0)[0] == sc(0, 0), zone(0))
+    E("project.settings.master = 1; renderAll(); project.cueLists.pop(); commit()"); time.sleep(0.2)
 
     # ---------- undo, files
     n = E(f"{L}.cues.length")

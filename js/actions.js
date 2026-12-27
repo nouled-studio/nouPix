@@ -451,7 +451,7 @@ function rotateSel(deg) {
 }
 // Locks a strip's or circle's pitch at its spacing now (snapped to whole pixels), or unlocks it
 function setPitchLock(f, on) {
-  if (on) { f.pitchLock = r3(fixturePitch(f)); fitPitch(f); } else delete f.pitchLock;
+  if (on) { f.pitchLock = r3(pitchOf(f)); fitPitch(f); } else delete f.pitchLock;
   markGeom(); commit(); renderRight();
 }
 // Resizes the selection to w × h along its frame, from its centre
@@ -706,7 +706,7 @@ function stopZone(z) {
   tlRelease(z); z._by = null; z._stopping = null;
   if (!z.layers.length && !z.scene) return;
   startFade(z, project.settings.fade, null);
-  z.layers = []; z.scene = null; z._tlAnim = false;
+  z.layers = []; z.scene = null;
   if (ui.zone === z.id) ui.layer = null;
   syncMedia(); renderSrcList();
   if (ui.rightTab === 'content') renderRight();
@@ -757,10 +757,19 @@ const sameContents = (a, b) => a.length === b.length && a.every((L, i) => (L.src
 function keepScenes() {
   if (REMOTE_CLIENT) return;
   for (const z of project.zones) {
-    // (not what a timeline's keyframes move: they would end up in the scene)
-    const sc = z.scene && !z._fade && !z._tlAnim && z.scenes.find(s => s.id === z.scene);
-    if (sc && sameContents(sc.layers, z.layers) && lookOf(sc.layers) !== lookOf(z.layers)) sc.layers = snapshotLayers(z);
+    const sc = z.scene && !z._fade && z.scenes.find(s => s.id === z.scene);
+    if (!sc || !sameContents(sc.layers, z.layers)) continue;
+    const now = snapshotLayers(z);
+    // (not what a cue or a timeline's keyframes moved, where it is still as they left it: it would end up in the scene)
+    eachMoved(z, now, sc.layers, (L, was, src, ctl, v) => { if (sameVal((L.params[src] || {})[ctl], v)) { if (was === undefined) delete L.params[src][ctl]; else L.params[src][ctl] = was; } });
+    if (lookOf(now) !== lookOf(sc.layers)) sc.layers = now;
   }
+}
+// The controls a cue or the timeline moved in the scene a zone plays, in layers of that scene: fn(layer, the control's value in
+// the scene's own, the effect, the control, the value it was moved to, when)
+function eachMoved(z, layers, own, fn) {
+  const A = autoOf(z);
+  if (A.moved && A.on === z.scene) for (const [src, ctl, v, at] of A.moved.values()) layers.forEach((L, i) => { if (L.src === src && own[i]) fn(L, (own[i].params[src] || {})[ctl], src, ctl, v, at); });
 }
 // Updating a scene with the zone's layers (and its picture, with Settings → Scenes → Pictures on)
 function updateScene(z, sc) {
@@ -1336,7 +1345,8 @@ function addShape(id, given) {
   if (list.length > 1) { const g = { id: uid(), name, tag: '', open: false }; project.groups.push(g); for (const f of list) f.group = g.id; } else list[0].name = name;
   project.fixtures.push(...list);
   ui.sel = new Set(list.map(f => f.id));
-  markGeom(); rebuildGeometry(); commit(); renderRight(); redrawStage();
+  markGeom(); rebuildGeometry(); commit(); renderRight();
+  if (in3d()) fit3d(); else redrawStage();   // (the whole rig in view, with what came)
   toast(`${name} added: ${list.length === 1 ? `one strip of ${fmtN(set.px)} pixels.` : `${list.length} strips of ${fmtN(set.px)} pixels.`}` + (in3d() ? '' : ' The 3D view on the stage bar shows it in space.'));
 }
 function move3Sel(d) {
@@ -1355,7 +1365,7 @@ function turn3Sel(axis, deg) {
 function layFlatSel() {
   const list = selected().filter(f => has3(f));
   if (!list.length) return;
-  list.forEach(layFlat);
+  list.forEach(f => { layFlat(f); fitPitch(f); });   // (a locked pitch: as many pixels as its drawing takes)
   markGeom(); commit({ lists: false }); renderRight();
   toast(list.length === 1 ? `${list[0].name} lies flat again, as drawn.` : `${list.length} fixtures lie flat again, as drawn.`);
 }

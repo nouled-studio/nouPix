@@ -204,6 +204,9 @@ const replacer = (k, v) => (k.startsWith('_') ? undefined : v);
 // With one whole group selected, its fixtures are lined up with each other. Otherwise each whole group in the
 // selection moves as one block (a block holding a locked fixture stays put), and the other fixtures one by one.
 const r3 = v => Math.round(v * 1000) / 1000;
+// Points in space, [x, y, z]: to, the one k of the way from a to b
+const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2]), to: (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], unit: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, far: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) };
 const fmtDur = d => !isFinite(d) ? 'live' : `${Math.floor(d / 60)}:${(d % 60).toFixed(1).padStart(4, '0')}`;
 
 /* ---------- keys ---------- */

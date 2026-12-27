@@ -338,14 +338,16 @@ void main() {
 function startFade(z, dur, scene = null) {
   if (!(dur > 0.01) || !mixer.ok) { z._fade = null; return; }
   const frozen = !!z._fade && mixer.freeze(z); // a fade is already running: continue from exactly what the zone shows now
-  z._fade = { from: frozen ? null : cloneLayers(z.layers), start: clockT, dur, scene };
+  z._fade = { from: frozen ? null : cloneLayers(z.layers), start: clockT, dur, scene, own: byFixture(z) };   // (own: what it fades from has points of its own)
 }
 // Change a zone to one of its scenes, crossfading over fade seconds (0 cuts)
 function recallScene(z, sc, fade) {
   startFade(z, fade, sc.id);
   z.layers = cloneLayers(sc.layers).map(L => Object.assign(L, { src: srcById(L.src) ? L.src : null }));
-  z.scene = sc.id; z._tlAnim = false; z._stopping = null;
+  z.scene = sc.id; z._stopping = null;
 }
+// The same by itself, not by hand: a playlist's, a cue's or the timeline's (autoOf)
+function autoScene(z, sc, fade) { recallScene(z, sc, fade); Object.assign(autoOf(z), { scene: sc.id, sceneAt: ++moment, by: z._by, moved: null }); }
 // Play a source in a layer of the selected zone (the selected layer by default), crossfading over the transition time
 function loadSource(id, L = selLayer()) {
   const z = selZone();
@@ -372,10 +374,12 @@ function renderLook(layers, slot, z) {
   const level = zoneFollows(z) ? macrosOf(z).intensity.v : 1;   // the zone's Intensity macro, on scenes
   for (const L of layers) {
     if (!L.on || !(L.opacity > 0)) continue;
-    const c = renderSource(srcById(L.src), L, z.w, z.h, z);
+    const src = srcById(L.src), mine = slot === 0 && preview && preview.layer === L, apart = mine && zoneRoom.has(z.id) && src && BY_FIXTURE.has(src.kind);
+    if (apart && viewFrame()) largeDots(() => drawPreview(renderSource(src, L, z.w, z.h, z), z));
+    const c = renderSource(src, L, z.w, z.h, z);
     if (!c) continue;
     // the layer's see-through colours drawn once, for the mixer and for its preview
-    const shows = slot === 0 && preview && preview.layer === L && drawPreview(c, z), A = alphaDraw;
+    const shows = mine && !apart && drawPreview(c, z), A = alphaDraw;
     let a = null;
     mixer.layer(slot, c, BLEND_IDX[L.blend] || 0, L.opacity * level, A && (() => (a = A())));
     if (shows && a) previewAlpha(a, z);
@@ -418,8 +422,9 @@ function previewAlpha(a, z) {
 function zonePicture(z, w, hh, fresh) {
   if (!mixer.ok || mixer.lost()) return null;
   const i = project.zones.indexOf(z);
-  // (drawn now: a zone the output leaves out, or other layers than it shows, as a scene's own; the next frame draws it again)
-  if (fresh || (i >= 0 && hiddenZone(i))) { renderLook(z.layers, 0, z); mixer.zone(z, null, 1); }
+  // (drawn now: a zone the output leaves out, or other layers than it shows, as a scene's own, or its fixtures' dots as large as
+  // they go; the next frame draws it again)
+  if (fresh || zoneRoom.has(z.id) || (i >= 0 && hiddenZone(i))) { largeDots(() => renderLook(z.layers, 0, z)); mixer.zone(z, null, 1); }
   return mixer.grab(z, w, hh);
 }
 function renderContent() {
@@ -431,8 +436,8 @@ function renderContent() {
   // The crossfader's zones: the lower one is laid on whole where the upper one covers it, so the upper one's level
   // (x) alone mixes the two there, and the light stays even across the fade (not darker in the middle)
   const xf = xfZones(), zs = project.zones, lo = xf && (zs.indexOf(xf[0]) < zs.indexOf(xf[1]) ? xf[0] : xf[1]), up = xf && (lo === xf[0] ? xf[1] : xf[0]);
-  // a zone mapped from space: the LEDs take their colours zone by zone, not off the canvas (mixer.leds)
-  const byZone = mapped() && mixer.leds(project.fixtures.reduce((n, f) => n + f._n, 0), `${geomVersion}.${mapVersion}${lo ? `|${lo.id}|${up.id}` : ''}`, W => zonePoints(W, lo, up));
+  // a zone mapped from space, or with points of its own: the LEDs take their colours zone by zone, not off the canvas (mixer.leds)
+  const byZone = zoneMaps.size > 0 && mixer.leds(project.fixtures.reduce((n, f) => n + f._n, 0), `${geomVersion}.${mapVersion}${lo ? `|${lo.id}|${up.id}` : ''}`, W => zonePoints(W, lo, up));
   zs.forEach((z, i) => {
     let t = 1;
     if (z._fade) { t = (clockT - z._fade.start) / z._fade.dur; if (t >= 1) { z._fade = null; syncMedia(); } }

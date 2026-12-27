@@ -216,7 +216,7 @@ try:
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection()"); frame()
     i = pg.locator('#rightBody input[aria-label="Length in space"]'); was = i.input_value(); i.fill('100'); i.press('Enter'); frame(); L = ev("(() => { const f = project.fixtures.find(f => f.name === 'Top front'); return [f.a3, f.b3]; })()")
     check("a strip's length typed: from its start, the same way", was == '400' and L == [[-200, 200, 200], [-100, 200, 200]], [was, L]); ev("undo()"); frame()
-    check("its pitch in space beside it", 'pitch 13.79' in ' '.join(pg.inner_text('#rightBody').split()), ev("project.fixtures[0]._n"))
+    check("its pitch is the one in space, in a row of its own with its lock", pg.locator('#rightBody input[aria-label="Pitch"]').input_value() == '13.79' and pg.locator('#rightBody .pitchlock').count() == 1, ev("project.fixtures[0]._n"))
     ev("set3dView(false)"); frame(); H2 = heads(); one_line = ev("(() => { const y = $$('.rotbtns .rotb').map(b => Math.round(b.getBoundingClientRect().top)); return new Set(y).size === 1; })()"); ev("set3dView(true)"); frame()
     check("on the canvas: Arrange and Geometry, and In space as it is placed there; the four turns on one line", all(k in H2 for k in ('arrange', 'geometry', 'in space')) and one_line, [H2, one_line])
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection()"); frame()

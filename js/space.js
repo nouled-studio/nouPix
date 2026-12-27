@@ -144,11 +144,12 @@ function move3(f, d) {
   if (f.p3) { f.p3 = f.p3.map((v, i) => r3(v + d[i % 3])); return; }
   f.t3.x = r3(f.t3.x + d[0]); f.t3.y = r3(f.t3.y + d[1]); f.t3.z = r3(f.t3.z + d[2]);
 }
-// A fixture k times as long along an axis (0 X, 1 Y, 2 Z), what is at c staying there; a dot or a drawing only moves
+// A fixture k times as long along an axis (0 X, 1 Y, 2 Z), what is at c staying there; a dot or a drawing only moves. A strip
+// with its pitch locked gets more or fewer pixels
 function scale3(f, axis, k, c) {
   make3(f);
   const to = v => r3(c + (v - c) * k);
-  if (f.type === 'line') { f.a3[axis] = to(f.a3[axis]); f.b3[axis] = to(f.b3[axis]); return; }
+  if (f.type === 'line') { f.a3[axis] = to(f.a3[axis]); f.b3[axis] = to(f.b3[axis]); fitPitch(f, 'mid'); return; }
   if (f.p3) { f.p3 = f.p3.map((v, i) => (i % 3 === axis ? to(v) : v)); return; }
   f.t3['xyz'[axis]] = to(f.t3['xyz'[axis]]);
 }
@@ -188,15 +189,97 @@ const CUBE_FACES = [   // facing, across, down, and its square in the unfolded c
   { n: [0, -1, 0], a: [1, 0, 0], b: [0, 0, -1], at: [1, 2] },
 ];
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-// Where the pixels drawn in a zone take their colours in it, for the zones mapped from space: by zone, x and y on the canvas
-// for each of a fixture's pixels, NaN for one that isn't the zone's (zoneMaps). The other zones' take them where they are
-// drawn. Worked out again when the layout, a zone or its mapping has changed (freshLayout, asked at each frame)
+// Where the pixels drawn in a zone take their colours in it, for the zones mapped from space (and those with points of their
+// own, below): by zone, x and y on the canvas for each of a fixture's pixels, NaN for one that isn't the zone's (zoneMaps).
+// The other zones' take them where they are drawn. Worked out again when the layout, a zone, its mapping or the kind of
+// content it plays has changed (freshLayout, asked at each frame)
 let zoneMaps = new Map(), mapsKey = '', mapVersion = 0;
 const NO_PLACES = new Float32Array(0);
-const keyOfMaps = () => (mapped() ? project.zones.map(z => [z.id, z.x, z.y, z.w, z.h, z.space ? JSON.stringify(z.space) : ''].join()).join('|') : '');
+const keyOfMaps = () => (project.zones.some(z => mapped(z) || byFixture(z)) ? project.zones.map(z => [z.id, z.x, z.y, z.w, z.h, z.space ? JSON.stringify(z.space) : '', byFixture(z)].join()).join('|') : '');
 function mapZones() {
   mapsKey = keyOfMaps(); mapVersion++;
-  zoneMaps = new Map(project.zones.filter(z => mapped(z)).map(z => [z.id, spaceMap(z)]));
+  zoneMaps = new Map(); zoneRoom = new Map();
+  for (const z of project.zones) {
+    const own = byFixture(z), map = mapped(z) ? spaceMap(z) : own ? drawnMap(z) : null;
+    if (!map || (!mapped(z) && !crowded(z, map))) continue;
+    if (own) ownPoints(z, map);
+    zoneMaps.set(z.id, map);
+  }
+}
+// The Fixture Chase and Fixture Colors give each fixture a colour of its own, drawn in the zone's picture where its pixels take
+// theirs. Two may take them at the same place: one behind the other seen from the front, strips that meet at a corner, two
+// drawn one over the other. So while a zone plays such content each fixture there has points of the picture no other one has:
+// all its pixels a few points to a side, too little to be seen in what else the zone plays. (Not where this GPU can't read the
+// LEDs zone by zone: mixer.leds)
+const BY_FIXTURE = new Set(['chase', 'fxcolor']);
+const byFixture = z => mixer.sampling() && (z.layers.some(L => L.on && L.src && BY_FIXTURE.has((srcById(L.src) || {}).kind)) || !!(z._fade && z._fade.own));
+// The pixels drawn in a zone, where they are drawn, as spaceMap gives them
+function drawnMap(z) {
+  const map = new Map();
+  for (const f of project.fixtures) {
+    const D = f._pts;
+    let at = null;
+    for (let i = 0; D && i < D.length; i += 2) if (D[i] >= z.x && D[i + 1] >= z.y && D[i] < z.x + z.w && D[i + 1] < z.y + z.h) { if (!at) map.set(f, at = new Float32Array(D.length).fill(NaN)); at[i] = D[i]; at[i + 1] = D[i + 1]; }
+  }
+  return map;
+}
+// The pixels of a zone's map by place, in cells of 16 to a side. What it gives is near(x, y, far, f): how far the nearest one is
+// from x, y, across or down, whichever is more (far when none is nearer): of another fixture than f, or, with no f, at another place
+function cellsIn(z, map) {
+  const S = 16, W = Math.ceil(z.w / S), H = Math.ceil(z.h / S), first = new Int32Array(W * H).fill(-1), X = [], Y = [], of = [], next = [];
+  for (const [f, P] of map) for (let i = 0; i < P.length; i += 2) if (P[i] > -Infinity) {
+    const x = P[i] - z.x, y = P[i + 1] - z.y, c = clamp(y / S | 0, 0, H - 1) * W + clamp(x / S | 0, 0, W - 1);
+    next.push(first[c]); first[c] = X.length; X.push(x); Y.push(y); of.push(f);
+  }
+  return (px, py, far, f) => {
+    const x = px - z.x, y = py - z.y, a = x / S | 0, b = y / S | 0;
+    for (let r = 0; far > 1 && (r - 1) * S < far && r <= Math.max(W, H); r++) {   // (ring by ring of cells, outwards)
+      for (let v = Math.max(0, b - r); v <= Math.min(H - 1, b + r); v++) for (let u = a - r; u <= a + r; u += r && Math.abs(v - b) < r ? 2 * r : 1) {
+        if (u >= 0 && u < W) for (let k = first[v * W + u]; k >= 0; k = next[k]) { const d = Math.max(Math.abs(X[k] - x), Math.abs(Y[k] - y)); if (d < far && (f ? of[k] !== f : d > 0)) far = d; }
+      }
+    }
+    return far;
+  };
+}
+// How large the dots of content by fixture are: the space between two as drawn; in a zone mapped from space, between them there
+const dotSize = f => Math.max(2, f._pitch || 4);
+function stepIn(P) {
+  const d = [];
+  for (let i = 2, by = 2 * Math.ceil(P.length / 400); i < P.length; i += by) { const l = Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1]); if (l > 0.5) d.push(l); }
+  return clamp(d.sort((a, b) => a - b)[d.length >> 1] || 8, 3, 40);
+}
+// Whether a fixture's dots reach a pixel of another
+function crowded(z, map) {
+  const near = cellsIn(z, map);
+  for (const [f, P] of map) for (let i = 0, r = dotSize(f) / 2 + 1; i < P.length; i += 2) if (P[i] > -Infinity && near(P[i], P[i + 1], r, f) < r) return true;
+  return false;
+}
+let nearBy = null;   // steps to a side, the shortest first
+let zoneRoom = new Map();   // how large a dot at each of those points may be, by zone and fixture
+function ownPoints(z, map) {
+  const FAR = 24, room = new Map();
+  if (!nearBy) { nearBy = []; for (let y = -FAR; y <= FAR; y++) for (let x = -FAR; x <= FAR; x++) nearBy.push([x, y]); nearBy.sort((a, b) => Math.hypot(...a) - Math.hypot(...b)); }
+  const whose = new Map(), out = (x, y) => x < 0 || y < 0 || x >= z.w || y >= z.h;
+  for (const [f, P] of map) {
+    const at = [];
+    for (let i = 0; i < P.length; i += 2) if (P[i] > -Infinity) { const x = Math.floor(P[i]) - z.x, y = Math.floor(P[i + 1]) - z.y; P[i] = x + z.x + 0.5; P[i + 1] = y + z.y + 0.5; if (!out(x, y)) at.push(x, y); }
+    const free = ([dx, dy]) => { for (let i = 0; i < at.length; i += 2) { const x = at[i] + dx, y = at[i + 1] + dy, g = whose.get(y * z.w + x); if (out(x, y) || (g && g !== f)) return false; } return true; };
+    const [dx, dy] = nearBy.find(free) || nearBy[0];
+    if (dx || dy) for (let i = 0; i < P.length; i++) P[i] += i & 1 ? dy : dx;
+    for (let i = 0; i < at.length; i += 2) { const k = (at[i + 1] + dy) * z.w + at[i] + dx; if (!whose.has(k)) whose.set(k, f); }
+  }
+  // as large as they go without a dot reaching another point, so the picture shows them and each LED still takes its own
+  // fixture's colour (several of a fixture's at one point: one dot)
+  const near = cellsIn(z, map);
+  for (const [f, P] of map) {
+    const most = mapped(z) ? stepIn(P) : dotSize(f), D = new Float32Array(P.length / 2), done = new Set();
+    for (let i = 0; i < P.length; i += 2) {
+      const k = P[i + 1] * 65536 + P[i];
+      if (P[i] > -Infinity && !done.has(k)) { done.add(k); D[i >> 1] = Math.min(most, 2 * near(P[i], P[i + 1], most / 2 + 1) - 1); }
+    }
+    room.set(f, D);
+  }
+  zoneRoom.set(z.id, room);
 }
 function freshLayout() { if (geomDirty) rebuildGeometry(); else if (keyOfMaps() !== mapsKey) mapZones(); }
 const placesIn = (z, f) => { const m = zoneMaps.get(z.id); return (m ? m.get(f) : f._pts) || NO_PLACES; };

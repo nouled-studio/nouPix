@@ -168,6 +168,16 @@ function fixturePitch(f) {
   const L = fixtureLength(f);
   return n > 1 ? L / (f.type === 'circle' && f.sweep >= 359.99 ? n : n - 1) : 20;
 }
+// A strip's two ends where its length counts: in space once it is placed there (its drawing on the canvas is then only a
+// drawing), else as drawn
+const endsOf = f => (f.a3 ? [f.a3, f.b3] : [[f.x1, f.y1, 0], [f.x2, f.y2, 0]]);
+function setEnds(f, a, b) {
+  if (f.a3) { f.a3 = a.map(r3); f.b3 = b.map(r3); } else [f.x1, f.y1, f.x2, f.y2] = [a[0], a[1], b[0], b[1]].map(r3);
+}
+// The point L from a on the way to b (to the right when they are at the same place)
+const onTheWay = (a, b, L) => { const d = v3.far(a, b); return d ? v3.to(a, b, L / d) : [a[0] + L, a[1], a[2]]; };
+// The space between a fixture's pixels as its lock keeps it: a strip's in space, once it is placed there
+const pitchOf = f => (f.type === 'line' && f.a3 && pixelCount(f) > 1 ? v3.far(f.a3, f.b3) / (pixelCount(f) - 1) : fixturePitch(f));
 // A fixture with its pitch locked keeps the spacing between its pixels (f.pitchLock): its pixel count follows its
 // length, and its length snaps to whole pixels. Strips, circles and arcs; on an oval the lock waits, unused.
 const MAX_FX_PIXELS = 20000;
@@ -181,13 +191,10 @@ function fitPitch(f, keep = 'start') {
   const p = lockedPitch(f);
   if (!p) return;
   if (f.type === 'line') {
-    const dx = f.x2 - f.x1, dy = f.y2 - f.y1, L = Math.hypot(dx, dy), ux = L ? dx / L : 1, uy = L ? dy / L : 0;
-    const n = clamp(Math.round(L / p) + 1, 2, MAX_FX_PIXELS), L2 = p * (n - 1);
-    if (keep === 'end') { f.x1 = r3(f.x2 - ux * L2); f.y1 = r3(f.y2 - uy * L2); }
-    else if (keep === 'mid') {
-      const mx = (f.x1 + f.x2) / 2, my = (f.y1 + f.y2) / 2;
-      f.x1 = r3(mx - ux * L2 / 2); f.y1 = r3(my - uy * L2 / 2); f.x2 = r3(mx + ux * L2 / 2); f.y2 = r3(my + uy * L2 / 2);
-    } else { f.x2 = r3(f.x1 + ux * L2); f.y2 = r3(f.y1 + uy * L2); }
+    const [a, b] = endsOf(f), L = v3.far(a, b), n = clamp(Math.round(L / p) + 1, 2, MAX_FX_PIXELS), L2 = p * (n - 1);
+    if (f.a3 && n === f.pixels && Math.abs(L - L2) < 0.005) return;   // (its drawing changed, not its length in space)
+    const from = keep === 'start' ? a : onTheWay(a, b, keep === 'end' ? L - L2 : (L - L2) / 2);
+    if (keep === 'end') setEnds(f, from, b); else setEnds(f, from, onTheWay(from, b, L2));
     f.pixels = n;
   } else if (clamp(f.sweep, 1, 360) >= 359.99) {
     const n = clamp(Math.round(2 * Math.PI * f.r / p), 3, MAX_FX_PIXELS);
@@ -203,13 +210,11 @@ function fitPitch(f, keep = 'start') {
 }
 // n pixels at the fixture's pitch (locked or not): a strip's end moves along its direction, a full circle's radius
 // changes, an arc's sweep grows or shrinks from its end. A locked fixture then snaps to whole pixels.
-function setPixelsAtPitch(f, n, p = lockedPitch(f) || fixturePitch(f)) {
+function setPixelsAtPitch(f, n, p = lockedPitch(f) || pitchOf(f)) {
   n = clamp(Math.round(n), 1, MAX_FX_PIXELS);
   if (!(p > 0)) return;
-  if (f.type === 'line') {
-    const a = Math.atan2(f.y2 - f.y1, f.x2 - f.x1), L = p * Math.max(1, n - 1);
-    f.x2 = r3(f.x1 + Math.cos(a) * L); f.y2 = r3(f.y1 + Math.sin(a) * L);
-  } else if (f.type === 'circle' && !isOval(f)) {
+  if (f.type === 'line') { const [a, b] = endsOf(f); setEnds(f, a, onTheWay(a, b, p * Math.max(1, n - 1))); }
+  else if (f.type === 'circle' && !isOval(f)) {
     if (clamp(f.sweep, 1, 360) >= 359.99) f.r = r3(Math.max(0.5, Math.max(3, n) * p / (2 * Math.PI)));
     else f.sweep = r3(clamp(Math.max(1, n - 1) * p / f.r * 180 / Math.PI, 1, 359));
   } else return;

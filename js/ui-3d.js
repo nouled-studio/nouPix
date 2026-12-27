@@ -27,8 +27,23 @@ function fit3d() {
   for (const { _p3: P } of list) for (let j = 0; j < P.length; j += 3) far = Math.max(far, Math.hypot(P[j] - x, P[j + 1] - y, P[j + 2] - z));
   C.t = B.c.slice();
   C.dist = Math.max(200, far * 2.9);
-  C.n = project.fixtures.length;
+  known3(C);
   redrawStage();
+}
+// The fixtures this view hasn't had yet (it remembers them by their ids; asked at each drawing, looked for when the list changed)
+function known3(C) {
+  if (C.of === project.fixtures && C.n === project.fixtures.length) return [];
+  if (!C.ids) C.ids = new Set();
+  const news = project.fixtures.filter(f => !C.ids.has(f.id));
+  for (const f of news) C.ids.add(f.id);
+  C.of = project.fixtures; C.n = project.fixtures.length;
+  return news;
+}
+// Whether all of the box around these is on the screen
+function seen3(C, list) {
+  const B = bounds3(list), M = camM(C);
+  for (let k = 0; B && k < 8; k++) { const [x, y, d] = proj3(C, M, [0, 1, 2].map(q => (k >> q & 1 ? B.hi : B.lo)[q])); if (!(d > 0 && x >= 0 && y >= 0 && x <= VW && y <= VH)) return false; }
+  return true;
 }
 function setCamView(v) { const C = cam3(); [C.yaw, C.pitch] = CAM_VIEWS[v]; redrawStage(); }
 // The camera's turn: about Y by -yaw, then about X by pitch (as Frontal projects, space.js)
@@ -101,8 +116,10 @@ function linePath3(f, sp, n, r) {
 }
 function draw3d() {
   const C = cam3();
-  // fixtures added: all of them in view (removing some leaves the view where it is)
-  if (C.n !== project.fixtures.length) { if (project.fixtures.length > (C.n || 0)) fit3d(); else C.n = project.fixtures.length; }
+  // fixtures added: the rig in view, when it is the first or some can't be seen. Copies beside what is worked on, others
+  // removed or brought back by an undo leave the view where it is
+  const news = known3(C);
+  if (news.length && (news.length === project.fixtures.length || !seen3(C, news))) fit3d();
   const M = camM(C);
   const { list: shown, B } = project3(C, M);
   pick3 = shown;
@@ -532,7 +549,7 @@ function move3d(e, sx, sy) {
     p = hit ? hit.e.p.slice() : p.map(grid);
     back3(d.f, d.orig); make3(d.f);
     d.f[d.k] = p.map(r3);
-    d.snapped = !!hit;
+    fitPitch(d.f, d.k === 'a3' ? 'end' : 'start');   // (its pitch locked, the end lands on a whole pixel, as on the canvas)
     markGeom(); syncInspector(); redrawStage();
   }
 }
@@ -801,7 +818,9 @@ function mappingSection() {
   } }, 'Use the 3D view')));
   if (m.id !== 'layout' && m.id !== 'frontal') rows.push(sliderRow(m.id === 'cylinder' || m.id === 'sphere' ? 'Seam' : 'Turn', S, 'turn', { min: -180, max: 180, step: 1, wrap: true, fmt: v => Math.round(v) + '°', onInput: live, onCommit: hard }));
   if (m.id !== 'layout') rows.push(sliderRow('Scale', S, 'scale', { min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2) + '×', onInput: live, onCommit: hard }));
-  return sec(null, ...rows);
+  const el = sec(null, ...rows);
+  if (mappingLocked()) lockPanel(el);
+  return el;
 }
 
 /* ---------- + Add 3D: ready-made shapes ---------- */
@@ -845,16 +864,14 @@ const long3 = f => { const P = f.closed && !f.each ? f.p3.concat(f.p3.slice(0, 3
 // its two ends and its length, a drawing by its place and turn, anything else, several or a path, by the box around it
 function space3Section(sel) {
   if (!sel.length || !(in3d() || sel.some(has3))) return null;
-  const kids = [], one = sel.length === 1 ? sel[0] : null, live = () => { markGeom(); redrawStage(); };
+  const kids = [], one = sel.length === 1 ? sel[0] : null, live = () => { markGeom(); syncInspector(); redrawStage(); };
   const o = { onInput: live, onCommit: () => commit({ lists: false }), step: 1 };
   const xyz = (obj, label, extra, letters = ['X', 'Y', 'Z']) => row(label, ...['x', 'y', 'z'].map((k, q) => numInput(obj, k, Object.assign({ prefix: letters[q], aria: `${label} ${letters[q]}`, fmt: short3 }, o, extra))));
   const three = (get, set) => ({ get x() { return get(0); }, set x(v) { set(0, v); }, get y() { return get(1); }, set y(v) { set(1, v); }, get z() { return get(2); }, set z(v) { set(2, v); } });
   if (one && one.type === 'line') {
-    const end = k => one[k] || (k === 'a3' ? toWorld(one.x1, one.y1) : toWorld(one.x2, one.y2)), at = k => three(q => r3(end(k)[q]), (q, v) => { make3(one); one[k][q] = v; });
-    const S = { get length() { return r3(v3.far(end('a3'), end('b3'))); }, set length(v) { make3(one); const l = v3.far(one.a3, one.b3); if (l > 0) one.b3 = v3.to(one.a3, one.b3, v / l).map(r3); } };
-    const pitch = h('span', { class: 'readonly' }), say = () => { pitch.textContent = one._n > 1 ? `pitch ${fmtV(r3(S.length / (one._n - 1)))}` : ''; };
-    say(); binders.push(say);
-    kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(S, 'length', { ...o, min: 0.1, aria: 'Length in space', onInput: () => { live(); syncInspector(); } }), pitch));
+    const end = k => one[k] || (k === 'a3' ? toWorld(one.x1, one.y1) : toWorld(one.x2, one.y2)), at = k => three(q => r3(end(k)[q]), (q, v) => { make3(one); one[k][q] = v; fitPitch(one, k === 'a3' ? 'end' : 'start'); });
+    const S = { get length() { return r3(v3.far(end('a3'), end('b3'))); }, set length(v) { make3(one); setEnds(one, one.a3, onTheWay(one.a3, one.b3, v)); fitPitch(one); } };
+    kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(S, 'length', { ...o, min: 0.1, aria: 'Length in space' })));
   } else if (one && !one.p3) {
     // its position (x, y, z) or its rotation (rx, ry, rz) as X, Y, Z; lying flat it reads where it is drawn, unturned
     const T = keys => three(q => r3(one.t3 ? one.t3[keys[q]] : keys[q] === 'x' || keys[q] === 'y' ? toWorld(...center2(one))[q] : 0), (q, v) => { make3(one); one.t3[keys[q]] = v; });
@@ -865,7 +882,7 @@ function space3Section(sel) {
     // number typed starts from how it was before
     const list = one ? sel : sel.filter(f => !f.locked), Z = [0, 0, 0], box = () => bounds3(sel) || { lo: Z, hi: Z, c: Z, size: Z };
     let was = null;
-    const from = () => was || (was = { B: box(), of: list.map(keep3) }), done = { onInput: () => { markGeom(); rebuildGeometry(); redrawStage(); }, onCommit: () => { was = null; commit({ lists: false }); } };
+    const from = () => was || (was = { B: box(), of: list.map(keep3) }), done = { onInput: () => { markGeom(); rebuildGeometry(); syncInspector(); redrawStage(); }, onCommit: () => { was = null; commit({ lists: false }); } };
     if (!sel.every(f => f._p3)) rebuildGeometry();
     kids.push(xyz(three(q => r3(box().c[q]), (q, v) => { const W = from(), d = Z.slice(); d[q] = v - W.B.c[q]; list.forEach((f, i) => { back3(f, W.of[i]); move3(f, d); }); }), 'Position', done));
     if (sel.every(f => f.type === 'line' || f.type === 'dot' || f.p3)) {

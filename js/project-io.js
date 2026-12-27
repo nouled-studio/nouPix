@@ -369,7 +369,7 @@ function fixMidi(m) {
 }
 
 /* ---------- history + persistence ---------- */
-const hist = { stack: [], idx: -1 };
+const hist = { stack: [], at: [], idx: -1 };   // (at: when each step was made, as autoOf counts)
 function serialize(withGuide = true) {
   return JSON.stringify(project, (k, v) => {
     if (k.startsWith('_')) return undefined;
@@ -380,23 +380,26 @@ function serialize(withGuide = true) {
 function pushHistory() {
   keepScenes();   // the scenes playing take what was changed in their contents first, in the same step of undo
   const s = serialize(false);
-  if (hist.stack[hist.idx] === s) return;
-  hist.stack.splice(hist.idx + 1);
-  hist.stack.push(s);
+  // nothing changed, unless a hand has just put a zone back from where the show had taken it: that is a step too
+  const at = hist.at[hist.idx] || 0, back = z => z._auto && (z._auto.sceneAt > at && z._auto.scene !== z.scene || z._auto.levelAt > at && z._auto.level !== z.opacity);
+  if (hist.stack[hist.idx] === s && !project.zones.some(back)) { hist.at[hist.idx] = ++moment; return; }
+  hist.stack.splice(hist.idx + 1); hist.at.length = hist.stack.length;
+  hist.stack.push(s); hist.at.push(++moment);
   // 150 steps; fewer of a project of very many pixels, megabytes each
   let i = hist.stack.length, size = 0;
   while (i > 0 && (size += hist.stack[i - 1].length) < 1.5e8 && hist.stack.length - i < 150) i--;
-  hist.stack.splice(0, Math.min(i, hist.stack.length - 2));
+  i = Math.min(i, hist.stack.length - 2);
+  hist.stack.splice(0, i); hist.at.splice(0, i);
   hist.idx = hist.stack.length - 1;
   updateUndoButtons();
   remoteChanged();
 }
-function restore(s) {
+// Another copy of the project: a step of undo, made at a moment, or a device's
+function restore(s, at = null) {
   const guide = project.guide;
   const p = hydrate(JSON.parse(s));
   if (p.guide && !p.guide.src && guide) p.guide.src = guide.src;
-  // Playlists carry on. While one plays, the zone's look is the playlist's: an older copy (an undo, a device a step
-  // behind) doesn't take it back to an earlier scene. Changes to the layers of the scene playing do come in.
+  // Playlists carry on
   const before = new Map(project.zones.map(z => [z.id, z]));
   for (const z of p.zones) {
     const o = before.get(z.id), q = o && o._play, pl = q && playlistOf(z, q.list);
@@ -404,27 +407,47 @@ function restore(s) {
     const was = playingList(o), st = was && was.steps[q.i], i = st ? pl.steps.findIndex(x => x.id === st.id) : -1;
     if (i >= 0) q.i = i; else if (q.i >= pl.steps.length) q.i = pl.steps.length - 1;   // the step playing stays the one playing
     z._play = q;
-    if (!REMOTE_CLIENT && q.on && z.scene !== o.scene) { z.layers = o.layers; z.scene = o.scene; }
   }
+  if (!REMOTE_CLIENT) for (const z of p.zones) if (before.has(z.id)) showGoesOn(z, before.get(z.id), at);
   // zones that fade and that the undo does not change carry on fading
   const fading = new Map(project.zones.filter(z => z._fade).map(z => [z.id, z]));
   for (const z of p.zones) { const o = fading.get(z.id); if (o && JSON.stringify(o.layers) === JSON.stringify(z.layers)) z._fade = o._fade; }
   // folding a group in the list is not an edit: undo leaves groups folded or unfolded as they are
   for (const g of p.groups) { const o = project.groups.find(x => x.id === g.id); if (o) g.open = o.open; }
-  // the macros are live controls, like the master on a desk: an undo, or a device's copy, leaves them where they are
-  p.macros = project.macros;
+  // the master and the macros are live controls, as on a desk: an undo, or a device's copy, leaves them where they are
+  p.macros = project.macros; p.settings.master = project.settings.master;
   // each zone's too; a zone that goes with this keeps them for when it comes back, one that comes back takes them
   for (const z of project.zones) if (!p.zones.some(x => x.id === z.id)) keepGoneMacros(z);
   for (const z of p.zones) { const m = (before.get(z.id) || {}).macros || goneMacros.get(z.id); if (m) z.macros = m; }
   project = p;
+  tlAgain();
   ui.selRot = null;   // a selection's turned frame belonged to the geometry being replaced
   ui.sel = new Set([...ui.sel].filter(id => fxById(id)));
   markGeom(); markPatch(); rebuildGeometry();
   renderAll(); saveSoon();
   remoteChanged();   // an undo is a change for the other devices too
 }
-function undo() { if (hist.idx > 0) { hist.idx--; restore(hist.stack[hist.idx]); updateUndoButtons(); } }
-function redo() { if (hist.idx < hist.stack.length - 1) { hist.idx++; restore(hist.stack[hist.idx]); updateUndoButtons(); } }
+// The show goes on in a zone (o) that another copy of it (z) replaces: the scene, the stop, the level and the controls that a
+// playlist, a cue or the timeline brought by themselves (autoOf) stay where they came after that copy was made. A device's copy
+// doesn't say when: they stay where they are what the zone shows now. Everything else comes in, also what that copy has changed
+// in the scene playing
+function showGoesOn(z, o, at) {
+  const A = o._auto;
+  Object.assign(z, { _auto: A, _by: o._by, _stopping: o._stopping });
+  if (!A) return;
+  if (at != null ? A.levelAt > at : A.level === o.opacity) Object.assign(z, { opacity: A.level, _lvl: o._lvl });
+  if (A.sceneAt && (at != null ? A.sceneAt > at : A.scene === o.scene && (A.scene ? z.scene !== o.scene && (!z.scene || o.scenes.some(s => s.id === z.scene)) : !o.layers.length))) {
+    const sc = A.scene && z.scenes.find(s => s.id === A.scene);
+    if (sc || !A.scene) { z.layers = sc ? cloneLayers(sc.layers) : []; z.scene = A.scene; }
+    else if (o.scene === A.scene) { z.layers = o.layers; z.scene = null; }   // (a scene that copy doesn't have)
+  }
+  // a scene picked by hand, undone: the zone is the show's again
+  if (A.scene && z.scene === A.scene && o.scene !== A.scene) { z._by = A.by === 'tl' && !tl.playing ? null : A.by; if (A.by === 'tl') tl.free.delete(z.id); }
+  const sc = z.scenes.find(s => s.id === z.scene);
+  if (sc && sameContents(sc.layers, z.layers)) eachMoved(z, z.layers, sc.layers, (L, was, src, ctl, v, t) => { if (at != null ? t > at : sameVal((L.params[src] || {})[ctl], was)) setParam(L, { id: src }, ctl, v); });
+}
+function undo() { takeSoft(); if (hist.idx > 0) { hist.idx--; restore(hist.stack[hist.idx], hist.at[hist.idx] || 0); updateUndoButtons(); } }
+function redo() { takeSoft(); if (hist.idx < hist.stack.length - 1) { hist.idx++; restore(hist.stack[hist.idx], hist.at[hist.idx] || 0); updateUndoButtons(); } }
 // The project is saved in the browser after every change. The guide image can be megabytes, so it is kept
 // under its own key and written only when it changes, not with every edit or scene change.
 let saveWarned = false, bigWarned = false, guideKept;
@@ -449,8 +472,13 @@ function commit(o) {
   if (!(o && o.lists === false)) { renderFxList(); renderDock(); }
   saveSoon();
 }
-const commitSoft = debounce(() => { pushHistory(); saveSoon(); renderFxList(); }, 350);
+// A change still on its way (a slider, a field, a scene picked): its step of undo once nothing more has come for a moment, or
+// at once when something is undone or redone meanwhile
+let softOn = false;
+function takeSoft() { if (softOn) { softOn = false; pushHistory(); saveSoon(); renderFxList(); } }
+const takeSoon = debounce(takeSoft, 350), commitSoft = () => { softOn = true; takeSoon(); };
 function loadProject(p, { resetView = true } = {}) {
+  tlForget(); cuesForget();   // (what played was the one open before)
   project = hydrate(p);
   ui.selRot = null;
   pruneRuntimes();
@@ -459,7 +487,7 @@ function loadProject(p, { resetView = true } = {}) {
   loadGuide();
   markGeom(); markPatch(); rebuildGeometry(); computePatch();
   if (resetView) ui.fitted = false;
-  hist.stack = []; hist.idx = -1; pushHistory();
+  hist.stack = []; hist.at = []; hist.idx = -1; pushHistory();
   // a playlist set to play when the project opens starts with the first frame (on the main window)
   if (!REMOTE_CLIENT) for (const z of project.zones) { const pl = z.playlists.find(x => x.autoplay && x.steps.length); if (pl) z._play = { list: pl.id, on: true, i: -1, start: 0, done: 0, manual: null, ended: false }; }
   // and a scene set to play when the project opens, in a zone without such a playlist, at once

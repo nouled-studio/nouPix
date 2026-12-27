@@ -6,8 +6,6 @@
 // (`flatFaces`); small ones that come in numbers are dots, any other keeps the edges where its faces fold (import3d.js).
 // Nothing of the page in it, so it runs on made-up meshes in tests.
 
-const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-  len: a => Math.hypot(a[0], a[1], a[2]), to: (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], unit: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, far: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) };
 
 // A direction at right angles to one
 const across = n => v3.unit(v3.cross(n, Math.abs(n[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0]));
