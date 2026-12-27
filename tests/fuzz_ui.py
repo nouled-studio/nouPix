@@ -29,23 +29,37 @@ BROKEN = r"""() => {
 }"""
 SHAPES = ["cube", "pyramid", "arches", "rings", "column", "spiral", "dome", "tubes"]
 def in_space(pg):
-    """one action in the 3D view: a shape added, another mapping, a handle or anything else dragged, orbited, panned, zoomed"""
-    if not pg.evaluate("in3d()"): pg.evaluate("set3dView(true)")
-    k, box = rnd.random(), pg.locator("#view").bounding_box()
-    if k < 0.15:
+    """one action in the 3D, alone or beside the 2D: a shape added, another mapping, a scene stored, played or given it, something
+    drawn, a handle or anything else dragged, orbited, panned, zoomed"""
+    if not pg.evaluate("shows3()") or rnd.random() < 0.1: pg.evaluate("v => set3dView(v)", rnd.choice([True, "both"]))
+    k, box = rnd.random(), pg.locator("#view3" if pg.evaluate("sideBySide()") else "#view").bounding_box()
+    anywhere = lambda: (box["x"] + rnd.uniform(20, box["width"] - 20), box["y"] + rnd.uniform(20, box["height"] - 20))
+    if k < 0.12:
         s = rnd.choice(SHAPES); pg.evaluate("s => { if (project.fixtures.length < 250) addShape(s, {}); }", s); return f"3D shape {s}"
-    if k < 0.3:
+    if k < 0.24:
         m = rnd.choice(["layout", "flat", "view", "cylinder", "sphere"]); pg.evaluate("m => { if (selZone()) setSpace({ map: m === 'view' ? 'flat' : m, axis: m === 'view' ? m : 'y' }); }", m); return f"mapping {m}"
-    if k < 0.36: pg.evaluate("() => { ui.showWiring = !ui.showWiring; redrawStage(); }"); return "3D wiring"
-    if k < 0.42: pg.keyboard.press(rnd.choice(["r", "Shift+R", "ArrowUp", "PageUp", "PageDown", "f"])); return "3D key"
-    hs = pg.evaluate("(() => { const r = cv.getBoundingClientRect(); return handles3.map(h => (h.kind === 'end' ? [h.x, h.y] : h.kind === 'axis' ? [h.x1, h.y1] : h.near.length ? h.near[0] : null)).filter(Boolean).map(p => [r.left + p[0], r.top + p[1]]); })()") if k < 0.62 else []
-    x0, y0 = rnd.choice(hs) if hs else (box["x"] + rnd.uniform(20, box["width"] - 20), box["y"] + rnd.uniform(20, box["height"] - 20))
+    if k < 0.36:   # scenes, each with its mapping: the fixtures on their way from one to the next
+        what = rnd.choice(["storeScene(z)", "saveSpace(z)", "drawAsMapped(z)", "undo()"] + ["if (z.scenes.length) goScene(z, z.scenes[Math.floor(r * z.scenes.length)])"] * 4)
+        pg.evaluate("([js, r]) => { const z = selZone(); if (z) (0, eval)('(z, r) => {' + js + '}')(z, r); }", [what, rnd.random()]); return f"3D scene {what[:14]}"
+    if k < 0.4: pg.evaluate("() => { ui.showWiring = !ui.showWiring; redrawStage(); }"); return "3D wiring"
+    if k < 0.45: pg.keyboard.press(rnd.choice(["r", "Shift+R", "ArrowUp", "PageUp", "PageDown", "f"])); return "3D key"
+    if k < 0.6:   # a tool: drawn from one place to another, or point by point
+        t = rnd.choice("lmcdpn"); pg.keyboard.press(t)
+        for i in range(1 if t in "lmcd" else rnd.randint(1, 4)):
+            pg.mouse.move(*anywhere()); pg.mouse.down()
+            if rnd.random() < 0.6: pg.mouse.move(*anywhere(), steps=3)
+            pg.mouse.up()
+            if rnd.random() < 0.15: pg.keyboard.press(rnd.choice(["Backspace", "Control+z"]))
+        end = rnd.choice(["Enter", "Escape", "v", "dbl"]); pg.mouse.dblclick(*anywhere()) if end == "dbl" else pg.keyboard.press(end)
+        return f"3D tool {t}"
+    hs = pg.evaluate("(() => { const r = pane3().cv.getBoundingClientRect(); return handles3.map(h => (h.kind === 'end' || h.kind === 'point' ? [h.x, h.y] : h.kind === 'axis' ? [h.x1, h.y1] : h.near.length ? h.near[0] : null)).filter(Boolean).map(p => [r.left + p[0], r.top + p[1]]); })()") if k < 0.78 else []
+    x0, y0 = rnd.choice(hs) if hs else anywhere()
     button = "left" if hs or rnd.random() < 0.7 else "right"
     pg.mouse.move(x0, y0); pg.mouse.down(button=button); pg.mouse.move(x0 + rnd.uniform(-150, 150), y0 + rnd.uniform(-100, 100), steps=4); pg.mouse.up(button=button)
     if rnd.random() < 0.2: pg.mouse.dblclick(x0, y0)
     if rnd.random() < 0.2: pg.mouse.wheel(0, rnd.choice([-300, 300]))
     return f"3D {'handle' if hs else 'drag ' + button}"
-log, broken = [], []
+log, broken, told, t0, LOUD = [], [], 0, time.time(), os.environ.get("FUZZ_LOG")   # (FUZZ_LOG=1: each step told as it goes)
 with sync_playwright() as p:
     br = p.chromium.launch(args=CHROME_ARGS); pg = br.new_page(viewport={"width": 1440, "height": 900})
     errs = []; pg.on("pageerror", lambda e: errs.append(("pageerror", str(e)[:300], len(log))))
@@ -117,6 +131,7 @@ with sync_playwright() as p:
             time.sleep(0.03)
         except Exception as e:
             log.append(f"(action failed: {str(e)[:80]})")
+        if LOUD and len(log) > told: told = len(log); print(f"{time.time() - t0:6.1f} s  {step:3}  {log[-1]}", flush=True)
     time.sleep(1.5)
     alive = pg.evaluate("() => new Promise(r => { const f0 = olm.frameIndex; setTimeout(() => r(olm.frameIndex > f0), 800); })")
     integ = pg.evaluate("""() => { const P = olm.project, u = a => a.length - new Set(a).size, fx = new Set(P.fixtures.map(f => f.id));
@@ -125,6 +140,9 @@ with sync_playwright() as p:
         currentSceneMissing: P.zones.filter(z => z.scene && !z.scenes.some(s => s.id === z.scene)).length,
         patchedTwice: u(P.controllers.flatMap(c => c.chains.flat())), patchedMissing: P.controllers.flatMap(c => c.chains.flat()).filter(id => !fx.has(id)).length,
         patchedBadGeometry: P.fixtures.filter(f => ['x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'ry', 'w', 'h', 'rot', 'start'].some(k => k in f && !(f.type === 'matrix' && k === 'start') && !Number.isFinite(f[k])) || (f.pts && f.pts.some(v => !Number.isFinite(v))) || !(f._pts && Array.from(f._pts).every(Number.isFinite))).length }; }""")
+    # each LED somewhere, whatever the way; each scene's mapping one there is
+    lost = pg.evaluate("() => { freshLayout(); return [project.fixtures.filter(f => !f._at || f._at.length !== f._pts.length || !f._at.every(Number.isFinite)).length, project.zones.flatMap(z => z.scenes).filter(s => s.space && !SPACE_MAPS.some(m => m.id === s.space.map)).length, panesShown().filter(p => !(p.w > 0)).length]; }")
+    if any(lost): broken.append((f"LEDs nowhere, scenes with no such mapping, views without a size: {lost}", len(log)))
     br.close()
 bridge.terminate(); bridge.communicate()
 drags = sum(1 for l in log if l.startswith("drag ")); failed = sum(1 for l in log if l.startswith("(action failed"))

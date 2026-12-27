@@ -178,9 +178,11 @@ function setEnds(f, a, b) {
 const onTheWay = (a, b, L) => { const d = v3.far(a, b); return d ? v3.to(a, b, L / d) : [a[0] + L, a[1], a[2]]; };
 // The space between a fixture's pixels as its lock keeps it: a strip's in space, once it is placed there
 const pitchOf = f => (f.type === 'line' && f.a3 && pixelCount(f) > 1 ? v3.far(f.a3, f.b3) / (pixelCount(f) - 1) : fixturePitch(f));
+const MAX_FX_PIXELS = 20000;
+// As many pixels as something this long is drawn with: one every 10, no more than a fixture may have, however far out one draws
+const drawnPixels = (length, least, more = 0) => clamp(Math.round(length / 10) + more, least, MAX_FX_PIXELS);
 // A fixture with its pitch locked keeps the spacing between its pixels (f.pitchLock): its pixel count follows its
 // length, and its length snaps to whole pixels. Strips, circles and arcs; on an oval the lock waits, unused.
-const MAX_FX_PIXELS = 20000;
 function lockedPitch(f) {
   return f.pitchLock > 0 && (f.type === 'line' || (f.type === 'circle' && !isOval(f))) ? f.pitchLock : 0;
 }

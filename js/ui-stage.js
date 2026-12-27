@@ -1076,13 +1076,14 @@ function dragHandle(f, o, hd, x, y, e, snap = snapV) {
 }
 function draftFrom(type, x0, y0, x1, y1, e) {
   const d = newFixture(type);
-  if (type === 'line') Object.assign(d, { x1: x0, y1: y0, x2: x1, y2: y1, pixels: Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 10) + 1) });
+  if (type === 'line') Object.assign(d, { x1: x0, y1: y0, x2: x1, y2: y1, pixels: drawnPixels(Math.hypot(x1 - x0, y1 - y0), 2, 1) });
   if (type === 'dot') Object.assign(d, { cx: x1, cy: y1 });   // it follows the pointer while dragging
-  if (type === 'circle') { const r = Math.max(4, Math.hypot(x1 - x0, y1 - y0)); Object.assign(d, { cx: x0, cy: y0, r, pixels: Math.max(3, Math.round(2 * Math.PI * r / 10)) }); }
+  if (type === 'circle') { const r = Math.max(4, Math.hypot(x1 - x0, y1 - y0)); Object.assign(d, { cx: x0, cy: y0, r, pixels: drawnPixels(2 * Math.PI * r, 3) }); }
   if (type === 'matrix') {
     let w = Math.abs(x1 - x0), hh = Math.abs(y1 - y0);
     if (e && e.shiftKey) w = hh = Math.max(w, hh);
-    Object.assign(d, { cx: x0 + Math.sign(x1 - x0 || 1) * w / 2, cy: y0 + Math.sign(y1 - y0 || 1) * hh / 2, w: Math.max(2, w), h: Math.max(2, hh), cols: Math.max(1, Math.round(w / 10)), rows: Math.max(1, Math.round(hh / 10)) });
+    const k = Math.min(1, Math.sqrt(MAX_FX_PIXELS * 100 / Math.max(1, w * hh))), cols = drawnPixels(w * k, 1), rows = Math.min(drawnPixels(hh * k, 1), Math.floor(MAX_FX_PIXELS / cols));
+    Object.assign(d, { cx: x0 + Math.sign(x1 - x0 || 1) * w / 2, cy: y0 + Math.sign(y1 - y0 || 1) * hh / 2, w: Math.max(2, w), h: Math.max(2, hh), cols, rows });
   }
   return d;
 }
@@ -1343,7 +1344,7 @@ function pathFromDraft() {
   if (pathDraft.plane) { const d = pathDraft; pathDraft = null; return pathIn3(d); }
   const d = pathDraft, f = newFixture('path', { pts: d.pts.slice(), closed: !!d.closed });
   if (d.pen && d.ctl.some(v => v)) f.ctl = d.ctl.slice();
-  f.pixels = Math.max(2, Math.round(pathLength(f) / 10) + (f.closed ? 0 : 1));
+  f.pixels = drawnPixels(pathLength(f), 2, f.closed ? 0 : 1);
   pathDraft = null;
   addFixture(f);
   return f;

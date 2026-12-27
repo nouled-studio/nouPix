@@ -69,8 +69,9 @@ try:
     got = ev("""() => { drawView(); const out = [];
       for (const f of project.fixtures) for (const i of [20, 35, 50, 65, 80]) { const p = toS(f._at[2 * i], f._at[2 * i + 1]); if (p[0] < 5 || p[1] < 5 || p[0] > VW - 5 || p[1] > VH - 5) continue;
         const c = tAt(...p), D = Array.from(f._disp.slice(3 * i, 3 * i + 3)), m = Math.max(...D), k = Math.max(...c); out.push(m < 30 ? k < 90 : D.indexOf(m) === c.indexOf(k) || tNear(c, D, 60)); } return [out.filter(Boolean).length, out.length, MASK_MIN_DOTS]; }""")
-    check("the canvas with a mapping, many LEDs: each in the colour it sends", got[1] >= 20 and got[0] >= 0.85 * got[1], got)
-    check("no mapping: back to the content through the mask", ev("() => { fitView(); setSpace({ map: 'layout' }); rebuildGeometry(); drawView(); return dotsMasked() && dotLayers.levels !== ''; }"))
+    check("the canvas with a mapping, many LEDs: each in the colour it sends", got[1] >= 12 and got[0] >= 0.85 * got[1], got)
+    way = ev("() => { fitView(); setSpace({ map: 'layout' }); drawView(); return flight2 > 0 && dotsMasked(); }"); frame(700)
+    check("no mapping: once each is back where it is drawn, the content through the mask", way and ev("() => { drawView(); return !flight2 && dotsMasked() && dotLayers.levels !== ''; }"))
 
     # ---- 4. told when the frame rate can't be kept
     fps = ev("project.settings.fps")

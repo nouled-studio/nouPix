@@ -111,6 +111,12 @@ try:
     pg.keyboard.press('d'); n = ev("project.fixtures.length"); pg.mouse.click(*to([-150, 100, 0])); pg.mouse.click(*to([-150, 140, 0])); wait(); a = ev("[project.fixtures.length, ui.tool]"); pg.keyboard.press('Escape'); check("dots one after another", a == [n + 2, 'dot'])
     pg.keyboard.press('l'); pg.mouse.click(*to([0, -100, 0])); wait(); f = last(); check("a click without a drag: a strip of the usual length there", abs(f['a3'][0] - f['b3'][0]) == 200 and abs(f['a3'][1] - f['b3'][1]) < .01, [f['a3'], f['b3']])
     wait(300); check("every one drawn inside the zone picked, and lit by it", ev("project.fixtures.every(f => f._pts.every((v, i) => v >= 0 && v <= (i % 2 ? 640 : 1000)) && f._col.some(v => v > 100))"), ev("project.fixtures.map(f => [f.name, Math.max(...f._col)])"))
+    # very far out, or in, each has a number of pixels one can work with
+    big = []
+    for t in 'mclp':
+        ev("() => { Object.assign(cam3(), { dist: 400000 }); redrawStage(); }"); wait(100); pg.mouse.move(900, 300); pg.keyboard.press(t); drag((900, 300), (1100, 420)); pg.mouse.dblclick(960, 520) if t == 'p' else None; wait(100); pg.keyboard.press('Escape'); big.append(ev("(() => { const f = project.fixtures[project.fixtures.length - 1]; return [f.type, f._n || pixelCount(f), Math.round(Math.max(...bounds3([f]).size))]; })()"))
+    ev("() => { for (let i = 0; i < 4; i++) undo(); fit3d(); }"); wait(200)
+    check("drawn very far out, thousands of units long: 20,000 pixels at most", [b[0] for b in big] == ['matrix', 'circle', 'line', 'path'] and all(b[1] <= 20000 and b[2] > 50000 for b in big), big)
     ev("() => { fresh2 = addZone({ x: 700, y: 400, w: 200, h: 150 }); setTool('select'); set3dView(true); fit3d(); }"); wait(300); pg.keyboard.press('l'); drag(to([-100, 120, 0]), to([100, 120, 0])); f = last(); check("with another zone picked, its drawing goes there", 700 <= min(f['x1'], f['x2']) and max(f['x1'], f['x2']) <= 900 and 400 <= f['y1'] <= 550, [f['x1'], f['y1'], f['x2'], f['y2']])
     # side by side: the tool draws where it is pressed; a path begun in one goes on there
     ev("() => { set3dView('both'); fitAll(); }"); wait(300); pg.keyboard.press('l'); a, b = ev("[toS(100, 600), toS(300, 600)].map(([x, y]) => { const r = PANES[0].cv.getBoundingClientRect(); return [r.left + x, r.top + y]; })"); drag(a, b); f = last(); check("side by side, a strip drawn on the canvas is the canvas's", 'a3' not in f and near([f['x1'], f['x2']], [100, 300], 15), f)

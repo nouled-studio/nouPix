@@ -59,7 +59,7 @@ function stand3(f, pl) {
   f.t3 = { x, y, z, rx, ry, rz };
   return f;
 }
-function strip3(a, b) { return newFixture('line', { a3: a.map(r3), b3: b.map(r3), pixels: Math.max(2, Math.round(v3.far(a, b) / 10) + 1) }); }
+function strip3(a, b) { return newFixture('line', { a3: a.map(r3), b3: b.map(r3), pixels: drawnPixels(v3.far(a, b), 2, 1) }); }
 // From one place to another: a strip by its two ends, anything else as on the canvas
 function drawn3(type, pl, a, b, e) { return type === 'line' ? strip3(a, b) : stand3(draftFrom(type, ...onto3(pl, a), ...onto3(pl, b), e), pl); }
 // Its drawing on the canvas, as the ready-made shapes are drawn there (sketch3) but as large as in space: what is at Z 0 just
@@ -98,7 +98,7 @@ function add3(f, spots, pl) {
 function pathIn3(d) {
   const f = newFixture('path', { pts: d.pts.slice(), closed: !!d.closed });
   if (d.pen) { if (d.ctl.some(v => v)) f.ctl = d.ctl.slice(); stand3(f, d.plane); } else f.p3 = d.spots.flatMap(s => s.p.map(r3));
-  f.pixels = Math.max(2, Math.round((f.p3 ? long3(f) : pathLength(f)) / 10) + (f.closed ? 0 : 1));
+  f.pixels = drawnPixels(f.p3 ? long3(f) : pathLength(f), 2, f.closed ? 0 : 1);
   add3(f, d.spots, d.plane);
   return f;
 }
