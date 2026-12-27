@@ -145,6 +145,14 @@ try:
     check("a mesh's face, not a line through its corners", G['Mesh']['s'] == 1 and G['Mesh']['closed'] == [True] and G['Mesh']['pts'] == [4], G['Mesh']['pts'])
     old = "0\nSECTION\n2\nENTITIES\n" + E('LINE', 'Façana', 10, 0, 20, 0, 11, 1, 21, 0) + E('LINE', 'Dal\\U+00E7', 10, 0, 20, 1, 11, 1, 21, 1) + "0\nENDSEC\n0\nEOF\n"
     check("a layer's accents, in a DXF from Windows and as \\U+00E7", [g['n'] for g in shapes('old.dxf', old.encode('cp1252'))] == ['Façana', 'Dalç'], [g['n'] for g in shapes('old.dxf', old.encode('cp1252'))])
+    # what lies flat is drawn facing it: a floor plan from above, a wall from the front, one at the side from the side
+    three = lambda *ends: ''.join(f'v {x} {y} {z}\n' for e in ends for x, y, z in e) + ''.join(f'l {2 * i + 1} {2 * i + 2}\n' for i in range(len(ends)))
+    drawn = lambda: ev("project.fixtures.map(f => [f.x2 - f.x1, f.y2 - f.y1, f.b3.map((v, q) => v - f.a3[q])])"); fits = lambda D, dx, dy: len(D) == 3 and all(abs(a - dx(d)) < .01 and abs(b - dy(d)) < .01 for a, b, d in D)
+    def bring(name, data): ev("olm.loadProject(JSON.parse(JSON.stringify(blankProject('Flat'), replacer)))"); give(name, data); pg.click('#m3ok'); wait(200); return drawn()
+    D = bring('plan.dxf', "0\nSECTION\n2\nENTITIES\n" + E('LINE', 'Plan', 10, 0, 20, 0, 11, 8000, 21, 0) + E('LINE', 'Plan', 10, 0, 20, 0, 11, 0, 21, 5000) + E('LINE', 'Plan', 10, 8000, 20, 0, 11, 2000, 21, 5000) + "0\nENDSEC\n0\nEOF\n")
+    check("a floor plan is drawn from above, the front at the bottom, not as a line", fits(D, lambda d: d[0], lambda d: d[2]) and D[0][0] > 500 and D[1][1] < -300 and all(abs(d[2][1]) < .01 for d in D), D)
+    D = bring('wall.obj', three([(0, 0, 2), (4, 0, 2)], [(0, 0, 2), (0, 3, 2)], [(4, 0, 2), (1, 3, 2)])); check("a wall as it is, from the front", fits(D, lambda d: d[0], lambda d: -d[1]) and D[1][1] < -300, D)
+    D = bring('side.obj', three([(2, 0, 0), (2, 0, 4)], [(2, 0, 0), (2, 3, 0)], [(2, 0, 4), (2, 3, 1)])); check("one at the side, from the side", fits(D, lambda d: -d[2], lambda d: -d[1]) and D[0][0] < -300 and D[1][1] < -300, D)
     give('solid.dxf', "0\nSECTION\n2\nENTITIES\n" + E('3DSOLID', '0', 1, 'xyz') + "0\nENDSEC\n0\nEOF\n"); check("a DXF with nothing but solids says what to do", pg.locator('.m3imp').count() == 0 and 'OBJ or glTF' in pg.inner_text('#toasts'), pg.inner_text('#toasts'))
 
     # ---- 5. glTF: some points given apart, compressed meshes

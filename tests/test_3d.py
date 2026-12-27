@@ -377,7 +377,10 @@ try:
     check("imported: 12 strips by their ends, the arc a strip through its points, 3 dots in space", got.count('linea:60') == 12 and any(g.startswith('pathp:') for g in got) and got.count('dott:1') == 3, got)
     check("each part a group, the 3D view showing them, one step of undo", ev("project.groups.map(g => g.name).join()") == 'Cube,Arc,Points' or ev("project.groups.length") >= 2 and ev("in3d()"), ev("project.groups.map(g => g.name)"))
     check("the cube's edges meet at its corners in space, 3 at each", ev("(() => { const m = new Map(); for (const f of project.fixtures.filter(f => f.a3)) for (const p of [f.a3, f.b3]) { const k = p.join(); m.set(k, (m.get(k) || 0) + 1); } return [...m.values()].join(); })()") == '3,3,3,3,3,3,3,3')
-    check("drawn on the canvas as seen from the front", ev("project.fixtures.every(f => f.type !== 'line' || (Math.abs(f.x1 - (project.settings.compW / 2 + f.a3[0])) < 0.01 && Math.abs(f.y1 - (project.settings.compH / 2 - f.a3[1])) < 0.01))"))
+    sk = ev("""(() => { const W = project.settings.compW, H = project.settings.compH, E = project.fixtures.filter(f => f.type === 'line'), near = (a, b) => Math.abs(a - b) < 0.01;
+      return [E.every(f => near(f.x2 - f.x1, f.b3[0] - f.a3[0] - (f.b3[2] - f.a3[2]) * 0.365) && near(f.y2 - f.y1, f.a3[1] - f.b3[1] + (f.b3[2] - f.a3[2]) * 0.21)), new Set(E.map(f => [f.x1, f.y1, f.x2, f.y2].map(v => v.toFixed(1)).join())).size,
+        project.fixtures.every(f => f._pts.every((v, i) => v > (i % 2 ? H : W) * 0.099 && v < (i % 2 ? H : W) * 0.901))]; })()""")
+    check("drawn on the canvas as the ready-made shapes are: from the front, what is further back up and to the right, as large as in space, the cube's 12 edges apart", sk == [True, 12, True], sk)
     ev("undo()"); frame()
     check("undo takes the import back", ev("project.fixtures.length") == 0)
     load(put('cube.stl', stl))

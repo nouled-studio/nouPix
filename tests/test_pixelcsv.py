@@ -127,6 +127,10 @@ try:
     load('gap.csv', "X,Y,Universe,Channel\n0,0,1,1\n1,0,1,4\n2,0,1,7\n3,0,1,100\n4,0,1,103\n5,0,1,106\n"); check("a jump in the addresses: another fixture", kinds() == [['line', 3, 'RGB']] * 2 and addrs()[3] == [1, 100])
     t = load('bars.csv', HEAD + "\n1,x,Bar,Bar 1,DMX,60 pixels,180,3,1,1,,0,0,0,0,0,0,0,0\n2,x,Bar,Bar 2,DMX,60 pixels,180,3,1,181,,0,10,0,0,0,90,0,0\n3,x,Panel 5x5,P,DMX,5x5,75,3,2,1,,50,0,0,0,0,0,0,0\n")
     check("rows of several pixels: strips and a matrix at their middle, turned; said to check them", [k[:2] for k in kinds()] == [['line', 60], ['line', 60], ['matrix', 25]] and 'which way they lie' in t and ev("Math.abs(project.fixtures[1].x1 - project.fixtures[1].x2) < 0.01"), kinds())
+    check("…as long as they are, all on the canvas", ev("project.fixtures.every(f => f._pts.every((v, i) => v > 0 && v < (i % 2 ? project.settings.compH : project.settings.compW)))"), ev("project.fixtures.map(f => Object.values(fixtureBounds(f)))"))
+    load('deep.csv', HEAD + "\n1,x,Bar,A,DMX,60 pixels,180,3,1,1,,0,0,0,0,0,0,0,0\n2,x,Bar,B,DMX,60 pixels,180,3,1,181,,0,40,0,0,0,90,0,0\n3,x,Panel 5x5,P,DMX,5x5,75,3,2,1,,0,0,80,0,0,0,0,0\n")
+    D = ev("(() => { const m = project.fixtures.map(f => { const b = bounds3([f]); return b.lo.map((v, q) => (v + b.hi[q]) / 2); }), F = project.fixtures, c = F.map(center2); return [m, c]; })()"); (a, b, p), (a2, b2, p2) = D; k = (a[1] - b[1]) / 40
+    check("rows of several pixels in space: each round the place the file says, drawn with what is further back up and to the right", k > 0 and math.dist(b, [a[0], a[1] - 40 * k, a[2]]) < .05 and math.dist(p, [a[0], a[1], a[2] - 80 * k]) < .05 and math.dist(b2, [a2[0], a2[1] + 40 * k]) < .05 and math.dist(p2, [a2[0] + 80 * k * .365, a2[1] - 80 * k * .21]) < .05, D)
     fresh(); give('none.csv', "a,b\n1,2\n"); check("a file that is none says so, no window", pg.locator('.m3imp').count() == 0 and 'Position X' in pg.inner_text('#toasts'), pg.inner_text('#toasts'))
 
     # ---- 6. ENTTEC ELM's lists

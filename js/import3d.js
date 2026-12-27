@@ -9,7 +9,7 @@
 // (guessed from its size, `guessUnit`), or a number each. The window (`import3dDialog`) shows the parts, many objects
 // that differ by their number as one, the model's size and a picture of it; the fixtures come fitted to the canvas,
 // placed in space (a strip by its ends, `a3`/`b3`, or through its points, `p3`; a dot by `t3`), drawn on the canvas as
-// seen from the front, each part a group; one step of undo (`import3d`).
+// sketched there (sketch3), each part a group; one step of undo (`import3d`).
 
 const MODEL_UNITS = [['mm', 'mm', 0.001], ['cm', 'cm', 0.01], ['m', 'm', 1], ['in', 'inches', 0.0254], ['ft', 'feet', 0.3048]];
 
@@ -389,16 +389,13 @@ function drawModelPic(cv2, rows, up) {
 
 /* ---------- the fixtures ---------- */
 function import3d(name, rows, up, pixelsOf) {
-  const W = project.settings.compW, H = project.settings.compH;
   const gives = rows.map(r => [r, rowGives(r)]), all = gives.flatMap(([, g]) => [...g.strips.flatMap(s => s.p), ...g.dots.map(d => d.p)]).map(up);
   if (!all.length) return;
   const { lo, hi } = boxOf3(all), mid = lo.map((v, q) => (v + hi[q]) / 2);
-  // fitted to the canvas as seen from the front, keeping its proportions; its depth the same scale
-  const k = Math.min(W * 0.8 / Math.max(1e-9, hi[0] - lo[0]), H * 0.8 / Math.max(1e-9, hi[1] - lo[1]));
-  const place = p => { const q = up(p); return [0, 1, 2].map(j => r3((q[j] - mid[j]) * k)); };
+  // as large in space as it is drawn on the canvas
+  const { k, at } = sketch3(all), flat = p => at(up(p)), place = p => up(p).map((v, q) => r3((v - mid[q]) * k));
   if (geomDirty) rebuildGeometry();
   const by = besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }), there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
-  const flat = p => [r3(W / 2 + p[0]), r3(H / 2 - p[1])];
   const made = [], names = new Set(project.fixtures.map(f => f.name)), last = new Map();
   const nameFor = (base, alone) => { let n = last.get(base) || (alone ? 1 : 0), s = alone ? base : `${base} ${++n}`; while (names.has(s)) s = `${base} ${++n}`; last.set(base, n); names.add(s); return s; };
   for (const [r, { strips, dots }] of gives) {
@@ -407,11 +404,11 @@ function import3d(name, rows, up, pixelsOf) {
     for (const x of [...strips, ...dots]) from.set(of(x), (from.get(of(x)) || 0) + 1);
     for (const s of strips) {
       const p = s.p.map(place), n = pixelsOf(r, s), name = nameFor(of(s), from.get(of(s)) === 1);
-      if (p.length === 2) { const [x1, y1] = flat(p[0]), [x2, y2] = flat(p[1]); list.push(newFixture('line', { name, x1, y1, x2, y2, pixels: n, a3: there(p[0]), b3: there(p[1]) })); }
-      else list.push(newFixture('path', { name, pts: p.flatMap(flat), closed: !!s.closed, pixels: n, p3: p.flatMap(there) }));
+      if (p.length === 2) { const [x1, y1] = flat(s.p[0]), [x2, y2] = flat(s.p[1]); list.push(newFixture('line', { name, x1, y1, x2, y2, pixels: n, a3: there(p[0]), b3: there(p[1]) })); }
+      else list.push(newFixture('path', { name, pts: s.p.flatMap(flat), closed: !!s.closed, pixels: n, p3: p.flatMap(there) }));
     }
     for (const d of dots) {
-      const p = place(d.p), [cx, cy] = flat(p), [x, y, z] = there(p);
+      const [cx, cy] = flat(d.p), [x, y, z] = there(place(d.p));
       list.push(newFixture('dot', { name: nameFor(of(d), from.get(of(d)) === 1), cx, cy, size: 8, t3: { x, y, z, rx: 0, ry: 0, rz: 0 } }));
     }
     if (list.length > 1) { const g = { id: uid(), name: r.name.slice(0, 40) || 'Part', tag: '', open: false }; project.groups.push(g); list.forEach(f => { f.group = g.id; }); }

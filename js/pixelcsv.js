@@ -216,10 +216,16 @@ function drawCsvPic(cv2, runs, up, away) {
 
 /* ---------- the fixtures and their patch ---------- */
 function importPixels(file, data, runs, split, opt) {
-  const W = project.settings.compW, H = project.settings.compH, up = p => csvUp(p, opt.up, data.away);
-  const { lo, hi } = boxOf3(runs.flatMap(run => run.map(r => up(r.p)))), mid = lo.map((v, q) => (v + hi[q]) / 2), deep = hi[2] - lo[2] > 1e-6 * Math.max(1, hi[0] - lo[0]);
-  const w = hi[0] - lo[0], hh = hi[1] - lo[1], k = w > 0 || hh > 0 ? Math.min(W * 0.8 / Math.max(1e-9, w), H * 0.8 / Math.max(1e-9, hh)) : 1;
-  const place = p => up(p).map((v, q) => r3((v - mid[q]) * k)), flat = p => [r3(W / 2 + p[0]), r3(H / 2 - p[1])];
+  const up = p => csvUp(p, opt.up, data.away);
+  // rows of several pixels: how far apart those are (a pixel each in a file in pixels, else as their neighbours leave room),
+  // which way they lie, and how far they reach
+  const side = r => (r.grid ? r.grid[0] : r.n), wide = data.rows.filter(r => r.n > 1).slice(0, 400), turned = r => (opt.up === 'down' ? r.rot : -r.rot);
+  const gap = !data.units || wide.length < 2 ? 1 : median(wide.map(a => Math.min(...wide.filter(b => b !== a).map(b => dist3(a.p, b.p) || Infinity)) / side(a))) || 1;
+  const reach = r => { const [x, y, z] = up(r.p), c = Math.cos(rad(turned(r))), s = Math.sin(rad(turned(r))), [a, b] = (r.grid || [r.n - 1, 0]).map(v => v / 2 * gap); return [[a, b], [a, -b], [-a, b], [-a, -b]].map(([u, v]) => [x + u * c - v * s, y - u * s - v * c, z]); };
+  const all = runs.flatMap(run => run.flatMap(r => (r.n > 1 ? reach(r) : [up(r.p)])));
+  const { lo, hi } = boxOf3(all), mid = lo.map((v, q) => (v + hi[q]) / 2), deep = hi[2] - lo[2] > 1e-6 * Math.max(1, hi[0] - lo[0]);
+  // as large in space as it is drawn on the canvas
+  const { k, at } = sketch3(all), flat = r => at(up(r.p)), place = p => up(p).map((v, q) => r3((v - mid[q]) * k));
   if (geomDirty) rebuildGeometry();
   const by = deep ? besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }) : [0, 0, 0], there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
   const names = new Set(project.fixtures.map(f => f.name)), groups = new Map(), ctrls = new Map(), made = [], homes = new Set(data.rows.filter(r => r.u != null && r.proto !== 'kinet').map(r => `${r.ip}|${r.proto}`));
@@ -230,25 +236,22 @@ function importPixels(file, data, runs, split, opt) {
     while (names.has(s)) s = `${base} ${++n}`;
     last.set(base, n); names.add(s); return s;
   };
-  // rows of several pixels: how far apart those are. A pixel each in a file in pixels, else as their neighbours leave room
-  const side = r => (r.grid ? r.grid[0] : r.n), wide = data.rows.filter(r => r.n > 1).slice(0, 400);
-  const gap = !data.units || wide.length < 2 ? 1 : median(wide.map(a => Math.min(...wide.filter(b => b !== a).map(b => dist3(a.p, b.p) || Infinity)) / side(a))) || 1;
   runs.forEach(run => {
     const a = run[0], P = run.map(r => place(r.p)), order = a.order || opt.orders[a.per] || csvOrder(a.per), common = { name: nameFor(run), order, bits: a.bits };
     let f;
     if (a.n > 1) {
-      const [cx, cy] = flat(P[0]), g = gap * k, turn = opt.up === 'down' ? a.rot : -a.rot;
+      const [cx, cy] = flat(a), g = gap * k, turn = turned(a);
       if (a.grid) f = newFixture('matrix', { ...common, cx, cy, w: r3(a.grid[0] * g), h: r3(a.grid[1] * g), cols: a.grid[0], rows: a.grid[1], rot: r3(wrap180(turn)), snake: false });
       else { const L = (a.n - 1) / 2 * g, dx = L * Math.cos(rad(turn)), dy = L * Math.sin(rad(turn)); f = newFixture('line', { ...common, x1: r3(cx - dx), y1: r3(cy - dy), x2: r3(cx + dx), y2: r3(cy + dy), pixels: a.n }); }
-      if (deep) { make3(f); move3(f, there([0, 0, P[0][2]])); }
+      if (deep) { const from = toWorld(cx, cy); make3(f); move3(f, there(P[0]).map((v, q) => v - from[q])); }
     } else if (run.length === 1) {
-      const [cx, cy] = flat(P[0]);
+      const [cx, cy] = flat(a);
       f = newFixture('dot', { ...common, cx, cy, size: 8 });
       if (deep) { const [x, y, z] = there(P[0]); f.t3 = { x, y, z, rx: 0, ry: 0, rz: 0 }; }
     } else if (evenLine(P)) {
-      const A = P[0], B = P[P.length - 1], [x1, y1] = flat(A), [x2, y2] = flat(B);
+      const A = P[0], B = P[P.length - 1], [x1, y1] = flat(a), [x2, y2] = flat(run[run.length - 1]);
       f = newFixture('line', { ...common, x1, y1, x2, y2, pixels: P.length, ...(deep ? { a3: there(A), b3: there(B) } : {}) });
-    } else f = newFixture('path', { ...common, pts: P.flatMap(flat), pixels: P.length, each: true, ...(deep ? { p3: P.flatMap(there) } : {}) });
+    } else f = newFixture('path', { ...common, pts: run.flatMap(flat), pixels: P.length, each: true, ...(deep ? { p3: P.flatMap(there) } : {}) });
     const g = a.group || (runs.length > 1 ? csvBase(file) : '');
     if (g) { if (!groups.has(g)) groups.set(g, { id: uid(), name: g, tag: '', open: false }); f.group = groups.get(g).id; }
     made.push(f);
