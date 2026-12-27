@@ -332,7 +332,7 @@ aside { background: var(--bg1); min-height: 0; display: flex; flex-direction: co
 
 /* ---------- stage ---------- */
 .stagewrap { position: relative; display: grid; grid-template-rows: 32px minmax(0, 1fr); min-height: 0; background: var(--bg0); }
-.stagebar { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--bg1); font-size: 12px; color: var(--text2); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; }
+.stagebar { display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--bg1); font-size: 12px; color: var(--text2); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; container: bar / inline-size; }
 /* on a narrow window it scrolls sideways (trackpad, Shift + wheel) without a scroll bar in the way */
 .stagebar::-webkit-scrollbar { display: none; }
 .stagebar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
@@ -353,6 +353,14 @@ aside { background: var(--bg1); min-height: 0; display: flex; flex-direction: co
 .stagebar .zoom { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .stage { position: relative; min-height: 0; overflow: hidden; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* its canvas, or, side by side, the 2D's and the 3D's with the line between them to drag (--split: the 2D's share) */
+.pane { position: absolute; inset: 0; overflow: hidden; }
+.stage.split #pane { right: calc(100% - var(--split) * 100%); }
+.stage.split #pane3 { left: calc(var(--split) * 100%); border-left: 1px solid var(--line2); }
+.stage:not(.split) :is(#pane3, .panegrip) { display: none; }
+.panegrip { position: absolute; top: 0; bottom: 0; left: calc(var(--split) * 100% - 4px); width: 9px; z-index: 3; cursor: ew-resize; touch-action: none; }
+.panegrip::after { content: ''; position: absolute; left: 3px; top: calc(50% - 16px); width: 3px; height: 32px; background: var(--muted); }
+.panegrip:hover::after, .panegrip.on::after { background: var(--text); }
 .rail { position: absolute; left: 8px; top: 40px; z-index: 3; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: color-mix(in srgb, var(--bg1) 92%, transparent); border: 1px solid var(--line2); border-radius: 0; }
 .rail button { width: 30px; height: 30px; border: 0; border-radius: 0; background: transparent; color: var(--text2); cursor: pointer; display: grid; place-items: center; position: relative; }
 .rail button:hover { background: var(--bg3); color: var(--text); }
@@ -360,7 +368,10 @@ aside { background: var(--bg1); min-height: 0; display: flex; flex-direction: co
 .rail button svg { width: 17px; height: 17px; }
 .rail hr { border: 0; height: 1px; background: var(--line2); margin: 3px 2px; }
 .rail button[data-key]::after { content: attr(data-key); position: absolute; right: 2px; bottom: 1px; font: 8px var(--mono); opacity: .55; }
-.hint { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3; background: color-mix(in srgb, var(--bg1) 92%, transparent); border: 1px solid var(--line2); border-radius: 0; padding: 5px 12px; font-size: 12px; color: var(--text2); pointer-events: none; white-space: nowrap; }
+.hint { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3; background: color-mix(in srgb, var(--bg1) 92%, transparent); border: 1px solid var(--line2); border-radius: 0; padding: 5px 12px; width: max-content; max-width: calc(100% - 110px); font-size: 12px; text-align: center; color: var(--text2); pointer-events: none; }
+/* with the 3D on the stage it is on top, clear of the points of view in the corner */
+.stage:has(#views3:not([hidden])) .hint { top: 10px; bottom: auto; }
+@media (max-width: 1100px) { .hint { white-space: normal; width: max-content; max-width: calc(100% - 110px); } }
 
 /* ---------- bottom dock ---------- */
 .dock { height: var(--bottom-h); display: grid; grid-template-rows: 32px minmax(0,1fr); grid-template-columns: minmax(0, 1fr); background: var(--bg1); border-top: 1px solid var(--line); position: relative; }
@@ -1967,11 +1978,18 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 @media (max-width: 560px) { .palwin .palc { grid-template-columns: 110px minmax(0, 1fr) 24px; } .palwin .palc .uses { display: none; } }
 
 /* ---------- 3D (ui-3d.js) ---------- */
-.rail.in3d, .stagebar.in3d .only2d, .stagebar:not(.in3d) .beta { display: none; }   /* what works on the canvas only; the word Beta, in the 3D view only */
+.rail.no2d :is([data-tool=zone], hr:last-of-type), .stagebar.no2d .only2d, .stagebar .beta[hidden] { display: none; }   /* what works in 2D only; the word Beta, with the 3D only */
+.stagebar .viewseg { flex: none; }
+.stagebar .viewseg button { padding: 0 10px; font: 600 10px var(--label); letter-spacing: .08em; white-space: nowrap; }
+/* with less room for the stage: first the content's slider goes, then the zoom and the word Beta */
+@container bar (max-width: 660px) { #vContentOp { display: none; } }
+@container bar (max-width: 570px) { .stagebar .zoom, .stagebar .beta { display: none; } #btnFit { margin-left: auto; } .stagebar .viewseg button { padding: 0 7px; } }
 /* the points of view, by the axes in the corner, on black in both looks */
-.views3 { position: absolute; left: 82px; bottom: 27px; z-index: 3; display: flex; gap: 2px; }
-.views3:not(.in3d) { display: none; }
-.views3 .gbtn { font-size: 9.5px; color: color-mix(in srgb, var(--canvas-ink) 75%, transparent); }
+.views3 { position: absolute; left: 82px; right: 6px; bottom: 27px; z-index: 3; display: flex; flex-wrap: wrap; gap: 2px; pointer-events: none; }
+.views3 .gbtn { pointer-events: auto; }
+.stage.split .views3 { left: calc(var(--split) * 100% + 82px); }
+.views3[hidden] { display: none; }
+.views3 .gbtn { padding: 0 4px; font-size: 9.5px; color: color-mix(in srgb, var(--canvas-ink) 75%, transparent); }
 .views3 .gbtn:hover, .views3 .gbtn.on { color: var(--canvas-sel); }
 .stagebar .beta { margin: 0 3px; font: 600 9.5px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); cursor: default; }
 .turn3 { display: flex; gap: 4px; }
@@ -1980,15 +1998,23 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 /* a place in space: X, Y and Z on one line */
 .pair:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .pair:has(> :nth-child(3)) input { padding-right: 1px; }
-.mapsel { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.mapsel svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--text2); stroke-width: 1.3; }
-.mapsel select { flex: 1; min-width: 0; }
+/* the four mappings side by side, a picture over each name */
+.mapseg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line2); }
+.mapseg button { display: grid; justify-items: center; gap: 5px; min-width: 0; padding: 8px 1px 6px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 600 9px var(--label); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.mapseg button + button { border-left: 1px solid var(--line2); }
+.mapseg button:hover { color: var(--text2); background: var(--bg3); }
+.mapseg button.on { color: var(--text); background: var(--bg3); border-bottom-color: var(--accent); }
+.mapseg svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 .mapprev { position: relative; margin: 8px 0 4px; border: 1px solid var(--line2); background: var(--canvas); }
 .mapprev canvas { display: block; width: 100%; height: 128px; }
 .mapprev canvas[hidden] { display: none; }
 .mapprev span { position: absolute; top: 5px; font-family: var(--label); text-transform: uppercase; letter-spacing: .06em; font-size: 9.5px; color: var(--canvas-ink); opacity: .7; pointer-events: none; }
 .mapprev .ml { left: 7px; }
 .mapprev .mr { left: calc(50% + 7px); }
+.savein { display: flex; gap: 6px; min-width: 0; }
+.savein .btn { flex: 1; min-width: 0; padding: 0 8px; letter-spacing: .08em; }
+.savein .btn + .btn { flex: none; }
+.savein span { overflow: hidden; text-overflow: ellipsis; }
 .m3imp { width: min(560px, calc(100vw - 32px)); }
 .m3imp .mb > p { margin: 2px 0 8px; }
 .shape3 { width: min(400px, calc(100vw - 32px)); }

@@ -121,7 +121,7 @@ try:
     was = ev("() => [...ui.sel].map(id => fxById(id)._patch.ctrl.name)"); check("nothing moved by choosing", len(set(was)) == 2, was)
 
     # ---- 5. the stage's bar and the names in the 3D view
-    bar = lambda: ev("() => $$('.stagebar label, .stagebar button, .stagebar input[type=range]').filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(e => (e.dataset.tip || e.title || e.getAttribute('aria-label') || e.textContent).split('|')[0].split(' ·')[0].trim())")
+    bar = lambda: ev("() => $$('.stagebar label, .stagebar > button, .stagebar input[type=range]').filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(e => (e.dataset.tip || e.title || e.getAttribute('aria-label') || e.textContent).split('|')[0].split(' ·')[0].trim())")
     names = """() => { const real = ctx.fillText, said = []; ctx.fillText = function (t) { said.push(String(t)); return real.apply(this, arguments); }; try { drawView(); } finally { ctx.fillText = real; } return said; }"""
     ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Rig'), replacer))); ui.seen3 = true; ui.showLabels = true; set3dView(false); }"); wait(200); flat = bar()
     ev("() => { set3dView(true); addShape('cube', {}); addShape('pyramid', {}); ui.sel.clear(); onSelection(); }"); wait(300); deep = bar()

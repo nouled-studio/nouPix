@@ -187,11 +187,11 @@ function effectTarget(t) {
 // What a zone plays now, to go back to after a flash: the function it returns brings it back, over the fade of the
 // scene flashed. A playlist that was playing carries on; otherwise the layers come back as they were, with their scene.
 function zoneBack(z) {
-  const playing = !!(z._play && z._play.on), scene = z.scene, layers = cloneLayers(z.layers);
+  const playing = !!(z._play && z._play.on), scene = z.scene, layers = cloneLayers(z.layers), space = z.space && fixSpace(z.space);
   return () => {
     const cur = z.scenes.find(s => s.id === z.scene), fade = cur ? cur.fade : project.settings.transition;
     if (playing && z._play) resumePlaylist(z);
-    else recallScene(z, { id: z.scenes.some(s => s.id === scene) ? scene : null, layers }, fade);
+    else recallScene(z, { id: z.scenes.some(s => s.id === scene) ? scene : null, layers, space }, fade);
     syncMedia(); renderSrcList(); renderDock();
     commitSoft();
   };

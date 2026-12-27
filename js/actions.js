@@ -372,8 +372,8 @@ function setFixtureGroup(f, gid) {
 }
 function toggleIdentify() { toggleHighlight(); }
 function nudge(dx, dy) {
-  const sel = selected().filter(f => !f.locked);
-  if (!sel.length) return;
+  const all = selected().filter(f => !f.locked), sel = all.filter(f => !placed(f));
+  if (!sel.length) { if (all.length) placedSaid(all[0]); return; }
   for (const f of sel) moveFixture(f, snapshotGeom(f), dx, dy);
   markGeom(); syncInspector(); commitSoft();
 }
@@ -423,7 +423,7 @@ function centreSel() {
 }
 // Several fixtures selected have a frame that turns with them: a whole group keeps its angle (in the project),
 // any other selection until the selection changes. Locked fixtures stay where they are.
-const rotatable = () => selected().filter(f => !f.locked);
+const rotatable = () => selected().filter(f => !f.locked && !placed(f));   // (not where a mapping puts it)
 const selKey = list => list.map(f => f.id).sort().join(',');
 // One circle or oval: its frame follows the oval's own axes
 const framed = f => f.type === 'circle' || f.type === 'path';
@@ -716,11 +716,13 @@ function storeScene(z) {
   let n = z.scenes.length + 1;
   while (z.scenes.some(s => s.name === 'Scene ' + n)) n++;
   const sc = { id: uid(), name: 'Scene ' + n, fade: project.settings.fade, layers: snapshotLayers(z) };
+  keepSpace(z, sc);
   z.scenes.push(sc);
   if (project.settings.sceneShots) sceneShot(z, sc);
   z.scene = sc.id; ui.zone = z.id;
   commit();
   syncContentSoon();   // now a scene: its controls follow the macros, and the Content tab marks them
+  mappingAgain();
   toast(`Stored ${sc.name} in ${z.name}. Use ⋯ on its button to rename it or change its fade time.`);
 }
 // The picture of a scene's own content, 160 wide, in a 2D canvas (null when nothing draws): a snapshot, the clips on a
@@ -748,17 +750,19 @@ function takeSceneShot(z, sc) {
   toast(`${sc.name} has a snapshot now.`);
 }
 // What is changed in a zone's layers as it plays a scene, with the same contents (a speed, a colour, a layer's opacity,
-// from the Content tab or MIDI), goes into that scene, so recalling it brings it back as it was left. Other contents
-// (a source swapped, a layer added or removed) don't: the scene shows "edited", and is saved only from there or
-// ⋯ → Update; recalled meanwhile, it comes back as it was stored. Run before each step of undo is taken, so the scene
-// and its zone change together. Not while the zone fades to it, and only on the main window (a device's copy comes
-// from it).
+// from the Content tab or MIDI), goes into that scene, so recalling it brings it back as it was left; so do its mapping's
+// sliders. Other contents (a source swapped, a layer added or removed) or another mapping don't: the scene shows "edited",
+// and is saved only from there or ⋯ → Update; recalled meanwhile, it comes back as it was stored. Run before each step of
+// undo is taken, so the scene and its zone change together. Not while the zone fades to it, and only on the main window (a
+// device's copy comes from it).
 const sameContents = (a, b) => a.length === b.length && a.every((L, i) => (L.src || null) === (b[i].src || null));
+const sceneEdited = (z, sc) => !sameContents(sc.layers, z.layers) || !sameMap(sc.space, z.space);
 function keepScenes() {
   if (REMOTE_CLIENT) return;
   for (const z of project.zones) {
     const sc = z.scene && !z._fade && z.scenes.find(s => s.id === z.scene);
-    if (!sc || !sameContents(sc.layers, z.layers)) continue;
+    if (!sc || sceneEdited(z, sc)) continue;
+    if (!sameSpace(sc.space, z.space)) keepSpace(z, sc);
     const now = snapshotLayers(z);
     // (not what a cue or a timeline's keyframes moved, where it is still as they left it: it would end up in the scene)
     eachMoved(z, now, sc.layers, (L, was, src, ctl, v) => { if (sameVal((L.params[src] || {})[ctl], v)) { if (was === undefined) delete L.params[src][ctl]; else L.params[src][ctl] = was; } });
@@ -773,10 +777,10 @@ function eachMoved(z, layers, own, fn) {
 }
 // Updating a scene with the zone's layers (and its picture, with Settings → Scenes → Pictures on)
 function updateScene(z, sc) {
-  sc.layers = snapshotLayers(z); z.scene = sc.id;
+  sc.layers = snapshotLayers(z); z.scene = sc.id; keepSpace(z, sc);
   if (project.settings.sceneShots) sceneShot(z, sc);
   commit();
-  syncContentSoon();
+  syncContentSoon(); mappingAgain();
   toast(`${sc.name} updated`);
 }
 // Move a scene ('zoneId:sceneId') into a zone: onto a scene it takes that scene's place, onto the row it goes last
@@ -785,6 +789,7 @@ function moveScene(d, z, to = z.scenes.length) {
   const fz = zoneById(zid), moving = fz && fz.scenes.find(s => s.id === sid);
   if (!moving || (fz === z && fz.scenes[to] === moving)) return;
   fz.scenes.splice(fz.scenes.indexOf(moving), 1);
+  if (!('space' in moving) && (mapped(z) || z.scenes.some(s => 'space' in s))) moving.space = null;   // (from a zone that never had a mapping)
   z.scenes.splice(to, 0, moving);
   if (fz !== z && fz.scene === moving.id) fz.scene = null;
   if (fz !== z) dropSceneSteps(fz, moving.id);
@@ -1328,12 +1333,47 @@ function halfCanvas() {
   if (Math.max(W, H) < 160 || project.fixtures.some(f => f.type !== 'dot' && f._n > 1 && f._pitch / 2 < 1)) return null;
   return [W, H];
 }
-// A zone's mapping onto its fixtures in space, and its settings (a step of undo, or soon after, as a slider moves)
+// A zone's mapping onto its fixtures in space, and its settings (a step of undo, or soon after, as a slider moves). Each scene
+// keeps its own, or none: another one chosen is saved in the scene playing, in all, or as a new one, when asked (saveSpace,
+// storeScene, updateScene)
 function setSpace(patch, soft, z = selZone()) {
   if (!z) return;
+  for (const sc of z.scenes) if (!('space' in sc)) sc.space = null;
+  z._go = null;
   Object.assign(z.space || (z.space = fixSpace()), patch);
-  if (soft) commitSoft(); else commit({ lists: false });
+  if (soft) commitSoft(); else { freshLayout(); commit({ lists: false }); refreshScenes(); }   // (the scene playing: edited, or no more)
   redrawStage();
+}
+// A scene's mapping, as its zone has it now (nothing in a zone where none ever had one)
+function keepSpace(z, sc) { if (mapped(z) || z.scenes.some(s => 'space' in s)) sc.space = mapped(z) ? fixSpace(z.space) : null; }
+// The zone's mapping saved in one of its scenes, or in all of them
+function saveSpace(z, sc = null) {
+  for (const s of sc ? [sc] : z.scenes) keepSpace(z, s);
+  commit(); mappingAgain();
+  toast(`${sc ? sc.name : `Every scene of ${z.name}`} has this mapping now: ${spaceMapOf(spaceOf(z).map).name}.`);
+}
+// What a zone's mapping shows made its 2D drawing, with no mapping from then on, so each fixture can be moved by hand from
+// there: a strip or a path drawn through where its LEDs were, anything else moved there. Where they are in space stays
+function drawAsMapped(z = selZone()) {
+  if (!z || !mapped(z)) return;
+  freshLayout();
+  const W = z.w, x0 = z.x, x1 = z.x + z.w - 1;
+  for (const [f] of zoneMaps.get(z.id) || []) {
+    const P = Array.from(f._at), n = P.length / 2;
+    // over the seam: on past the zone's edge, not back across all of it
+    for (let i = 1; i < n; i++) { const d = P[2 * i] - P[2 * i - 2]; if (Math.abs(d) > W / 2) P[2 * i] -= Math.round(d / W) * W; }
+    const at = i => [r3(clamp(P[2 * i], x0, x1)), r3(P[2 * i + 1])], b = boxOf2(P);
+    make3(f);   // (one lying flat keeps its place in space, its drawing's until now)
+    if (f.type === 'line' && n > 1) { const [a, e] = f.reverse ? [n - 1, 0] : [0, n - 1]; [f.x1, f.y1] = at(a); [f.x2, f.y2] = at(e); }
+    else if (f.p3) {
+      const Q = Array.from({ length: n }, (_, i) => at(f.reverse ? n - 1 - i : i));
+      f.pts = (f.each ? Q : fewPoints(Q.map(p => [...p, 0]), 0.5, f.closed).map(p => p.slice(0, 2))).flat(); delete f.ctl;
+      if (f.pts.length < 4) f.pts.push(...f.pts.slice(-2));
+    } else { const [cx, cy] = center2(f); shiftFixture(f, clamp((b.x0 + b.x1) / 2, x0, x1) - cx, (b.y0 + b.y1) / 2 - cy); }
+  }
+  delete z.space; z._go = null;
+  markGeom(); rebuildGeometry(); commit(); renderRight();
+  toast(`${z.name}: the 2D drawing is now what the mapping showed. Move each fixture by hand from there.`);
 }
 // A ready-made shape (shapes.js), its strips a group in space, beside the rig where one stands there, and sketched on the
 // canvas
@@ -1346,8 +1386,8 @@ function addShape(id, given) {
   project.fixtures.push(...list);
   ui.sel = new Set(list.map(f => f.id));
   markGeom(); rebuildGeometry(); commit(); renderRight();
-  if (in3d()) fit3d(); else redrawStage();   // (the whole rig in view, with what came)
-  toast(`${name} added: ${list.length === 1 ? `one strip of ${fmtN(set.px)} pixels.` : `${list.length} strips of ${fmtN(set.px)} pixels.`}` + (in3d() ? '' : ' The 3D view on the stage bar shows it in space.'));
+  if (shows3()) fit3d(); else redrawStage();   // (the whole rig in view, with what came)
+  toast(`${name} added: ${list.length === 1 ? `one strip of ${fmtN(set.px)} pixels.` : `${list.length} strips of ${fmtN(set.px)} pixels.`}` + (shows3() ? '' : ' 3D on the stage bar shows it in space.'));
 }
 function move3Sel(d) {
   const list = selected().filter(f => !f.locked);

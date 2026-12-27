@@ -53,7 +53,7 @@ function schedulePanels() {
   panelsQueued = true;
   requestAnimationFrame(function draw() {
     // while a fixture is resized its pixel count can change on every step: the lists wait for the end of the drag
-    if (drag) { setTimeout(draw, 150); return; }
+    if (dragging()) { setTimeout(draw, 150); return; }
     panelsQueued = false;
     renderFxList();
     if (!document.activeElement.closest?.('#dockBody')) renderDock();
@@ -381,7 +381,7 @@ function sceneMenu(anchor, z, sc) {
     [(sc.onOpen ? '✓ ' : '') + 'Play when the project opens', () => setSceneOnOpen(z, sc, !sc.onOpen), { title: 'One scene per zone; a playlist set to play on open goes first' }],
     ['Duplicate', () => { const c = Object.assign(JSON.parse(JSON.stringify(sc)), { id: uid(), name: nextCopyName(sc.name, new Set(z.scenes.map(x => x.name))) }); z.scenes.splice(z.scenes.indexOf(sc) + 1, 0, c); commit(); }],
     '-',
-    ['Delete', () => { z.scenes = z.scenes.filter(x => x !== sc); if (z.scene === sc.id) z.scene = null; dropSceneSteps(z, sc.id); commit(); toast(`${sc.name} deleted. Ctrl Z brings it back.`); }, { danger: true }],
+    ['Delete', () => { z.scenes = z.scenes.filter(x => x !== sc); if (z.scene === sc.id) z.scene = null; dropSceneSteps(z, sc.id); commit(); mappingAgain(); toast(`${sc.name} deleted. Ctrl Z brings it back.`); }, { danger: true }],
   ]);
 }
 function editScene(sc) {
@@ -451,18 +451,18 @@ function fadeControl(tile, o) {
 }
 function sceneTile(z, sc, i, keys) {
   const live = z.scene === sc.id;
-  const edited = live && !sameContents(sc.layers, z.layers);   // other contents: changes to the same ones go in by themselves (keepScenes)
+  const edited = live && sceneEdited(z, sc);   // other contents, or another mapping: changes to the same ones go in by themselves (keepScenes)
   const inLists = z.playlists.filter(pl => pl.steps.some(st => st.scene === sc.id)).length;
   const tile = h('div', { class: 'scene' + (live ? ' live' : ''), role: 'button', tabindex: 0, draggable: true, 'data-zone': z.id, 'data-id': sc.id,
-    title: `${sc.name} · ${sc.layers.length} layer${sc.layers.length === 1 ? '' : 's'} · ${sc.fade > 0 ? 'fades in over ' + fmtV(sc.fade) + ' s' : 'cuts in'}` +
+    title: `${sc.name} · ${sc.layers.length} layer${sc.layers.length === 1 ? '' : 's'} · ${sc.fade > 0 ? 'fades in over ' + fmtV(sc.fade) + ' s' : 'cuts in'}` + (sc.space ? ` · ${spaceMapOf(sc.space.map).name} mapping` : '') +
       (inLists ? ` · in ${inLists} playlist${inLists === 1 ? '' : 's'}` : '') + '\nDrag to reorder, or onto a playlist to add it' },
     h('div', { class: 't' }, keys && i < 9 ? h('span', { class: 'k' }, i + 1) : null, h('span', { class: 'nm' }, sc.name),
       sc.onOpen ? h('span', { class: 'au', title: 'Plays when the project opens', html: ICONS.power }) : null,
       h('button', { class: 'x', type: 'button', title: 'Add to playlist, update, rename, delete…', 'aria-label': 'Options for ' + sc.name, onclick: e => { e.stopPropagation(); sceneMenu(e.currentTarget, z, sc); } }, '⋯')),
     h('div', { class: 's' }, null, h('span', { class: 'fill' }),
       edited ? h('button', { class: 'gbtn edited', type: 'button', 'aria-label': 'Edited: save into the scene', html: lineIcon('edit'),
-        title: 'Edited: other contents are playing than this scene has. Click to overwrite the scene with them (it asks first); recalled without saving, it comes back as it was.',
-        onclick: e => { e.stopPropagation(); confirmBox(`Overwrite ${sc.name}?`, `${sc.name} takes what ${z.name} plays now: its layers and their values. ${MOD}Z brings the old one back.`, 'Overwrite', () => updateScene(z, sc)); } }) : null),
+        title: `Edited: ${sameContents(sc.layers, z.layers) ? 'it plays with another mapping' : 'other contents are playing'} than this scene has. Click to overwrite the scene (it asks first); recalled without saving, it comes back as it was.`,
+        onclick: e => { e.stopPropagation(); confirmBox(`Overwrite ${sc.name}?`, `${sc.name} takes what ${z.name} plays now: its layers, their values${'space' in sc ? ' and its mapping' : ''}. ${MOD}Z brings the old one back.`, 'Overwrite', () => updateScene(z, sc)); } }) : null),
     h('i', { class: 'prog' }));
   tile.querySelector('.s').prepend(fadeControl(tile, { name: sc.name, get: () => sc.fade, set: v => { sc.fade = v; } }));
   if (z.tag) tile.style.setProperty('--tag', z.tag);   // its zone's colour, when it has one

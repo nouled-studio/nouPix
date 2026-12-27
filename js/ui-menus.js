@@ -162,7 +162,7 @@ function fixtureMenu(e, f, pick) {
     // (the canvas's own: what lies over what, and zones)
     !in3d() && ['Bring to front', () => restackSel(true)],
     !in3d() && ['Send to back', () => restackSel(false)],
-    !in3d() && [one ? 'New zone around it' : 'New zone around them', () => addZone(fixtureRect(sel, 6))],
+    !in3d() && !sel.some(placed) && [one ? 'New zone around it' : 'New zone around them', () => addZone(fixtureRect(sel, 6))],
     '-',
     ['Patch to', null, { sub: patchToItems(sel) }],
     patched.length && ['Show in Patch', () => showInPatch(patched[0])],
@@ -188,7 +188,7 @@ function groupMenu(e, g, m) {
     '-',
     ['Bring to front', () => restackSel(true)],
     ['Send to back', () => restackSel(false)],
-    ['New zone around it', () => addZone(fixtureRect(m, 6))],
+    !m.some(placed) && ['New zone around it', () => addZone(fixtureRect(m, 6))],
     ['Patch to', null, { sub: patchToItems(m) }],
     '-',
     ['Delete group and its fixtures', deleteSel, { key: 'Del', danger: true, disabled: m.every(f => f.locked) }],
@@ -413,7 +413,7 @@ function projectMenu(anchor) {
 function addFixtureMenu(anchor) {
   const mk = type => () => {
     const W = project.settings.compW, H = project.settings.compH;
-    const [cx, cy] = VW ? toC(VW / 2, VH / 2) : [W / 2, H / 2];
+    const { w, h: hh } = PANES[0], [cx, cy] = w ? toC(w / 2, hh / 2) : [W / 2, H / 2];
     const x = clamp(Math.round(cx), 0, W), y = clamp(Math.round(cy), 0, H);
     const f = defaultFixtureAt(type, x, y);
     f.name = nextName(type);

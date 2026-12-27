@@ -154,7 +154,7 @@ function checkRow(text, obj, key, onChange) {
 // a notch past the top starts again at the bottom. o.int: whole numbers only.
 // A small explanation under anything marked data-tip ("Title|What it does"), after a short pause over it
 function initTips(doc = document) {
-  let el = null, on = null, timer = 0;
+  let el = null, on = null, timer = 0, pressed = null;
   const hide = () => { clearTimeout(timer); on = null; if (el) el.hidden = true; };
   doc.addEventListener('pointerover', e => {
     const t = e.target.closest ? e.target.closest('[data-tip]') : null;
@@ -162,6 +162,8 @@ function initTips(doc = document) {
     hide();
     if (!t) return;
     on = t;
+    if (pressed && Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) < 3) return;   // (just clicked, and drawn again under the mouse)
+    pressed = null;
     timer = setTimeout(() => {
       if (!t.dataset.tip || !t.isConnected) return;   // (its explanation gone meanwhile: a macro back to neutral)
       if (!el) { el = h('div', { class: 'tip', role: 'tooltip' }); doc.body.append(el); }
@@ -174,7 +176,7 @@ function initTips(doc = document) {
     }, 350);
   });
   doc.addEventListener('pointerout', e => { if (!e.relatedTarget) hide(); });
-  doc.addEventListener('pointerdown', hide, true);
+  doc.addEventListener('pointerdown', e => { hide(); pressed = [e.clientX, e.clientY]; }, true);
   doc.addEventListener('keydown', hide, true);
 }
 function sliderRow(text, obj, key, o = {}) {

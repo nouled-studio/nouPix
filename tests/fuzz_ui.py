@@ -35,7 +35,7 @@ def in_space(pg):
     if k < 0.15:
         s = rnd.choice(SHAPES); pg.evaluate("s => { if (project.fixtures.length < 250) addShape(s, {}); }", s); return f"3D shape {s}"
     if k < 0.3:
-        m = rnd.choice(["layout", "flat", "frontal", "cubic", "cylinder", "sphere"]); pg.evaluate("m => { if (selZone()) setSpace({ map: m }); }", m); return f"mapping {m}"
+        m = rnd.choice(["layout", "flat", "view", "cylinder", "sphere"]); pg.evaluate("m => { if (selZone()) setSpace({ map: m === 'view' ? 'flat' : m, axis: m === 'view' ? m : 'y' }); }", m); return f"mapping {m}"
     if k < 0.36: pg.evaluate("() => { ui.showWiring = !ui.showWiring; redrawStage(); }"); return "3D wiring"
     if k < 0.42: pg.keyboard.press(rnd.choice(["r", "Shift+R", "ArrowUp", "PageUp", "PageDown", "f"])); return "3D key"
     hs = pg.evaluate("(() => { const r = cv.getBoundingClientRect(); return handles3.map(h => (h.kind === 'end' ? [h.x, h.y] : h.kind === 'axis' ? [h.x1, h.y1] : h.near.length ? h.near[0] : null)).filter(Boolean).map(p => [r.left + p[0], r.top + p[1]]); })()") if k < 0.62 else []

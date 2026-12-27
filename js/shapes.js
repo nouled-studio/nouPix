@@ -88,6 +88,7 @@ function shapeStrips(id, given) {
   for (const s of strips) s.p = s.p.map(([x, y, z]) => [r3(x), r3(y - half), r3(z)]);
   return { S, set, strips };
 }
+const LEAN = [0.365, 0.21];   // how much to the right and how much up on the canvas, for each unit further back in space
 // How something in space is drawn on the canvas, a shape or what is imported: as seen from the front, what is further back up
 // and to the right, as a cube is drawn by hand, so nothing hides behind anything; filling most of the canvas. What lies
 // nearly flat is seen facing it instead: a floor plan or a ceiling from above, a wall at the side from the side. Given all
@@ -95,7 +96,7 @@ function shapeStrips(id, given) {
 function sketch3(pts) {
   const W = project.settings.compW, H = project.settings.compH, all = boxOf3(pts), size = all.hi.map((v, q) => v - all.lo[q]), thin = size.map(v => v < 0.1 * Math.max(...size));
   const face = thin[2] ? p => p : thin[1] ? ([x, y, z]) => [x, -z, y] : thin[0] ? ([x, y, z]) => [-z, y, x] : p => p, near = Math.max(...[all.lo, all.hi].map(p => face(p)[2]));
-  const lean = p => { const [x, y, z] = face(p); return [x + (near - z) * 0.365, -y - (near - z) * 0.21, 0]; };
+  const lean = p => { const [x, y, z] = face(p); return [x + (near - z) * LEAN[0], -y - (near - z) * LEAN[1], 0]; };
   const { lo, hi } = boxOf3(pts.map(lean)), w = hi[0] - lo[0], h = hi[1] - lo[1], k = w > 0 || h > 0 ? Math.min(W * 0.8 / Math.max(1e-9, w), H * 0.8 / Math.max(1e-9, h)) : 1;
   return { k, at: p => { const v = lean(p); return [r3(W / 2 + (v[0] - (lo[0] + hi[0]) / 2) * k), r3(H / 2 + (v[1] - (lo[1] + hi[1]) / 2) * k)]; } };
 }

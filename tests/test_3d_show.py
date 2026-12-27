@@ -41,7 +41,7 @@ T = r"""() => { window.T = {
       sc('f3', 'Chase', [lay('b-fxchase', { by: 'fixtures', every: 1, order: 'pingpong', mode: 'one', fade: 0.5, color: [1, 0.8, 0.2, 1], background: [0, 0, 0.1, 1] })]),
       sc('m1', 'Beat', [lay('b-beatpulse', {}), lay('b-beatsteps', {}, { opacity: 0.5 })]), sc('m2', 'Touch', [lay('b-touchblobs', {})]), sc('m3', 'Paint', [lay('b-paint', {})]), sc('m4', 'Ambilight', [lay('b-ambilight', { from: 'b-rainbow' })])];
     B.scenes = [sc('b1', 'Checker', [lay('b-checker', {})]), sc('b2', 'Half red', [lay('b-solid', { color: [1, 0, 0, 0.5] })]), sc('b3', 'Noise', [lay('b-noise', { speed: 0.6 })])];
-    for (const z of [A, B]) { z.scene = z.scenes[0].id; z.layers = cloneLayers(z.scenes[0].layers); if (map !== 'layout') z.space = Object.assign(fixSpace(), { map, axis: { flat: 'x', cylinder: 'y', sphere: 'y' }[map] || 'z', turn: map === 'cubic' ? 20 : 0 }); }
+    for (const z of [A, B]) { z.scene = z.scenes[0].id; z.layers = cloneLayers(z.scenes[0].layers); if (map !== 'layout') z.space = Object.assign(fixSpace(), { map: map === 'view' ? 'flat' : map, axis: { flat: 'x', view: 'view', cylinder: 'y', sphere: 'y' }[map] }); }
     A.playlists = [newPlaylist({ id: 'pl', steps: [newStep('a1', 0.4, 0.1), newStep('a3', 0.5, 0.2), newStep('a2', 0.4, 0)] })];
     p.zones = [A, B];
     const act = newCueAction, clip = newClip;
@@ -73,7 +73,7 @@ T = r"""() => { window.T = {
       for (const k of ['a3', 'b3', 't3', 'p3', 'ctl', 'cx', 'cy', 'x1', 'x2', 'y1', 'y2']) delete f[k];
       Object.assign(f, { type: 'path', each: true, closed: false, reverse: false, pts: Array.from(P, v => Math.floor(v) + 0.5) });
     }
-    for (const q of p.zones) delete q.space;
+    for (const q of p.zones) { delete q.space; for (const sc of q.scenes) delete sc.space; }
     return p;
   },
   // a show played: what happens at each step, the channels after it
@@ -102,8 +102,8 @@ SHOWS = {   # what happens at which step, how many steps, how many of them chang
   'the beat, a finger, a brush, an Ambilight': ({1: "tempo.fixed = 0; goScene(A, S('m1'), true)", 14: "goScene(A, S('m4'), true)", 22: "goScene(A, S('m2'), true); touchInput('A', [[1, 0.4, 0.5]], 'x')", 24: "touchInput('A', [[1, 0.6, 0.5]], 'x')", 26: "touchInput('A', [[1, 0.7, 0.3]], 'x')", 32: "goScene(A, S('m3'), true); paintInput('A', { b: { c: '#ff8800', k: 'glow', s: 4 }, f: [[1, true, [0.1, 0.2, 0.9, 0.8]]] }, 'y')", 40: "tempo.fixed = null; paintInput('A', { clear: 1 }, 'y')"}, 44, 20),
   'an undo and a redo': ({2: "goScene(A, S('a2'), true); commit()", 10: "A.layers[0].opacity = 0.4; commit()", 16: "undo()", 22: "redo()"}, 28, 15),
 }
-FULL = 'frontal'   # every show; with the other mappings, those that change what the LEDs take the most
-MAPS = {'cubic': ['a cue list', 'content by fixture'], 'flat': ['a timeline', 'content by fixture'], 'cylinder': ['a playlist', 'the X-Fader'], 'sphere': ['a see-through', 'levels'], 'layout': ['content by fixture', 'an undo']}
+FULL = 'view'   # (Flat from a point of view) every show; with the other mappings, those that change what the LEDs take the most
+MAPS = {'flat': ['a timeline', 'content by fixture'], 'cylinder': ['a playlist', 'the X-Fader'], 'sphere': ['a see-through', 'levels'], 'layout': ['content by fixture', 'an undo']}
 
 bridge = start_bridge(PORT)
 errs = []
@@ -125,7 +125,7 @@ try:
     # ---- 2. content by fixture: each LED its own fixture's colour, however the mapping lays them over each other
     ev("""() => { T.colours = Object.fromEntries(T.rig('layout').fixtures.map((f, i) => [f.id, [((i * 5) % 12) / 11, ((i * 7) % 12) / 11, ((i * 11) % 12) / 11, 1]]));
       T.byFixture = (map, axis, layers, z = 'A') => { const p = T.rig('layout'); p.zones[0].layers = []; p.zones[0].scene = null; T.load(p); setSpace({ map, axis }, true, zoneById(z)); zoneById(z).layers = layers; T.tick(); T.tick(); }; }""")
-    for m, axis in (('layout', 'z'), ('flat', 'z'), ('flat', 'x'), ('flat', 'y'), ('frontal', 'z'), ('cubic', 'z'), ('cylinder', 'y'), ('sphere', 'y')):
+    for m, axis in (('layout', 'z'), ('flat', 'z'), ('flat', 'x'), ('flat', 'y'), ('flat', 'view'), ('cylinder', 'y'), ('sphere', 'y')):
         r = ev("([m, a]) => { T.byFixture(m, a, [T.lay('b-fxcolors', { by: 'fixtures', colors: T.colours, background: [0, 0, 0, 1] })]); return T.wrong(f => T.colours[f.id].slice(0, 3)); }", [m, axis])
         c = ev("""([m, a]) => { tempo.fixed = 0; const bad = []; T.byFixture(m, a, [T.lay('b-fxchase', { by: 'fixtures', every: 1, order: 'forward', mode: 'one', fade: 0, color: [1, 0.5, 0, 1], background: [0, 0, 1, 1] })]);
           const steps = chaseSteps({ by: 'fixtures', skip: [] }, zoneById('A')); for (const k of [0, 5, 13, 18]) { tempo.fixed = k; T.tick(); T.tick(); const on = steps[k % steps.length].fx[0], w = T.wrong(f => (f === on ? [1, 0.5, 0] : [0, 0, 1])); if (w[0]) bad.push([k, ...w]); } tempo.fixed = null; return bad; }""", [m, axis])
@@ -153,16 +153,16 @@ try:
       'a strip moved in space': "move3(fxById('S2'), [40, 10, -30]); markGeom(); commit()", 'a ring turned': "turn3(fxById('R1'), 'x', 30, [320, -30, 0]); markGeom(); commit()",
       'one drawn elsewhere on the canvas': "Object.assign(fxById('S4'), { x1: 200, y1: 100, x2: 260, y2: 180 }); markGeom(); commit()", 'one deleted': "ui.sel = new Set(['S6']); deleteSel()",
       'a group duplicated': "ui.sel = new Set(project.fixtures.filter(f => f.group === 'rings').map(f => f.id)); duplicateSel()", 'an undo': "move3(fxById('S3'), [50, 0, 0]); markGeom(); commit(); T.tick(); undo()",
-      'more pixels on one': "fxById('S1').pixels = 40; markGeom(); commit()", 'its mapping': "setSpace({ map: 'cylinder', axis: 'y', turn: 30 }, false, zoneById('A'))", 'its zone smaller': "Object.assign(zoneById('A'), { x: 40, y: 20, w: 300, h: 260 }); commit()",
+      'more pixels on one': "fxById('S1').pixels = 40; markGeom(); commit()", 'its mapping': "setSpace({ map: 'cylinder', axis: 'y', turn: 30 }, false, zoneById('A')); saveSpace(zoneById('A'))", 'its zone smaller': "Object.assign(zoneById('A'), { x: 40, y: 20, w: 300, h: 260 }); commit()",
       'its zone duplicated': "duplicateZone(zoneById('A'))", 'one locked, one off, a group dimmed': "fxById('S0').locked = true; fxById('S8').enabled = false; setGroupLevel(groupById('cube'), 0.6); commit()",
       'a group taken apart': "ui.sel = new Set(project.fixtures.filter(f => f.group === 'cube').map(f => f.id)); ungroupSel()", 'the canvas half as large': "scaleCanvas(0.5)", 'all flat again': "ui.sel = new Set(project.fixtures.map(f => f.id)); layFlatSel()",
     }
     for how in ('scene', 'timeline'):
-        bad = [(n, r) for n, js in CHANGES.items() for r in [ev("([h, js]) => T.changed('frontal', h, js)", [how, js])] if r['off'] != 0 or r['lit'] < 50]
+        bad = [(n, r) for n, js in CHANGES.items() for r in [ev("([h, js]) => T.changed('view', h, js)", [how, js])] if r['off'] != 0 or r['lit'] < 50]
         check(f"changed while a {how} plays ({', '.join(CHANGES)}): as opened afresh", not bad, bad)
 
     # ---- 4. a project opened again: nothing of what played goes on
-    r = ev("""() => { const p = T.rig('frontal'); T.load(p); const L = () => project.cueLists[0]; cueGo(L()); T.tick(); cueGo(L()); T.tick(); tlPlay(project.timelines[0]); for (let i = 0; i < 20; i++) T.tick(); const was = [cueProgress(L()).cur.id, tl.playing, !!cueState(L()).auto];
+    r = ev("""() => { const p = T.rig('view'); T.load(p); const L = () => project.cueLists[0]; cueGo(L()); T.tick(); cueGo(L()); T.tick(); tlPlay(project.timelines[0]); for (let i = 0; i < 20; i++) T.tick(); const was = [cueProgress(L()).cur.id, tl.playing, !!cueState(L()).auto];
       T.load(p); for (let i = 0; i < 40; i++) T.tick(); const P = cueProgress(L()); return [was, P.cur ? P.cur.id : null, P.standby.id, tl.playing, tl.id, zoneById('A').scene]; }""")
     check("opened again: its cue lists from the first cue, none going by itself, its timeline stopped", r == [['q2', True, True], None, 'q1', False, None, 'a1'], r)
 

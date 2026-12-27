@@ -296,7 +296,7 @@ function setPerf(on) {
 }
 function slowWatch(now, rate = outStats.rate) {
   // a drag, or the page just back from being hidden, says nothing about the show
-  const low = !document.hidden && !drag && rate > 0 && rate < project.settings.fps * SLOW_SHARE;
+  const low = !document.hidden && !dragging() && rate > 0 && rate < project.settings.fps * SLOW_SHARE;
   if (!low) { slow.since = 0; if (rate >= project.settings.fps * 0.9) slow.on = false; }
   else if (!slow.since) slow.since = now;
   else if (now - slow.since > SLOW_MS) slow.on = true;
@@ -373,9 +373,9 @@ function initUI() {
   $('#btnFile').addEventListener('click', e => projectMenu(e.currentTarget));
   $('#btnUndo').addEventListener('click', undo);
   $('#btnRedo').addEventListener('click', redo);
-  $('#btnAddFx').addEventListener('click', e => (in3d() ? shapeMenu : addFixtureMenu)(e.currentTarget));
+  $('#btnAddFx').addEventListener('click', e => (shows3() ? shapeMenu : addFixtureMenu)(e.currentTarget));
   initFxListDrop();
-  $('#btnImportSvg').addEventListener('click', () => (in3d() ? pickFile3d('.obj,.stl,.gltf,.glb,.dxf,.csv') : $('#fileSvg').click()));
+  $('#btnImportSvg').addEventListener('click', () => (shows3() ? pickFile3d('.obj,.stl,.gltf,.glb,.dxf,.csv') : $('#fileSvg').click()));
   $('#srcFind').addEventListener('input', e => { ui.srcFilter = e.target.value; renderSrcList(); });
   $('#srcFind').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ui.srcFilter = ''; renderSrcList(); } });
   $('#btnBlackout').addEventListener('click', toggleBlackout);
@@ -392,7 +392,7 @@ function initUI() {
   bindView('#vContent', 'showContent'); bindView('#vContentOp', 'contentOp', true);
   bindView('#vGuide', 'showGuide');   // its opacity is in Settings → Canvas
   bindView('#vGrid', 'showGrid'); bindView('#vSnap', 'snap'); bindView('#vLabels', 'showLabels'); bindView('#vWiring', 'showWiring'); bindView('#vZones', 'showZones');
-  $('#btnFit').addEventListener('click', fitView);
+  $('#btnFit').addEventListener('click', fitAll);
   initTips();
   $$('#rail button').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
   $$('#rightTabs button[data-tab]').forEach(b => b.addEventListener('click', () => { ui.rightTab = b.dataset.tab; ui.sideOpen = Object.assign({}, ui.sideOpen, { right: null }); savePrefs(); renderRight(); renderSides(); }));
@@ -493,7 +493,7 @@ function onKey(e) {
   const digit = /^Digit([1-9])$/.exec(e.code);
   if (digit) { const z = selZone(), sc = z && z.scenes[+digit[1] - 1]; if (sc) goScene(z, sc, e.shiftKey); return; }
   // the number pad, in the 3D view: its points of view, on Blender's keys
-  const view = in3d() && VIEWS3.find(v => e.code === 'Numpad' + v[2]);
+  const view = shows3() && VIEWS3.find(v => e.code === 'Numpad' + v[2]);
   if (view) { e.preventDefault(); goView3(view[0]); return; }
   // Space taps the tempo when set to (Settings → Tempo), wherever the mouse is (the view still pans by its middle button)
   if (e.code === 'Space' && ui.tapSpace) { e.preventDefault(); if (!e.repeat) tempoTap(); return; }
@@ -506,7 +506,7 @@ function onKey(e) {
   if (k === 't' && !e.repeat && !e.altKey) { e.preventDefault(); tempoTap(); return; }
   if ((ui.tool === 'path' || ui.tool === 'pen') && pathDraft) {
     if (e.key === 'Enter') { finishPath(); return; }
-    if (e.key === 'Backspace') { pathDraft.pts.splice(-2); pathDraft.ctl.splice(-4); e.preventDefault(); return; }
+    if (e.key === 'Backspace') { dropPoint(); e.preventDefault(); return; }
     if (e.key === 'Escape') { pathDraft = null; setTool('select'); return; }
   }
   if (k === 'r' && ui.sel.size) { if (in3d()) turn3Sel('y', e.shiftKey ? -90 : 90); else rotateSel(e.shiftKey ? -90 : 90); return; }
@@ -514,7 +514,7 @@ function onKey(e) {
   if (tools[k]) { setTool(tools[k]); return; }
   if (e.key === 'Escape') { if (ui.tool !== 'select') setTool('select'); else if (ui.sel.size) { ui.sel.clear(); onSelection(); } return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (ui.tool === 'zone') deleteZone(selZone()); else deleteSel(); return; }
-  if (k === 'f') { if (in3d()) fit3d(); else fitView(); return; }
+  if (k === 'f') { fitAll(); return; }
   if (k === 'h') { if (e.shiftKey) showLeft(ui.leftHidden); else showRight(ui.rightHidden); return; }
   if (k === 'g') { ui.snap = !ui.snap; $('#vSnap').checked = ui.snap; savePrefs(); toast('Snap ' + (ui.snap ? 'on' : 'off')); return; }
   if (k === 'b') { toggleBlackout(); return; }

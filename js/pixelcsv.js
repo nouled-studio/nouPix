@@ -279,7 +279,8 @@ function importPixels(file, data, runs, split, opt) {
   ui.sel = new Set(made.map(f => f.id));
   if (ctrls.size) ui.selCtrl = [...ctrls.values()][0].id;
   markGeom(); markPatch(); rebuildGeometry(); commit(); onSelection();
-  if (deep) { set3dView(true); fit3d(); } else { set3dView(false); fitView(); }
+  if (deep !== shows3() && !sideBySide()) set3dView(deep);
+  fitAll();
   const px = made.reduce((s, f) => s + pixelCount(f), 0), blind = [...ctrls.values()].some(c => !parseIP(c.ip));
   toast(`${file}: ${fmtN(px)} pixels in ${made.length} fixture${made.length === 1 ? '' : 's'}` + (ctrls.size ? ', patched as in the file.' : '. Patch them with right-click → Patch to.') + (blind ? ' Type the controller’s IP in the Patch tab.' : ''));
 }

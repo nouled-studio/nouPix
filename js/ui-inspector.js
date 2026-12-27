@@ -40,8 +40,9 @@ function renderInspector(body) {
     project.groups.length ? row('Group', selectEl([['', 'None'], ...project.groups.map(g => [g.id, groupName(g)])], f.group ?? '', v => setFixtureGroup(f, v), { aria: 'Group' })) : null,
     h('div', { style: { display: 'flex', gap: '16px' } }, checkRow('Enabled', f, 'enabled', () => { commit(); }), checkRow('Locked', f, 'locked', () => { commit(); renderRight(); }))));
   if (ui.pickPx && ui.pickPx.fid === f.id && ui.pickPx.i < f._n) body.append(pixelSection(f, ui.pickPx.i));
-  // in the 3D view, its place in space only: Arrange, and where it is drawn (Geometry), are the canvas's
-  const flat = !in3d();
+  // in the 3D view, or where its zone's mapping puts it on the canvas, its place in space only: Arrange, and where it is drawn
+  // (Geometry), are for what is placed by hand
+  const flat = !in3d() && !placed(f);
   if (flat) body.append(arrangeSection([f]));
   const space = space3Section([f]);   // none for a flat fixture on the canvas
   if (space) body.append(space);
@@ -385,7 +386,7 @@ function renderMulti(body, sel) {
         h('button', { class: 'btn', type: 'button', onclick: () => { sel.forEach(f => { f.enabled = false; }); commit(); } }, 'Disable all'),
         h('button', { class: 'btn', type: 'button', onclick: () => { sel.forEach(f => { if (strung(f)) f.reverse = !f.reverse; }); markGeom(); commit(); } }, 'Flip direction'),
         h('button', { class: 'btn', type: 'button', title: `${MOD}L, or the lock button above the fixture list`, onclick: toggleLockSel }, lockAction(sel) === 'unlock' ? (g ? 'Unlock group' : 'Unlock all') : (g ? 'Lock group' : 'Lock all')))),
-    in3d() ? null : arrangeSection(sel),   // (the canvas's)
+    in3d() || sel.some(placed) ? null : arrangeSection(sel),   // (the canvas's)
     space3Section(sel),
     outputSection(sel),
     sec(null, selectionActions())].filter(Boolean));

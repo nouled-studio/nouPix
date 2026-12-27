@@ -1,7 +1,8 @@
-# 3D: fixtures placed in space (a strip by its two ends, anything else placed and turned), the 3D view (one toggle on
-# the stage bar; orbit, the axes as points of view, pick, move), the mapping onto the rig in the Content tab (Canvas,
-# Flat, Frontal, Cubic, Cylindrical, Spherical), a cube from + Add 3D (the other shapes: test_shapes.py), patching through Patch to (in the order
-# clicked, in runs over a controller's outputs), the Output run, the Inspector's place in space, files and their repair.
+# 3D: fixtures placed in space (a strip by its two ends, anything else placed and turned), the 3D view (2D, 2D/3D or 3D on
+# the stage bar; orbit, the axes as points of view, pick, move), the mapping onto the rig in the Content tab (No mapping, Flat,
+# Cylinder, Sphere), a cube from + Add 3D (the other shapes: test_shapes.py), patching through Patch to (in the order clicked,
+# in runs over a controller's outputs), the Output run, the Inspector's place in space, files and their repair. What is drawn in
+# the three views, and the tools in 3D: test_views.py. Scenes and their mappings: test_scenemap.py.
 import math, os, sys, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
@@ -33,7 +34,7 @@ try:
     check("in 2D nothing is worked out in space: a flat project costs nothing more on a drag", ev("project.fixtures.every(f => f._p3 === null)"))
     check("asked for, each pixel is in space flat where drawn (X right, Y up, the canvas's middle at 0)",
           ev("(() => { const f = fxById('L'); f._p3 = fx3(f, f._pts); const W = project.settings.compW, H = project.settings.compH; return Math.abs(f._p3[0] - (100 - W / 2)) < 1e-3 && Math.abs(f._p3[1] - (H / 2 - 100)) < 1e-3 && f._p3[2] === 0; })()"))
-    check("the stage bar has one 3D toggle and nothing else new; three tabs on the right", ev("$$('.stagebar #v3d').length === 1 && !$('#v3bar') && $$('#rightTabs button[data-tab]').length === 3"))
+    check("the stage bar says 2D, 2D/3D and 3D, and nothing else new; three tabs on the right", ev("$$('.stagebar #viewSeg button').map(b => b.textContent).join()") == '2D,2D/3D,3D' and ev("$('#viewSeg .on').textContent === '2D' && $$('#rightTabs button[data-tab]').length === 3"))
     check("no Mapping in the Content tab while the rig is flat", not ev("!!$('#mapping')"))
     check("the Inspector has no In space for a flat fixture on the canvas", (ev("ui.sel = new Set(['L']); ui.rightTab = 'inspector'; renderRight(); 0") or 0) == 0 and pg.locator('#rightBody .sec h3', has_text='In space').count() == 0)
 
@@ -41,19 +42,19 @@ try:
 
     # ---- 2. the 3D view
     right_at = pg.locator('#btnRight').bounding_box()['x']; flat_beta = pg.locator('#v3dBeta').is_visible()
-    pg.click('.stagebar label:has(#v3d)'); frame()
+    view3 = lambda v='3d': (pg.click(f'#viewSeg [data-view="{v}"]'), frame())
+    view3()
     check("marked Beta in the 3D view only, and what that means on pointing at it", not flat_beta and pg.locator('#v3dBeta').is_visible() and ev("$('#v3dBeta').dataset.tip").startswith('Beta|'), flat_beta)
     check("the stage bar's buttons stay where they are", pg.locator('#btnRight').bounding_box()['x'] == right_at, [right_at, pg.locator('#btnRight').bounding_box()['x']])
-    check("the toggle shows the rig in space, the drawing tools hidden", ev("in3d() && $('#v3d').checked && $('#rail').classList.contains('in3d')"))
-    check("its hint once, saying beta", ev("ui.seen3") is True and ev("$$('.toast').some(t => t.textContent.startsWith('3D view (beta): '))"), ev("$$('.toast').map(t => t.textContent)"))
+    tools = lambda: ev("$$('#rail button').filter(b => b.offsetWidth).map(b => b.dataset.tool)")
+    check("3D shows the rig in space alone, with the drawing tools but the Zone's", ev("in3d() && $('#viewSeg .on').textContent === '3D' && !$('#view3').offsetWidth") and tools() == ['select', 'line', 'matrix', 'circle', 'dot', 'path', 'pen'], tools())
+    check("its hint once, saying beta", ev("ui.seen3") is True and ev("$$('.toast').some(t => t.textContent.startsWith('3D (beta): '))"), ev("$$('.toast').map(t => t.textContent)"))
     check("its numbers with the decimals there is room for", ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)") == ['341.3', '-341', '12.35', '-1235', '0'], ev("[341.333, -341.333, 12.345, -1234.56, 0].map(short3)"))
     check("the Inspector shows a fixture's place in space in the 3D view", pg.locator('#rightBody .sec h3', has_text='In space').count() == 1)
     ev("setTool('line')"); frame()
-    check("a drawing tool goes back to the canvas", not ev("in3d()") and ev("ui.tool") == 'line')
-    ev("setTool('select')")
-    pg.click('.stagebar label:has(#v3d)'); frame()
+    check("a drawing tool stays in the 3D, and says on which plane it draws", ev("in3d()") and ev("ui.tool") == 'line' and pg.inner_text('#hint').startswith('On the front: '), pg.inner_text('#hint'))
     ev("setTool('zone')"); frame()
-    check("so does the Zone tool", not ev("in3d()") and ev("ui.tool") == 'zone')
+    check("the Zone tool goes back to the 2D", not ev("in3d()") and ev("ui.tool") == 'zone' and tools()[-1] == 'zone')
     ev("setTool('select')")
 
     # ---- 3. a cube from + Add 3D
@@ -77,11 +78,11 @@ try:
     ev("ui.sel.clear(); onSelection(); ui.rightTab = 'content'; renderRight()"); frame()
     check("in 2D the Content tab has no Mapping, though the rig is in space", pg.locator('#mapping').count() == 0)
     ev("set3dView(true)"); frame()
-    check("in the 3D view, Mapping shows in the Content tab under the zones, Canvas at first", ev("$('#mapping') && $('#mapping').value") == 'layout'
+    names = ev("$$('#mapping button').map(b => b.textContent)"); check("with the 3D, Mapping shows in the Content tab under the zones: four, No mapping at first", names == ['No mapping', 'Flat', 'Cylinder', 'Sphere'] and ev("$('#mapping .on').textContent") == 'No mapping'
           and ev("$$('#rightBody .sec').findIndex(s => s.contains($('#mapping'))) === 1"))
     inside = "project.fixtures.every(f => { const P = placesIn(project.zones[0], f); for (let i = 0; i < P.length; i += 2) if (!(P[i] >= 0 && P[i] <= project.settings.compW && P[i + 1] >= 0 && P[i + 1] <= project.settings.compH)) return false; return true; })"
     same = lambda name: f"(() => {{ const P = placesIn(project.zones[0], project.fixtures.find(f => f.name === '{name}')); let d = 0; for (let i = 2; i < P.length; i += 2) d = Math.max(d, Math.hypot(P[i] - P[0], P[i + 1] - P[1])); return d; }})()"
-    pg.select_option('#mapping', 'flat'); frame()
+    pg.click('#mapping [data-map=flat]'); frame()
     check("Flat, chosen in the Content tab: from the front at first, one step of undo", ev("project.zones[0].space.map === 'flat' && project.zones[0].space.axis === 'z'"))
     check("only what Flat needs shows: From, Turn, Scale", pg.locator('#rightBody .row .lbl', has_text='From').count() == 1 and pg.locator('#rightBody .row', has_text='Scale').count() == 1)
     check("Flat from the front: a strip running front to back lands on one point, one across spreads", ev(same('Bottom left')) < 0.01 and ev(same('Bottom front')) > 100, (ev(same('Bottom left')), ev(same('Bottom front'))))
@@ -90,16 +91,19 @@ try:
     check("Flat from the side: the strip across is now one point", ev(same('Bottom front')) < 0.01 and ev(same('Bottom left')) > 100)
     ev("setSpace({ axis: 'y' })"); frame()
     check("Flat from the top: a post is one point", ev(same('Front left post')) < 0.01)
-    for m in ['cubic', 'cylinder', 'sphere', 'frontal']:
-        pg.select_option('#mapping', m); frame()
+    for m in ['cylinder', 'sphere', 'flat']:
+        pg.click(f'#mapping [data-map={m}]'); frame()
         check(f"{m}: every pixel on the canvas", ev("project.zones[0].space.map") == m and ev(inside))
-    check("Frontal offers Use the 3D view", pg.locator('#rightBody button', has_text='Use the 3D view').count() == 1)
+    look = lambda: ev("[spaceOf(project.zones[0]).axis, spaceOf(project.zones[0]).cam.yaw, spaceOf(project.zones[0]).cam.pitch]"); from_view = lambda: (pg.locator('#rightBody .row', has_text='From').locator('button', has_text='View').click(), frame())
+    ev("Object.assign(cam3(), { yaw: 60, pitch: 10 })"); from_view(); a = look(); at_view = ev(inside); ev("Object.assign(cam3(), { yaw: 20, pitch: 5 })"); frame(); b = look(); from_view(); c = look()
+    check("Flat from the View: the 3D's point of view as it is then, not as it turns; pressed again, the new one", a == ['view', 60, 10] and at_view and b == a and c == ['view', 20, 5], [a, b, c])
+    check("from there, no Turn: only From and Scale", pg.locator('#rightBody .row .lbl', has_text='Turn').count() == 0 and pg.locator('#rightBody .row', has_text='Scale').count() == 1); ev("fit3d(); Object.assign(cam3(), { yaw: -35, pitch: 25 })")
     ev("setSpace({ map: 'cylinder', axis: 'y', turn: 0 })"); frame()
     a = ev("Array.from(placesIn(project.zones[0], project.fixtures.find(f => f.name === 'Bottom front')).slice(0, 2))")
     ev("setSpace({ turn: 90 })"); frame()
     b = ev("Array.from(placesIn(project.zones[0], project.fixtures.find(f => f.name === 'Bottom front')).slice(0, 2))")
     w4 = ev("(project.settings.compW - 2) / 4"); dx = abs(b[0] - a[0])
-    check("Cylindrical: the seam moves round with its slider", min(abs(dx - w4), abs(dx - 3 * w4)) < 4, (a, b, w4))
+    check("Cylinder: the seam moves round with its slider", min(abs(dx - w4), abs(dx - 3 * w4)) < 4, (a, b, w4))
     ev("setSpace({ map: 'flat', axis: 'z', turn: 0, scale: 2 })"); frame()
     s2 = ev(same('Bottom front')); ev("setSpace({ scale: 1 })"); frame()
     check("Scale 2: the picture twice as big on the rig", abs(s2 * 2 - ev(same('Bottom front'))) < 1, (s2, ev(same('Bottom front'))))
@@ -109,9 +113,6 @@ try:
     check("on the LEDs: the strip front to back one colour, the one across a gradient", spread('Bottom left') < 12 and spread('Bottom front') > 150, (spread('Bottom left'), spread('Bottom front')))
     sk = ev("project.fixtures.map(f => [f.x1, f.y1, Array.from(f._pts.slice(0, 2))])")
     check("the mapping leaves the 2D drawing as it is: only where the LEDs take their colours changes", all(abs(x - p[0]) < 0.01 and abs(y - p[1]) < 0.01 for x, y, p in sk) and ev(same('Bottom left')) < 0.01, sk[:2])
-    ev("ui.view3 = false; update3dUI(); setTool('line')")
-    check("and fixtures can still be drawn on the canvas", ev("ui.tool") == 'line')
-    ev("setTool('select')")
 
     # ---- 5. the 3D view: points of view, pick, move, orbit
     ev("set3dView(true); ui.sel.clear(); onSelection(); fit3d()"); frame(); frame()
@@ -238,7 +239,7 @@ try:
     check("a dot has nothing to turn: arrows only", rings() == [] and ev("handles3.filter(h => h.kind === 'axis').length") >= 2)
     ev("() => { project.fixtures = project.fixtures.filter(f => f.id !== 'DOT'); ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); VIEW('iso'); fit3d(); }"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
-    check("the Content tab's Mapping shows its picture, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel svg').count() == 1 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
+    check("the Content tab's Mapping shows the four in pictures, then the canvas beside the rig in its light", pg.locator('#rightBody .mapseg svg').count() == 4 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
 
     # ---- 6. the Inspector: typed, turned, laid flat
@@ -260,8 +261,9 @@ try:
     i = pg.locator('#rightBody input[aria-label="Length in space"]'); was = i.input_value(); i.fill('100'); i.press('Enter'); frame(); L = ev("(() => { const f = project.fixtures.find(f => f.name === 'Top front'); return [f.a3, f.b3]; })()")
     check("a strip's length typed: from its start, the same way", was == '400' and L == [[-200, 200, 200], [-100, 200, 200]], [was, L]); ev("undo()"); frame()
     check("its pitch is the one in space, in a row of its own with its lock", pg.locator('#rightBody input[aria-label="Pitch"]').input_value() == '13.79' and pg.locator('#rightBody .pitchlock').count() == 1, ev("project.fixtures[0]._n"))
-    ev("set3dView(false)"); frame(); H2 = heads(); one_line = ev("(() => { const y = $$('.rotbtns .rotb').map(b => Math.round(b.getBoundingClientRect().top)); return new Set(y).size === 1; })()"); ev("set3dView(true)"); frame()
-    check("on the canvas: Arrange and Geometry, and In space as it is placed there; the four turns on one line", all(k in H2 for k in ('arrange', 'geometry', 'in space')) and one_line, [H2, one_line])
+    S0 = ev("JSON.stringify(project.zones[0].space)"); ev("set3dView(false)"); frame(); check("in 2D with a mapping, which says where it is: In space only", 'in space' in heads() and 'arrange' not in heads() and 'geometry' not in heads(), heads())
+    ev("setSpace({ map: 'layout' }); renderRight()"); frame(); H2 = heads(); one_line = ev("(() => { const y = $$('.rotbtns .rotb').map(b => Math.round(b.getBoundingClientRect().top)); return new Set(y).size === 1; })()"); ev("s => { setSpace(JSON.parse(s)); set3dView(true); }", S0); frame()
+    check("with none: Arrange and Geometry, and In space as it is placed there; the four turns on one line", all(k in H2 for k in ('arrange', 'geometry', 'in space')) and one_line, [H2, one_line])
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection()"); frame()
     z = pg.locator('#rightBody input[aria-label="Start Z"]')
     z.fill('150'); z.press('Enter'); frame()
@@ -344,7 +346,7 @@ try:
       return { a: 'a3' in p.fixtures[0] || 'b3' in p.fixtures[0], t: 't3' in p.fixtures[1], c: p.fixtures[2].t3 }; })()""")
     check("a file's 3D repaired: half a strip's ends dropped, a broken placement dropped, angles taken round", not rep['a'] and not rep['t'] and rep['c']['rx'] == -90, rep)
     ev("setSpace({ map: 'layout' })"); frame()
-    check("back to the Canvas mapping: colours where drawn, the places in space kept", ev("project.fixtures.every(f => placesIn(project.zones[0], f) === f._pts && has3(f))"))
+    check("back to No mapping: colours where drawn, the places in space kept", ev("project.fixtures.every(f => placesIn(project.zones[0], f) === f._pts && has3(f))"))
     # ---- 10. 3D models: OBJ, STL, glTF, DXF
     import struct, base64, tempfile
     tmp = tempfile.mkdtemp()

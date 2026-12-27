@@ -417,6 +417,7 @@ function import3d(name, rows, up, pixelsOf) {
   project.fixtures = project.fixtures.concat(made);
   ui.sel = new Set(made.map(f => f.id));
   markGeom(); rebuildGeometry(); normalizeGroups(); commit(); onSelection();
-  set3dView(true); fit3d();
+  if (!shows3()) set3dView(true);
+  fit3d();
   toast(`${name}: ${made.length} fixtures, ${fmtN(made.reduce((a, f) => a + pixelCount(f), 0))} pixels, placed in space. Patch them with right-click → Patch to.`);
 }

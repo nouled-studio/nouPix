@@ -232,7 +232,10 @@ function contentOf(data) {
   for (const z of p.zones) {
     const o = theirs.get(z.id);
     if (!o) continue;
+    const was = z.scene;
     for (const k of ['layers', 'scenes', 'scene', 'opacity', 'playlists']) if (k in o) z[k] = o[k];
+    const sc = z.scene !== was && Array.isArray(z.scenes) && z.scenes.find(s => isObj(s) && s.id === z.scene);
+    if (sc) z.space = sc.space;   // (another scene plays, from an undo there: with the mapping it keeps)
   }
   if (isObj(d.xfade)) p.xfade = d.xfade;
   const shaders = (Array.isArray(d.sources) ? d.sources : []).filter(s => isObj(s) && !s.builtin && s.kind === 'isf');

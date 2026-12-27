@@ -28,7 +28,7 @@ try:
     check("on the canvas: + Add and SVG…", foot() == ['+ ADD', 'SVG…'], foot())
     pg.click('#btnAddFx'); wait()
     check("+ Add: the 2D fixtures, nothing else", items() == ['Line / strip', 'Matrix', 'Circle / ring', 'Dot (one big pixel)', 'Path (draw on stage)'], items()); pg.keyboard.press('Escape')
-    pg.click('.stagebar label:has(#v3d)'); wait(200)
+    pg.click('#viewSeg [data-view="3d"]'); wait(200)
     check("in the 3D view: + Add 3D and Import…", foot() == ['+ ADD 3D', 'IMPORT…'], foot())
     with pg.expect_file_chooser(timeout=5000) as fc: pg.click('#btnImportSvg')
     check("Import… opens models and lists of pixels", ev("$('#file3d').accept") == '.obj,.stl,.gltf,.glb,.dxf,.csv'); fc.value.set_files([])
@@ -88,19 +88,19 @@ try:
     ev("addShape('spiral', {})"); check("…the next Spiral 2", ev("project.fixtures[1].name") == 'Spiral 2')
 
     # ---- 4. the mapping's picture
-    fresh(); ev("() => { addShape('cube', { px: 60 }); ui.sel.clear(); onSelection(); set3dView(true); ui.rightTab = 'content'; setSpace({ map: 'cubic' }); renderRight(); }"); wait(500)
+    fresh(); ev("() => { addShape('cube', { px: 60 }); ui.sel.clear(); onSelection(); set3dView(true); ui.rightTab = 'content'; setSpace({ map: 'sphere', axis: 'y' }); renderRight(); }"); wait(500)
     look = """() => { const c = $('.mapprev canvas'), x = c.getContext('2d'), w = c.width, h = c.height, P = mapPrev.plan, k = devicePixelRatio, D = x.getImageData(0, 0, w, h).data, at = (X, Y) => { const i = 4 * (Math.round(Y * k) * w + Math.round(X * k)); return [D[i], D[i + 1], D[i + 2]]; };
       let lit = 0, white = 0; for (let Y = 0; Y < h; Y++) for (let X = 0; X < w; X++) { const i = 4 * (Y * w + X), m = Math.max(D[i], D[i + 1], D[i + 2]); if (X > P.half * k + 4 && m > 150) lit++; if (X < P.half * k - 4 && Math.min(D[i], D[i + 1], D[i + 2]) > 200) white++; }
-      return { w, css: c.getBoundingClientRect().width, lit, white, mid: at(P.x + P.cw * 0.03, P.y + P.ch * 0.1), segs: P.segs.length, box: !!P.box, area: (w - P.half * k) * h }; }"""
+      return { w, css: c.getBoundingClientRect().width, lit, white, mid: at(P.x + P.cw * 0.03, P.y + P.ch * 0.1), segs: P.segs.length, area: (w - P.half * k) * h }; }"""
     m = ev(look)
     check("as fine as the screen: a point for each of the screen's own", abs(m['w'] - m['css'] * 2) <= 1, [m['w'], m['css']])
-    check("the canvas with what plays on it, the strips as white lines over it, the box's six sides", max(m['mid']) > 40 and m['white'] > 300 and m['box'], m)
+    check("the canvas with what plays on it, the strips as white lines over it", max(m['mid']) > 40 and m['white'] > 300, m)
     check("the rig in thin lines, in light: some of the picture, not blobs", 300 < m['lit'] < m['area'] * .12, m)
     ev("toggleBlackout()"); wait(400); d = ev(look); check("blacked out, the rig's side goes dark; the canvas keeps its content", d['lit'] == 0 and max(d['mid']) > 40, d); ev("toggleBlackout()"); wait(400)
     ev("() => { const z = project.zones[0]; z.layers = []; commit(); }"); wait(500); e = ev(look)
     check("nothing playing: black behind the strips, which still show", max(e['mid']) < 12 and e['white'] > 300 and e['lit'] == 0, e)
     ev("() => { undo(); setSpace({ map: 'flat', axis: 'z' }); drawMapPreview(); }"); wait(300); f = ev(look)
-    check("another mapping, another picture: seen from the front, no box", not f['box'] and f['white'] != m['white'], [f['white'], m['white']])
+    check("another mapping, another picture: seen from the front", f['white'] != m['white'], [f['white'], m['white']])
     t = ev("() => { const at = mapPrev.at; return new Promise(r => setTimeout(() => r([at, mapPrev.at, viewFrame !== undefined]), 700)); }"); check("it moves with the output's frames", t[1] > t[0], t)
     # its LEDs from full to black: how bright the rig's side is at each step
     fade = """() => { const c = $('.mapprev canvas'), x = c.getContext('2d'), X = Math.ceil(mapPrev.plan.half * devicePixelRatio) + 2;

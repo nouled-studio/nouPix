@@ -336,6 +336,9 @@ function hydrate(p) {
     z.macros = isObj(zn) && isObj(zn.macros) ? zn.macros : null;   // repaired below, with All zones'
     z.space = fixSpace(isObj(zn) && isObj(zn.space) ? zn.space : p.space);   // kept only when it is one from space
     if (!mapped(z)) delete z.space;
+    // each scene's mapping: in the first files with 3D they had none of their own, the zone's was theirs
+    const own = z.scenes.some(sc => 'space' in sc);
+    for (const sc of z.scenes) if (own ? 'space' in sc : mapped(z)) { const s = own ? sc.space : z.space; sc.space = mapped({ space: isObj(s) ? fixSpace(s) : null }) ? fixSpace(s) : null; }
     clampZone(z, out.settings);
     return z;
   });
@@ -412,6 +415,7 @@ function restore(s, at = null) {
   // zones that fade and that the undo does not change carry on fading
   const fading = new Map(project.zones.filter(z => z._fade).map(z => [z.id, z]));
   for (const z of p.zones) { const o = fading.get(z.id); if (o && JSON.stringify(o.layers) === JSON.stringify(z.layers)) z._fade = o._fade; }
+  for (const z of p.zones) { const o = before.get(z.id); if (o && o._go && sameSpace(o.space, z.space)) z._go = o._go; }   // (and on their way to the same mapping)
   // folding a group in the list is not an edit: undo leaves groups folded or unfolded as they are
   for (const g of p.groups) { const o = project.groups.find(x => x.id === g.id); if (o) g.open = o.open; }
   // the master and the macros are live controls, as on a desk: an undo, or a device's copy, leaves them where they are
@@ -438,8 +442,8 @@ function showGoesOn(z, o, at) {
   if (at != null ? A.levelAt > at : A.level === o.opacity) Object.assign(z, { opacity: A.level, _lvl: o._lvl });
   if (A.sceneAt && (at != null ? A.sceneAt > at : A.scene === o.scene && (A.scene ? z.scene !== o.scene && (!z.scene || o.scenes.some(s => s.id === z.scene)) : !o.layers.length))) {
     const sc = A.scene && z.scenes.find(s => s.id === A.scene);
-    if (sc || !A.scene) { z.layers = sc ? cloneLayers(sc.layers) : []; z.scene = A.scene; }
-    else if (o.scene === A.scene) { z.layers = o.layers; z.scene = null; }   // (a scene that copy doesn't have)
+    if (sc || !A.scene) { z.layers = sc ? cloneLayers(sc.layers) : []; z.scene = A.scene; if (sc) setSpaceOf(z, sc.space); }
+    else if (o.scene === A.scene) { z.layers = o.layers; z.scene = null; setSpaceOf(z, o.space); }   // (a scene that copy doesn't have)
   }
   // a scene picked by hand, undone: the zone is the show's again
   if (A.scene && z.scene === A.scene && o.scene !== A.scene) { z._by = A.by === 'tl' && !tl.playing ? null : A.by; if (A.by === 'tl') tl.free.delete(z.id); }

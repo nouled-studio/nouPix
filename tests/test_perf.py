@@ -64,10 +64,10 @@ try:
     helpers()
 
     # ---- 3. the canvas with a mapping: many LEDs in the colours they send
-    ev("() => { ui.sel.clear(); onSelection(); setSpace({ map: 'cubic' }); set3dView(false); fitView(); }"); frame(700)
-    ev("() => { ui.view.zoom *= 1.4; const f = project.fixtures[0], p = toS(f._pts[100], f._pts[101]); ui.view.x += VW / 2 - p[0]; ui.view.y += VH / 2 - p[1]; }"); frame(600)
+    ev("() => { ui.sel.clear(); onSelection(); setSpace({ map: 'sphere', axis: 'y' }); set3dView(false); fitView(); }"); frame(700)
+    ev("() => { ui.view.zoom *= 1.4; const f = project.fixtures[0], p = toS(f._at[100], f._at[101]); ui.view.x += VW / 2 - p[0]; ui.view.y += VH / 2 - p[1]; }"); frame(600)
     got = ev("""() => { drawView(); const out = [];
-      for (const f of project.fixtures) for (const i of [20, 35, 50, 65, 80]) { const p = toS(f._pts[2 * i], f._pts[2 * i + 1]); if (p[0] < 5 || p[1] < 5 || p[0] > VW - 5 || p[1] > VH - 5) continue;
+      for (const f of project.fixtures) for (const i of [20, 35, 50, 65, 80]) { const p = toS(f._at[2 * i], f._at[2 * i + 1]); if (p[0] < 5 || p[1] < 5 || p[0] > VW - 5 || p[1] > VH - 5) continue;
         const c = tAt(...p), D = Array.from(f._disp.slice(3 * i, 3 * i + 3)), m = Math.max(...D), k = Math.max(...c); out.push(m < 30 ? k < 90 : D.indexOf(m) === c.indexOf(k) || tNear(c, D, 60)); } return [out.filter(Boolean).length, out.length, MASK_MIN_DOTS]; }""")
     check("the canvas with a mapping, many LEDs: each in the colour it sends", got[1] >= 20 and got[0] >= 0.85 * got[1], got)
     check("no mapping: back to the content through the mask", ev("() => { fitView(); setSpace({ map: 'layout' }); rebuildGeometry(); drawView(); return dotsMasked() && dotLayers.levels !== ''; }"))

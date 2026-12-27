@@ -13,10 +13,10 @@ function pickPixel(f, i) {
   pixelShown(); if (ui.rightTab === 'inspector') renderRight();
 }
 // The pixels marked on the stage: the one picked (while its fixture is selected, or the Pixel finder is on) and the one
-// pointed at in the list
+// pointed at in the list, or side by side in the other view (on: the canvas it is pointed at on), so one sees which it is there
 function pixelMarks() {
   const p = ui.pickPx, f = p && fxById(p.fid), hp = ui.hoverPx, out = [];
-  if (hp && hp.list && hp.i < hp.f._n && fxById(hp.f.id)) out.push({ f: fxById(hp.f.id), i: hp.i });
+  if (hp && (hp.list || (sideBySide() && hp.on !== pane)) && hp.i < hp.f._n && fxById(hp.f.id)) out.push({ f: fxById(hp.f.id), i: hp.i });
   if (f && p.i < f._n && (ui.outputMode === 'pixel' || ui.sel.has(f.id))) out.push({ f, i: p.i, pick: true });
   return out;
 }
@@ -30,10 +30,19 @@ function drawPixelMark(sx, sy, pick) {
 function clickPixel(hp) { if (hp && pxShown(hp.f) && ui.sel.size === 1 && ui.sel.has(hp.f.id)) showPixel(hp.f, hp.i); }
 
 /* ---------- stage view ---------- */
-const cv = $('#view');
-const ctx = cv.getContext('2d');
 const stageEl = $('#stage');
-let VW = 0, VH = 0, DPR = 1;
+// One canvas shows the 2D or the 3D; side by side the 2D keeps it and the 3D has the other. What is drawn on, and what the
+// pointer works in, is the one in use (usePane): its canvas (cv), its context (ctx) and its size (VW × VH). Each keeps the
+// picture of its LEDs and of their glow (dotPic, dotGlow, below)
+const PANES = [$('#view'), $('#view3')].map(c => ({ cv: c, ctx: c.getContext('2d'), w: 0, h: 0, kept: null,
+  pic: { cv: null, img: null, buf: null, still: null, key: '', map: null }, glow: { cv: null, half: null, img: null, sum: null, to: null, by: null } }));
+let pane, cv, ctx, VW = 0, VH = 0, DPR = 1, dotPic, dotGlow;
+function usePane(p) { pane = p; ({ cv, ctx, w: VW, h: VH, pic: dotPic, glow: dotGlow } = p); }
+usePane(PANES[0]);
+function inPane(p, fn) { const was = pane; usePane(p); try { return fn(); } finally { usePane(was); } }
+// What the stage shows (ui.view3): the 2D (false), the 3D (true) or both, side by side ('both')
+const sideBySide = () => ui.view3 === 'both', shows2 = () => ui.view3 !== true, shows3 = () => !!ui.view3;
+const panesShown = () => (sideBySide() ? PANES : [PANES[0]]), pane3 = () => PANES[sideBySide() ? 1 : 0];   // (pane3: the 3D's)
 let drag = null;          // active pointer interaction
 let draft = null;         // shape being created
 let pathDraft = null;     // a path being drawn: its points, and with the pen tool their curve handles (ctl)
@@ -44,14 +53,21 @@ const toS = (x, y) => [x * ui.view.zoom + ui.view.x, y * ui.view.zoom + ui.view.
 const toC = (sx, sy) => [(sx - ui.view.x) / ui.view.zoom, (sy - ui.view.y) / ui.view.zoom];
 function snapV(v, e) { const g = project.settings.grid; return ui.snap && !(e && e.altKey) && g > 0 ? Math.round(v / g) * g : v; }
 function resizeView() {
-  const r = stageEl.getBoundingClientRect();
   DPR = ui.perf ? Math.min(1, window.devicePixelRatio || 1) : window.devicePixelRatio || 1;   // performance mode: no finer than the screen's points
-  VW = Math.max(1, r.width); VH = Math.max(1, r.height);
+  const P = PANES[0], w = P.w, hh = P.h, all = shows3() && whole2();
+  for (const p of panesShown()) inPane(p, sizePane);
+  usePane(pane);
+  // the first time; and with the 3D, which takes its room, all of the canvas stays in view if it was
+  if (ui.fitted ? all && (P.w !== w || P.h !== hh) : P.w > 50) { fitView(); ui.fitted = true; }
+}
+function sizePane() {
+  const r = cv.parentNode.getBoundingClientRect();
+  VW = pane.w = Math.max(1, r.width); VH = pane.h = Math.max(1, r.height);
   let w = Math.round(VW * DPR), hh = Math.round(VH * DPR);
   // While a panel is dragged the canvas keeps its size, as large as the stage has been (the part past the stage is
   // cut off): a new size every step of the drag means a new canvas each time, which stalls the output
   if (stageHeld) { w = Math.max(w, cv.width); hh = Math.max(hh, cv.height); }
-  if (cv.width === w && cv.height === hh) return keepFit();
+  if (cv.width === w && cv.height === hh) return;
   // A new size clears the canvas, and the next drawing may be a few frames away (it waits for the output's
   // time): the last picture is put back meanwhile, where it was, so the stage doesn't flash empty while a
   // panel is resized
@@ -59,7 +75,6 @@ function resizeView() {
   cv.width = w; cv.height = hh;
   if (stageHeld) { cv.style.width = w / DPR + 'px'; cv.style.height = hh / DPR + 'px'; }
   if (old && SC) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = SC.out; ctx.fillRect(0, 0, w, hh); ctx.drawImage(old, 0, 0); }
-  keepFit();
 }
 // Holding the canvas's size while a panel is dragged: from the start it is as tall as the window, so the drag
 // needn't make it bigger; when the drag ends it takes the stage's size again
@@ -67,45 +82,118 @@ let stageHeld = false;
 function holdStage(on, across) {
   if (on === stageHeld) return;
   stageHeld = on;
-  if (on) {
+  for (const p of panesShown()) inPane(p, () => {
+    if (!on) { cv.style.width = cv.style.height = ''; return; }
     // as tall as the window while the bottom panel's edge is dragged; as wide as it while the scenes' column's is
-    const old = cv.width > 1 && cv.height > 1 && SC ? stageCopy() : null, r = stageEl.getBoundingClientRect();
-    const w = Math.max(cv.width, Math.round((across ? innerWidth : r.width) * DPR)), hh = Math.max(cv.height, Math.round((across ? r.height : innerHeight) * DPR));
+    const old = cv.width > 1 && cv.height > 1 && SC ? stageCopy() : null;
+    const w = Math.max(cv.width, Math.round((across ? innerWidth : VW) * DPR)), hh = Math.max(cv.height, Math.round((across ? VH : innerHeight) * DPR));
     if (w !== cv.width || hh !== cv.height) {
       cv.width = w; cv.height = hh;
       if (old) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = SC.out; ctx.fillRect(0, 0, w, hh); ctx.drawImage(old, 0, 0); }
     }
     cv.style.width = w / DPR + 'px'; cv.style.height = hh / DPR + 'px';
-  } else {
-    cv.style.width = cv.style.height = '';
-    resizeView();
-  }
+  });
+  if (!on) resizeView();
   redrawStage();
 }
-// The stage's picture, copied before a resize clears it (one canvas, kept for the next time)
-let stageKept = null;
+// A canvas's picture, copied before a resize clears it (kept for the next time)
 function stageCopy() {
-  if (!stageKept) stageKept = document.createElement('canvas');
-  if (stageKept.width !== cv.width || stageKept.height !== cv.height) { stageKept.width = cv.width; stageKept.height = cv.height; }
-  const k = stageKept.getContext('2d');
+  const c = pane.kept || (pane.kept = document.createElement('canvas'));
+  if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
+  const k = c.getContext('2d');
   k.clearRect(0, 0, cv.width, cv.height); k.drawImage(cv, 0, 0);
-  return stageKept;
+  return c;
 }
-function keepFit() {
-  if (!ui.fitted && VW > 50) { fitView(); ui.fitted = true; }
+// All of the canvas in view: how near and where that is, in the room the 2D has
+function fitOf2() {
+  const W = project.settings.compW, H = project.settings.compH, { w, h: hh } = PANES[0], zoom = clamp(Math.min((w - 90) / W, (hh - 50) / H), 0.05, 40);
+  return { zoom, x: (w - W * zoom) / 2 + 22, y: (hh - H * zoom) / 2 };
 }
-function fitView() {
-  const W = project.settings.compW, H = project.settings.compH;
-  const z = Math.min((VW - 90) / W, (VH - 50) / H);
-  ui.view.zoom = clamp(z, 0.05, 40);
-  ui.view.x = (VW - W * ui.view.zoom) / 2 + 22;
-  ui.view.y = (VH - H * ui.view.zoom) / 2;
+function fitView() { Object.assign(ui.view, fitOf2()); }
+const whole2 = () => { const V = ui.view, S = project.settings, P = PANES[0]; return V.x > -1 && V.y > -1 && V.x + S.compW * V.zoom < P.w + 1 && V.y + S.compH * V.zoom < P.h + 1; };   // (whether it is)
+const fitAll = () => { if (shows2()) fitView(); if (shows3()) fit3d(); redrawStage(); };
+// When the 2D gets another width (fn): all of the canvas stays in view if it was, else what was in its middle stays there
+function keepView2(fn) {
+  resizeView();
+  const was = PANES[0].w, all = whole2();
+  fn(); resizeView();
+  if (all) fitView(); else ui.view.x += (PANES[0].w - was) / 2;
+  redrawStage();
+}
+// The line between the two views, dragged to give one more room; a double-click: half each
+const setSplit = v => { ui.split = clamp(numOr(v, 0.5), 0.15, 0.85); stageEl.style.setProperty('--split', ui.split); };
+function initPaneGrip() {
+  const grip = $('#paneGrip');
+  grip.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); grip.classList.add('on');
+    const r = stageEl.getBoundingClientRect();
+    let x = e.clientX, raf = 0;
+    const apply = () => { raf = 0; keepView2(() => setSplit((x - r.left) / r.width)); };
+    holdStage(true, true);
+    followPointer(grip, ev => { x = ev.clientX; if (!raf) raf = requestAnimationFrame(apply); }, () => { if (raf) { cancelAnimationFrame(raf); apply(); } grip.classList.remove('on'); holdStage(false); savePrefs(); });
+  });
+  grip.addEventListener('dblclick', () => { keepView2(() => setSplit(0.5)); savePrefs(); });
 }
 function zoomAt(sx, sy, factor) {
   const z0 = ui.view.zoom, z1 = clamp(z0 * factor, 0.05, 40);
   ui.view.x = sx - (sx - ui.view.x) * z1 / z0;
   ui.view.y = sy - (sy - ui.view.y) * z1 / z0;
   ui.view.zoom = z1;
+}
+
+/* ---------- where the 2D shows each fixture ---------- */
+// Where it is drawn, or, in a zone with a mapping, where that puts its LEDs in the zone's picture (f._at, space.js): there the
+// 3D says where it goes, not the hand. With the Zone tool always where it is drawn, as that says which zone it is in
+const placed = f => !!f._at && f._at !== f._pts && ui.tool !== 'zone';
+const shownAt = f => (f._fly && f._fly.length === f._pts.length ? f._fly : placed(f) ? f._at : f._pts);
+const placedSaid = f => { const z = project.zones.find(z => mapped(z) && placesIn(z, f).length); toast(`${f.name} is where ${z ? `${z.name}’s ${spaceMapOf(spaceOf(z).map).name} mapping` : 'its zone’s mapping'} puts it. Move it in 3D, or choose No mapping to place it by hand.`); };
+// What is worked out from places, kept with them: the box around them, the step most take to the next, and the line through them
+const kept2 = new WeakMap();
+function keep2(P) { let k = kept2.get(P); if (!k) kept2.set(P, k = {}); return k; }
+function boxOf2(P) {
+  const k = keep2(P);
+  if (!k.box) { const b = k.box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; for (let i = 0; i < P.length; i += 2) { const x = P[i], y = P[i + 1]; if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y; } }
+  return k.box;
+}
+function stepOf2(P) {
+  const k = keep2(P);
+  if (k.step == null) { const d = []; for (let i = 2, by = 2 * Math.ceil(P.length / 800); i < P.length; i += by) d.push(Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1])); k.step = d.sort((a, b) => a - b)[d.length >> 1] || 0; }
+  return k.step;
+}
+const jump2 = P => Math.max(4, 6 * stepOf2(P));   // a step this long is no strip: the mapping goes over its seam there
+const lineOf2 = f => { const P = shownAt(f), k = keep2(P); return k.line || (k.line = linePath(f, P, P.length / 2, 4, jump2(P))); };
+const shownBox = f => (placed(f) ? boxOf2(shownAt(f)) : fixtureBounds(f));
+// How far a point is from a placed fixture's line, or its nearest LED
+function distPlaced(f, x, y, tol) {
+  const P = shownAt(f), b = boxOf2(P), far = jump2(P);
+  if (x < b.x0 - tol || x > b.x1 + tol || y < b.y0 - tol || y > b.y1 + tol) return Infinity;
+  let best = Math.hypot(P[0] - x, P[1] - y);
+  for (let i = 2; i < P.length; i += 2) best = Math.min(best, Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1]) < far ? distSeg(x, y, P[i - 2], P[i - 1], P[i], P[i + 1]) : Math.hypot(P[i] - x, P[i + 1] - y));
+  return best;
+}
+// When that changes at once (a mapping chosen, a scene that cuts in with its own, an undo, the Zone tool taken or left) each
+// travels from where it was last drawn to where it is now, so one sees which goes where. follow2, at each drawing, sees it: by
+// which mapping each zone has, not by its sliders, which take the fixtures along, nor on a scene's fade, when they travel already
+const last2 = { key: '', pid: '', at: new Map() };   // (pid: the project drawn; '' while the 2D isn't)
+function follow2() {
+  const key = (ui.tool === 'zone') + project.zones.map(z => { const S = spaceOf(z); return z.id + S.map + S.axis + (S.axis === 'view' ? `${S.cam.yaw},${S.cam.pitch}` : ''); }).join();
+  if (key !== last2.key && last2.pid === project.id && !gliding()) fly2(last2.at);
+  Object.assign(last2, { key, pid: project.id, at: new Map(project.fixtures.map(f => [f.id, f._pts && shownAt(f)])) });
+}
+let flight2 = 0;   // when the one on its way began; 0: none
+function fly2(was) {
+  for (const f of project.fixtures) f._fly = null;
+  const go = [], t0 = flight2 = performance.now();
+  if (!ui.perf) for (const f of project.fixtures) { const a = was.get(f.id), b = f._pts && shownAt(f); if (a && b && a !== b && a.length === b.length) go.push({ f, a, b }); }
+  const step = () => {
+    if (t0 !== flight2) return;
+    const k = go.length ? Math.min(1, (performance.now() - t0) / 400) : 1, e = k * k * (3 - 2 * k);
+    for (const { f, a, b } of go) f._fly = k < 1 ? b.map((v, i) => a[i] + (v - a[i]) * e) : null;
+    if (k < 1) requestAnimationFrame(step); else flight2 = 0;
+    redrawStage();
+  };
+  step();
 }
 
 /* ---------- drawing ---------- */
@@ -129,12 +217,12 @@ function outlinePath(f, c) {
 // How big a fixture's dots are on screen (a Dot: its size): about a third of the pixel pitch, at least 1.1 px so a sparse fixture far
 // away stays visible, but never more than ~half the pitch, so dense pixels zoomed out make a thin line, not a thick band
 function dotRadius(f, zoom = ui.view.zoom) {
-  const s = f._pitch * zoom;
+  const s = (f.type !== 'dot' && placed(f) ? clamp(stepOf2(shownAt(f)), 3, 40) : f._pitch) * zoom;
   if (f.type === 'dot') return Math.max(1.5, s * 0.45);   // a big light: as big as its size, however close
   return clamp(s * 0.36, clamp(s * 0.45, 0.6, 1.1), 10);
 }
 function drawDots(f, dispOverride) {
-  const P = f._pts, n = f._n, D = dispOverride || f._disp, z = ui.view.zoom, ox = ui.view.x, oy = ui.view.y;
+  const P = shownAt(f), n = f._n, D = dispOverride || f._disp, z = ui.view.zoom, ox = ui.view.x, oy = ui.view.y;
   const r = dotRadius(f), d = r * 2;
   // Below a pixel and a half across a dot can't look round anyway: squares are drawn, faster
   const small = r < 0.75, xmax = VW + 10, ymax = VH + 10;
@@ -176,7 +264,7 @@ function drawDots(f, dispOverride) {
 // smooth over the stage, so it costs next to nothing however many there are.
 // While they stay where they are (still: the same object as the last time; all of them drawn, so what is lit doesn't change
 // which one is seen at a point), which LED each point shows is kept (dotMap): a frame of content only writes its colours.
-const dotPic = { cv: null, img: null, buf: null, still: null, key: '', map: null };
+// (dotPic: { cv, img, buf, still, key, map }, one for each of the stage's canvases)
 // list: { sp: each LED's place on screen, n, D: its colours, r: its radius, gap: the space between two }; off: draw the
 // ones that are off too
 function drawDotPicture(list, { glow = false, off = false, still = null } = {}) {
@@ -289,7 +377,6 @@ function writeKept(list, { at, a, of, col }) {
 }
 // Their glow: each LED's light shared over the four cells round it, in a picture a cell to a point, drawn large. Which cells
 // (to) and how much of it goes to each (by) stay the same while the LEDs do (kept)
-const dotGlow = { cv: null, half: null, img: null, sum: null, to: null, by: null };
 function drawDotGlow(list, box, kept) {
   const G = dotGlow, cell = box.cell, w = Math.ceil(box.w / cell) + 4, h = Math.ceil(box.h / cell) + 4, X = box.x - 2 * cell, Y = box.y - 2 * cell, row = 3 * w;
   if (!G.cv) G.cv = document.createElement('canvas');
@@ -362,9 +449,10 @@ const dotLayers = { base: null, mask: null, tmp: null, liveMask: null, baseKey: 
 // positions as drawn. When most of the pixels move there is nothing to gain, and the layers are drawn again.
 // Returns whether the layers no longer show the fixtures as they are.
 function liveDots(now) {
-  const D = dotLayers, same = (b, f) => b && b.pitch === f._pitch && (b.P === f._pts || (b.P.length === f._pts.length && b.P.every((v, i) => v === f._pts[i])));
-  if (D.version !== geomVersion) {
-    D.version = geomVersion; D.geomAt = now;
+  const D = dotLayers, same = (b, f) => { const P = shownAt(f); return b && b.pitch === f._pitch && (b.P === P || (b.P.length === P.length && b.P.every((v, i) => v === P[i]))); };
+  const version = mapVersion + (ui.tool === 'zone' ? 0.5 : 0);   // (it goes up with each new layout, and each new mapping)
+  if (D.version !== version) {
+    D.version = version; D.geomAt = now;
     const live = new Set();
     let total = 0, moving = 0, kept = 0;
     for (const f of project.fixtures) {
@@ -394,7 +482,7 @@ function dotsMasked() {
   const z = ui.view.zoom, ox = ui.view.x, oy = ui.view.y, xmax = VW + 10, ymax = VH + 10;
   let seen = 0;
   for (const f of project.fixtures) {
-    const P = f._pts;
+    const P = shownAt(f);
     for (let i = 0; i < f._n && seen < MASK_MIN_DOTS; i++) {
       const sx = P[2 * i] * z + ox, sy = P[2 * i + 1] * z + oy;
       if (sx >= -10 && sy >= -10 && sx <= xmax && sy <= ymax) seen++;
@@ -402,6 +490,15 @@ function dotsMasked() {
     if (seen >= MASK_MIN_DOTS) break;
   }
   if (seen < MASK_MIN_DOTS) return false;
+  // each LED in the colour it sends, all in one picture (off: the ones that are off too)
+  const lit = off => drawDotPicture(project.fixtures.map(f => {
+    const P = shownAt(f), n = f._n, sp = f._sp && f._sp.length === 2 * n ? f._sp : (f._sp = new Float32Array(2 * n));
+    for (let i = 0; i < 2 * n; i += 2) { sp[i] = P[i] * z + ox; sp[i + 1] = P[i + 1] * z + oy; }
+    return { sp, n, D: f._disp, r: dotRadius(f) };
+  }), { off });
+  // on their way to where a mapping puts them, or moved all at once by what is dragged in 3D: without their rings, which would
+  // have to be drawn again each time
+  if (flight2 || gliding() || (zoneMaps.size && moving3())) { lit(true); return true; }
   const base = layerCanvas('base'), mask = layerCanvas('mask'), tmp = layerCanvas('tmp'), now = performance.now();
   const levels = new Map(project.groups.map(g => [g.id, groupLevel(g)]));
   const lv = f => (f.enabled ? clamp(numOr(f.dimmer, 1), 0, 1) * (f.group != null ? levels.get(f.group) ?? 1 : 1) : 0);
@@ -416,7 +513,7 @@ function dotsMasked() {
   if (stale || (!moving && (v0.z !== z || v0.ox !== ox || v0.oy !== oy))) {
     dotLayers.baseKey = baseKey; dotLayers.levels = ''; dotLayers.view = { z, ox, oy };
     const still = project.fixtures.filter(f => !dotLayers.live.has(f.id));
-    dotLayers.baked = new Map(still.map(f => [f.id, { P: f._pts, pitch: f._pitch }]));
+    dotLayers.baked = new Map(still.map(f => [f.id, { P: shownAt(f), pitch: f._pitch }]));
     drawDotLayer(base, still, false, z, ox, oy, lv, rimmed);
   } else if (moving && (v0.z !== z || v0.ox !== ox || v0.oy !== oy)) {
     clearTimeout(dotLayers.timer);
@@ -430,11 +527,7 @@ function dotsMasked() {
   if (zoneMaps.size) {
     ctx.save(); ctx.shadowBlur = 0; place(ctx); ctx.drawImage(base, 0, 0); ctx.restore();
     if (live.length) { ctx.save(); ctx.shadowBlur = 0; dotCircles(ctx, live, false, z, ox, oy, lv, rimmed); ctx.restore(); }
-    drawDotPicture(project.fixtures.map(f => {
-      const P = f._pts, n = f._n, sp = f._sp && f._sp.length === 2 * n ? f._sp : (f._sp = new Float32Array(2 * n));
-      for (let i = 0; i < 2 * n; i += 2) { sp[i] = P[i] * z + ox; sp[i + 1] = P[i + 1] * z + oy; }
-      return { sp, n, D: f._disp, r: dotRadius(f) };
-    }));
+    lit(false);
     return true;
   }
   if (lvKey !== dotLayers.levels) { dotLayers.levels = lvKey; drawDotLayer(mask, project.fixtures.filter(f => !dotLayers.live.has(f.id)), true, at.z, at.ox, at.oy, lv, rimmed); }
@@ -473,7 +566,7 @@ function drawDotLayer(c, list, isMask, z, ox, oy, lv, rimmed) {
 function dotCircles(x, list, isMask, z, ox, oy, lv, rimmed) {
   const xmax = VW + 10, ymax = VH + 10;
   const circles = (f, grow) => {
-    const P = f._pts, r0 = dotRadius(f, z), r = r0 + grow, sq = r0 < 0.75;
+    const P = shownAt(f), r0 = dotRadius(f, z), r = r0 + grow, sq = r0 < 0.75;
     for (let i = 0; i < f._n; i++) {
       const sx = P[2 * i] * z + ox, sy = P[2 * i + 1] * z + oy;
       if (sx < -10 || sy < -10 || sx > xmax || sy > ymax) continue;
@@ -497,13 +590,16 @@ function dotCircles(x, list, isMask, z, ox, oy, lv, rimmed) {
   x.fillStyle = SC.dot; x.beginPath(); for (const f of list) circles(f, 0); x.fill();
 }
 function drawWiring(f, color) {
-  const P = f._pts, n = f._n;
+  const P = shownAt(f), n = f._n;
   if (n < 1) return;
   ctx.save();
   ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.globalAlpha = 0.75;
-  ctx.beginPath();
-  for (let i = 0; i < n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, ...toS(P[2 * i], P[2 * i + 1]));
-  ctx.stroke();
+  if (placed(f)) strokePlaced(f);
+  else {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, ...toS(P[2 * i], P[2 * i + 1]));
+    ctx.stroke();
+  }
   ctx.globalAlpha = 1;
   const [x0, y0] = toS(P[0], P[1]);
   const r = dotRadius(f) + 4;
@@ -515,6 +611,13 @@ function drawWiring(f, color) {
   }
   ctx.font = '600 10px ' + FONT_MONO;
   ctx.fillStyle = SC.first; ctx.fillText('1', x0 - r - 8, y0 - r);
+  ctx.restore();
+}
+// A placed fixture's line, as wide on screen as set
+function strokePlaced(f) {
+  const z = ui.view.zoom;
+  ctx.save(); ctx.translate(ui.view.x, ui.view.y); ctx.scale(z, z);
+  ctx.lineWidth /= z; ctx.setLineDash(ctx.getLineDash().map(v => v / z)); ctx.stroke(lineOf2(f));
   ctx.restore();
 }
 // A small solid arrowhead, pointing along a
@@ -577,8 +680,13 @@ function drawGrid() {
 function drawView() {
   stageLook();
   resizeView();
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (in3d()) { draw3d(); return; }   // 3D mode's rig in space (ui-3d.js)
+  const was = pane;
+  for (const [on, p, draw] of [[shows2(), PANES[0], draw2d], [shows3(), pane3(), draw3d]]) if (on) { usePane(p); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); draw(); }   // (the rig in space: ui-3d.js)
+  if (!shows2()) last2.pid = '';
+  usePane(was);
+}
+function draw2d() {
+  follow2();
   ctx.fillStyle = SC.out; ctx.fillRect(0, 0, VW, VH);
   const W = project.settings.compW, H = project.settings.compH, z = ui.view.zoom;
   const [ox, oy] = [ui.view.x, ui.view.y];
@@ -602,27 +710,29 @@ function drawView() {
   ctx.font = '10px ' + FONT_MONO; ctx.fillStyle = SC.muted; ctx.fillText(`${W} × ${H}`, ox, oy - 6);
 
   if (!project.fixtures.length || !project.fixtures[0]._pts) { drawOverlays(); ctx.shadowBlur = 0; return; }
+  const way = gliding();
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;   // its group's colour, or grey
+    if (f._fly || (way && placed(f))) continue;   // (on its way: its LEDs only)
     ctx.save();
-    outlinePath(f, ctx);
     ctx.strokeStyle = col;
     ctx.globalAlpha = isSel ? 0.95 : hov ? 0.8 : f.enabled ? 0.35 : 0.2;
     ctx.lineWidth = isSel ? 1.5 : 1;
     if (!f.enabled) ctx.setLineDash([4, 4]);
-    ctx.stroke();
+    if (placed(f)) strokePlaced(f); else { outlinePath(f, ctx); ctx.stroke(); }
     ctx.restore();
   }
   // The pixels: with many on screen, the content seen through their circles (dotsMasked); with few (zoomed in), or
   // while Highlight shows its patterns, each dot in the colour it sends
   if (!dotsMasked()) for (const f of project.fixtures) drawDots(f);
   const room = labelRoom(), named = (f, isSel) => ui.showLabels && (z > 0.35 || isSel) && (!isSel || ui.sel.size <= 6 || ui.hoverFx === f.id);
-  for (const f of project.fixtures) if (ui.sel.has(f.id) && named(f, true)) { const b = fixtureBounds(f), [lx, ly] = toS(b.x0, b.y0); room(lx, ly - 7, f.name, true); }   // (the selected ones' names first)
+  room(ox, oy - 6, `${W} × ${H}`, true);   // (the canvas's size, written there already)
+  for (const f of project.fixtures) if (ui.sel.has(f.id) && named(f, true)) { const b = shownBox(f), [lx, ly] = toS(b.x0, b.y0); room(lx, ly - 7, f.name, true); }   // (the selected ones' names first)
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;
     if (((isSel && ui.sel.size <= 6) || ui.showWiring) && f._n > 1) drawWiring(f, col);
     if (named(f, isSel)) {
-      const b = fixtureBounds(f);
+      const b = shownBox(f);
       const [lx, ly] = toS(b.x0, b.y0);
       if (!isSel && !room(lx, ly - 7, f.name, hov)) continue;
       // over the black canvas a name is light, as in the black look; outside it, in the white look, dark
@@ -634,11 +744,11 @@ function drawView() {
       ctx.restore();
     }
   }
-  if (ui.showWiring) drawDataLinks(id => { const f = fxById(id), P = f && f._pts, n = P ? f._n : 0; return n ? [...toS(P[0], P[1]), ...toS(P[2 * n - 2], P[2 * n - 1])] : null; });
+  if (ui.showWiring) drawDataLinks(id => { const f = fxById(id), P = f && f._pts && shownAt(f), n = P ? f._n : 0; return n ? [...toS(P[0], P[1]), ...toS(P[2 * n - 2], P[2 * n - 1])] : null; });
   drawGroups();
   drawSelRotate();
   const sel = selected();
-  if (sel.length === 1 && !sel[0].locked && ui.tool === 'select') {
+  if (sel.length === 1 && !sel[0].locked && !placed(sel[0]) && ui.tool === 'select') {
     const f = sel[0];
     for (const hd of handlesOf(f)) {
       const [sx, sy] = toS(hd.x, hd.y);
@@ -709,7 +819,7 @@ function drawGroups() {
     if (!a || (!a.sel && g.id !== hovG)) continue;
     const whole = a.sel === a.list.length;
     // the frame turns with the group (see rotateSel), so it keeps hugging its fixtures
-    const C = frameCorners(frameOf(a.list, numOr(g.rot, 0)), 10);
+    const B = a.list.some(placed) && boxAround(a.list.map(shownBox)), C = frameCorners(B ? { cx: (B.x0 + B.x1) / 2, cy: (B.y0 + B.y1) / 2, w: B.x1 - B.x0, h: B.y1 - B.y0, angle: 0 } : frameOf(a.list, numOr(g.rot, 0)), 10);
     ctx.save();
     ctx.strokeStyle = SC.sel; ctx.lineWidth = 1;
     ctx.globalAlpha = whole ? 0.9 : 0.5; ctx.setLineDash(whole ? [] : [4, 3]);
@@ -729,13 +839,13 @@ function drawGroups() {
 }
 function drawOverlays() {
   if (ui.tool === 'zone') drawZoneEdit();
-  for (const { f, i, pick } of pixelMarks()) if (f._pts) drawPixelMark(...toS(f._pts[2 * i], f._pts[2 * i + 1]), pick);
+  for (const { f, i, pick } of pixelMarks()) if (f._pts) { const P = shownAt(f); drawPixelMark(...toS(P[2 * i], P[2 * i + 1]), pick); }
   if (draft) {
     prepDraft(draft);
     ctx.save(); ctx.setLineDash([5, 4]); outlinePath(draft, ctx); ctx.strokeStyle = SC.sel; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
     drawDots(draft, null);
   }
-  if (pathDraft && pathDraft.pts.length) {
+  if (pathDraft && !pathDraft.plane && pathDraft.pts.length) {
     ctx.save(); ctx.beginPath();
     const d = pathDraft, P = d.pts, c = d.cursor;
     // the path so far, and on to the pointer
@@ -874,7 +984,7 @@ function hitFixture(x, y) {
   for (let i = project.fixtures.length - 1; i >= 0; i--) {
     const f = project.fixtures[i];
     if (f.locked) continue;
-    const d = distFixture(f, x, y, tol);
+    const d = (placed(f) ? distPlaced : distFixture)(f, x, y, tol);
     if (d < tol && d < bd) { best = f; bd = d; }
   }
   return best;
@@ -885,7 +995,7 @@ function hitFixture(x, y) {
 function selHandles() {
   if (ui.tool !== 'select') return [];
   const list = rotatable();
-  if (!list.length || (list.length === 1 && (list[0].type === 'matrix' || list[0].type === 'line' || list[0].type === 'dot'))) return [];
+  if (!list.length || list.some(placed) || (list.length === 1 && (list[0].type === 'matrix' || list[0].type === 'line' || list[0].type === 'dot'))) return [];
   const F = selFrame(list), z = ui.view.zoom, pad = 10 / z, hw = F.w / 2 + pad, hh = F.h / 2 + pad, hs = [];
   if (list.length > 1 || framed(list[0])) [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].forEach(([gx, gy], k) => {
     if ((gx && F.w < 1e-6) || (gy && F.h < 1e-6)) return;   // nothing to stretch that way (fixtures in one line)
@@ -904,7 +1014,7 @@ function selCursor(hd) {
 function hitHandle(sx, sy) {
   if (!drag) for (const hd of selHandles().reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
   const sel = selected();
-  if (sel.length !== 1 || sel[0].locked) return null;
+  if (sel.length !== 1 || sel[0].locked || placed(sel[0])) return null;
   for (const hd of handlesOf(sel[0]).reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
   return null;
 }
@@ -912,34 +1022,30 @@ function hoverPixel(x, y) {
   const tol = 8 / ui.view.zoom;
   let best = null, bd = tol * tol; // squared distances: this runs on each pointer move
   for (const f of project.fixtures) {
-    const P = f._pts; if (!P) continue;
-    // only fixtures whose pixels come near the pointer are looked through (their frame, kept with their points)
-    if (f._pbOf !== P) {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (let i = 0; i < f._n; i++) { const px = P[2 * i], py = P[2 * i + 1]; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; }
-      f._pb = [x0, y0, x1, y1]; f._pbOf = P;
-    }
-    const b = f._pb;
-    if (x < b[0] - tol || x > b[2] + tol || y < b[1] - tol || y > b[3] + tol) continue;
+    if (!f._pts) continue;
+    // only fixtures whose pixels come near the pointer are looked through (the box around them, kept with them)
+    const P = shownAt(f), b = boxOf2(P);
+    if (x < b.x0 - tol || x > b.x1 + tol || y < b.y0 - tol || y > b.y1 + tol) continue;
     for (let i = 0; i < f._n; i++) { const dx = P[2 * i] - x, dy = P[2 * i + 1] - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = { f, i }; } }
   }
   return best;
 }
 
 /* ---------- geometry edits ---------- */
-function dragHandle(f, o, hd, x, y, e) {
+// snap: how a place lands on the grid (in 3D, already there)
+function dragHandle(f, o, hd, x, y, e, snap = snapV) {
   if (f.type === 'line') {
     const [ox, oy] = hd.id === 'p1' ? [o.x2, o.y2] : [o.x1, o.y1];
-    let px = snapV(x, e), py = snapV(y, e);
+    let px = snap(x, e), py = snap(y, e);
     if (e.shiftKey) [px, py] = snap45(ox, oy, x, y);
     if (hd.id === 'p1') { f.x1 = px; f.y1 = py; } else { f.x2 = px; f.y2 = py; }
     fitPitch(f, hd.id === 'p1' ? 'end' : 'start');   // with the pitch locked, the end lands on a whole pixel
   } else if (f.type === 'circle') {
     const t = rad(ovalRot(f)), lx = (x - f.cx) * Math.cos(t) + (y - f.cy) * Math.sin(t), ly = -(x - f.cx) * Math.sin(t) + (y - f.cy) * Math.cos(t);   // along its own axes
-    if (hd.id === 'c') { f.cx = snapV(x, e); f.cy = snapV(y, e); }
-    else if (hd.id === 'ry') f.ry = Math.max(1, snapV(Math.abs(ly), e));   // the top handle stretches it into an oval
-    else if (isOval(f)) f.r = Math.max(1, snapV(Math.abs(lx), e));        // an oval's side handle: its width only
-    else { f.r = Math.max(1, snapV(Math.hypot(x - f.cx, y - f.cy), e)); fitPitch(f); }
+    if (hd.id === 'c') { f.cx = snap(x, e); f.cy = snap(y, e); }
+    else if (hd.id === 'ry') f.ry = Math.max(1, snap(Math.abs(ly), e));   // the top handle stretches it into an oval
+    else if (isOval(f)) f.r = Math.max(1, snap(Math.abs(lx), e));        // an oval's side handle: its width only
+    else { f.r = Math.max(1, snap(Math.hypot(x - f.cx, y - f.cy), e)); fitPitch(f); }
   } else if (f.type === 'matrix') {
     if (hd.rot) {
       let a = Math.atan2(y - o.cy, x - o.cx) * 180 / Math.PI + 90;
@@ -949,7 +1055,7 @@ function dragHandle(f, o, hd, x, y, e) {
       const k = +hd.id[1], sgn = [[-1, -1], [1, -1], [1, 1], [-1, 1]][k];
       const c = Math.cos(rad(o.rot)), s = Math.sin(rad(o.rot));
       const Ox = o.cx - (sgn[0] * o.w / 2) * c + (sgn[1] * o.h / 2) * s, Oy = o.cy - (sgn[0] * o.w / 2) * s - (sgn[1] * o.h / 2) * c;
-      const px = o.rot === 0 ? snapV(x, e) : x, py = o.rot === 0 ? snapV(y, e) : y;
+      const px = o.rot === 0 ? snap(x, e) : x, py = o.rot === 0 ? snap(y, e) : y;
       const vx = px - Ox, vy = py - Oy;
       const lx = vx * c + vy * s, ly = -vx * s + vy * c;
       f.w = Math.max(2, sgn[0] * lx); f.h = Math.max(2, sgn[1] * ly);
@@ -963,8 +1069,9 @@ function dragHandle(f, o, hd, x, y, e) {
       H[4 * i + o] = dx; H[4 * i + o + 1] = dy;
       const L = Math.hypot(H[4 * i + q], H[4 * i + q + 1]), d = Math.hypot(dx, dy);
       if (!e.altKey && L > 0 && d > 0) { H[4 * i + q] = -dx / d * L; H[4 * i + q + 1] = -dy / d * L; }
-    } else { f.pts[2 * i] = snapV(x, e); f.pts[2 * i + 1] = snapV(y, e); }
+    } else { f.pts[2 * i] = snap(x, e); f.pts[2 * i + 1] = snap(y, e); }
   }
+  stay3(f, o);
   markGeom();
 }
 function draftFrom(type, x0, y0, x1, y1, e) {
@@ -987,12 +1094,17 @@ function defaultFixtureAt(type, x, y) {
 
 /* ---------- pointer ---------- */
 function evPos(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-cv.addEventListener('contextmenu', e => e.preventDefault());
-cv.addEventListener('pointerdown', e => {
+const over3 = () => shows3() && pane === pane3();   // whether the canvas in use shows the 3D
+// On either canvas, the one the pointer is on in use
+for (const p of PANES) for (const [type, fn] of Object.entries({ contextmenu: e => e.preventDefault(), pointerdown: stageDown, pointermove: stageMove, pointerup: endDrag, pointercancel: endDrag, pointerleave: stageLeave, dblclick: stageDouble, wheel: stageWheel })) {
+  p.cv.addEventListener(type, e => { usePane(p); fn(e); }, type === 'wheel' ? { passive: false } : undefined);
+}
+function stageDown(e) {
   cv.focus({ preventScroll: true });
   const [sx, sy] = evPos(e), [x, y] = toC(sx, sy);
   cv.setPointerCapture(e.pointerId);
-  if (in3d()) { down3(e, sx, sy); return; }
+  workIn(over3());
+  if (over3()) { down3(e, sx, sy); return; }
   if (e.button === 1 || e.button === 2 || spaceHeld) { drag = { kind: 'pan', sx, sy, vx: ui.view.x, vy: ui.view.y, button: e.button, space: spaceHeld }; cv.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return;
   if (ui.outputMode === 'pixel' && !spaceHeld) { const hp = hoverPixel(x, y); if (hp) { pickPixel(hp.f, hp.i); return; } }
@@ -1012,6 +1124,9 @@ cv.addEventListener('pointerdown', e => {
     drag = { kind: 'zoneNew', x0: snapV(x, e), y0: snapV(y, e), sx, sy, pick: hitZone(x, y) };
     return;
   }
+  // in a zone with a mapping the 3D says where everything goes: nothing is drawn there by hand
+  const over = tool !== 'select' && !pathDraft && project.zones.slice().reverse().find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h);
+  if (over && mapped(over)) { toast(`${over.name} has a mapping (${spaceMapOf(spaceOf(over).map).name}): draw in 3D, or choose No mapping.`); return; }
   if (tool === 'line' || tool === 'circle' || tool === 'matrix' || tool === 'dot') {
     const px = snapV(x, e), py = snapV(y, e);
     drag = { kind: 'create', type: tool, x0: px, y0: py, moved: false };
@@ -1019,8 +1134,8 @@ cv.addEventListener('pointerdown', e => {
     return;
   }
   if (tool === 'path' || tool === 'pen') {
+    if (pathDraft && pathDraft.plane) return;   // (one begun in 3D goes on there)
     if (!pathDraft) pathDraft = { pts: [], ctl: [], pen: tool === 'pen' };
-    if (e.detail >= 2 && pathDraft.pts.length >= 4) { finishPath(); return; }
     if (pathDraft.pen && pathDraft.pts.length >= 4) { // a click on the first point closes the path
       const [fx, fy] = toS(pathDraft.pts[0], pathDraft.pts[1]);
       if (Math.hypot(sx - fx, sy - fy) <= 8) { pathDraft.closed = true; finishPath(); return; }
@@ -1056,21 +1171,22 @@ cv.addEventListener('pointerdown', e => {
     const changed = ui.sel.size !== had.size || [...ui.sel].some(id => !had.has(id));
     if (changed || !ui.sel.has(f.id) || pick.some(id => !ui.sel.has(id)) || e.shiftKey || e.metaKey || e.ctrlKey) onSelection();
     else if (ui.rightTab !== 'inspector') onSelection();
-    const origs = new Map(selected().filter(g => !g.locked).map(g => [g.id, snapshotGeom(g)]));
-    drag = { kind: 'move', x0: x, y0: y, origs, changed: false };
+    const origs = new Map(selected().filter(g => !g.locked && !placed(g)).map(g => [g.id, snapshotGeom(g)]));
+    drag = { kind: 'move', x0: x, y0: y, sx, sy, held: placed(f) ? f : null, origs, changed: false };   // (held: placed by its zone's mapping)
     return;
   }
   if (!(e.shiftKey || e.metaKey || e.ctrlKey)) { if (ui.sel.size) { ui.sel.clear(); onSelection(); } }
   drag = { kind: 'marquee', base: new Set(ui.sel) };
   marquee = { x0: x, y0: y, x1: x, y1: y };
-});
-cv.addEventListener('pointermove', e => {
+}
+function stageMove(e) {
   const [sx, sy] = evPos(e), [x, y] = toC(sx, sy);
-  if (in3d()) { move3d(e, sx, sy); return; }
+  if (over3()) { move3d(e, sx, sy); return; }
   ui.cursor = [x, y];
   if (!drag) {
     const was = [ui.hoverFx, ui.hoverPx && ui.hoverPx.f, ui.hoverPx && ui.hoverPx.i];
-    if (pathDraft) { pathDraft.cursor = [snapV(x, e), snapV(y, e)]; redrawStage(); }
+    if (ui.tool !== 'select') toolHint(false);
+    if (pathDraft && !pathDraft.plane) { pathDraft.cursor = [snapV(x, e), snapV(y, e)]; redrawStage(); }
     if (ui.tool === 'zone' && !spaceHeld) {
       const hd = hitZoneHandle(sx, sy);
       cv.style.cursor = hd ? ZONE_CURSORS[hd] : hitZoneLabel(sx, sy) ? 'move' : 'crosshair';
@@ -1078,9 +1194,9 @@ cv.addEventListener('pointermove', e => {
       const hd = hitHandle(sx, sy);
       const f = hd ? null : hitFixture(x, y);
       ui.hoverFx = f ? f.id : null;
-      cv.style.cursor = hd ? (hd.rot ? 'grab' : hd.selscale ? selCursor(hd) : 'crosshair') : f ? 'move' : 'default';
+      cv.style.cursor = hd ? (hd.rot ? 'grab' : hd.selscale ? selCursor(hd) : 'crosshair') : !f ? 'default' : placed(f) ? 'pointer' : 'move';
     } else cv.style.cursor = spaceHeld ? 'grab' : 'crosshair';
-    ui.hoverPx = hoverPixel(x, y);
+    ui.hoverPx = hoverPixel(x, y); if (ui.hoverPx) ui.hoverPx.on = pane;
     if (was[0] !== ui.hoverFx || was[1] !== (ui.hoverPx && ui.hoverPx.f) || was[2] !== (ui.hoverPx && ui.hoverPx.i)) redrawStage();
     return;
   }
@@ -1124,6 +1240,7 @@ cv.addEventListener('pointermove', e => {
     return;
   }
   if (drag.kind === 'move') {
+    if (drag.held) { if (!drag.said && Math.hypot(sx - drag.sx, sy - drag.sy) > 6) { drag.said = true; placedSaid(drag.held); } return; }
     let dx = x - drag.x0, dy = y - drag.y0;
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
     dx = snapV(dx, e); dy = snapV(dy, e);
@@ -1138,13 +1255,13 @@ cv.addEventListener('pointermove', e => {
     const s = new Set(drag.base), groups = new Set();
     for (const f of project.fixtures) {
       if (f.locked) continue;
-      const b = fixtureBounds(f);
+      const b = shownBox(f);
       if (b.x1 >= r.x0 && b.x0 <= r.x1 && b.y1 >= r.y0 && b.y0 <= r.y1) { s.add(f.id); if (f.group != null) groups.add(f.group); }
     }
     if (groups.size) for (const f of project.fixtures) if (groups.has(f.group)) s.add(f.id);   // groups are taken whole
     ui.sel = s;
   }
-});
+}
 function endDrag(e) {
   if (drag3) { up3(e, ...evPos(e)); return; }
   if (!drag) return;
@@ -1187,11 +1304,14 @@ function stageMenu(e, sx, sy) {
   if (f) return fixtureMenu(e, f, stagePick(f));
   canvasMenu(e, x, y);
 }
-cv.addEventListener('pointerup', endDrag);
-cv.addEventListener('pointercancel', endDrag);
-cv.addEventListener('pointerleave', () => { if (!drag) { ui.hoverFx = null; ui.hoverPx = null; ui.cursor = null; hot3 = ''; redrawStage(); } });
-cv.addEventListener('dblclick', e => {
-  if (in3d()) { dbl3(...evPos(e)); return; }
+function stageLeave() { if (!drag3) drawRest3(); if (!drag) { ui.hoverFx = null; ui.hoverPx = null; ui.cursor = null; hot3 = ''; redrawStage(); } }
+function stageDouble(e) {
+  if (pathDraft && !pathDraft.plane === !over3()) {   // a double-click on the last point ends the path: its second click added one more there
+    dropPoint();
+    if (pathDraft && pathDraft.pts.length >= 4) finishPath();
+    return;
+  }
+  if (over3()) { dbl3(...evPos(e)); return; }
   if (ui.tool === 'zone') {
     const [sx, sy] = evPos(e), [x, y] = toC(sx, sy), z = hitZoneLabel(sx, sy) || hitZone(x, y);
     if (z) { selectZone(z); ui.rightTab = 'content'; renderRight(); }
@@ -1203,16 +1323,24 @@ cv.addEventListener('dblclick', e => {
   const [x, y] = toC(...evPos(e));
   const f = hitFixture(x, y);
   if (f) pickOne(f);
-});
-cv.addEventListener('wheel', e => {
+}
+function stageWheel(e) {
   e.preventDefault();
-  if (in3d()) { wheel3(e); return; }
+  if (over3()) { wheel3(e); return; }
   const [sx, sy] = evPos(e);
   if (e.ctrlKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) zoomAt(sx, sy, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
   else { ui.view.x -= e.deltaX; }
-}, { passive: false });
+}
+// The last point of the path being drawn taken back
+function dropPoint() {
+  const d = pathDraft;
+  d.pts.splice(-2); d.ctl.splice(-4); if (d.spots) d.spots.pop();
+  if (!d.pts.length) pathDraft = null;
+  redrawStage();
+}
 // The path being drawn becomes a fixture (a pen path keeps its curve handles), with about one pixel per 10 units
 function pathFromDraft() {
+  if (pathDraft.plane) { const d = pathDraft; pathDraft = null; return pathIn3(d); }
   const d = pathDraft, f = newFixture('path', { pts: d.pts.slice(), closed: !!d.closed });
   if (d.pen && d.ctl.some(v => v)) f.ctl = d.ctl.slice();
   f.pixels = Math.max(2, Math.round(pathLength(f) / 10) + (f.closed ? 0 : 1));
@@ -1224,7 +1352,7 @@ function pathFromDraft() {
 // or, if it has handles, a corner again
 function toggleSmooth(f, k) {
   if (f.each) return;
-  const P = f.pts, n = P.length / 2, H = f.ctl ? f.ctl.slice() : new Array(n * 4).fill(0);
+  const P = f.pts, n = P.length / 2, H = f.ctl ? f.ctl.slice() : new Array(n * 4).fill(0), o = snapshotGeom(f);
   if (H[4 * k] || H[4 * k + 1] || H[4 * k + 2] || H[4 * k + 3]) H.fill(0, 4 * k, 4 * k + 4);
   else {
     const prev = k > 0 ? k - 1 : f.closed ? n - 1 : -1, next = k < n - 1 ? k + 1 : f.closed ? 0 : -1;
@@ -1234,33 +1362,38 @@ function toggleSmooth(f, k) {
     H.splice(4 * k, 4, -tx * din, -ty * din, tx * dout, ty * dout);
   }
   if (H.some(v => v)) f.ctl = H; else delete f.ctl;
+  stay3(f, o);
   markGeom(); commit(); renderRight();
 }
 function finishPath() {
-  if (pathDraft && pathDraft.pts.length >= 4) { const f = pathFromDraft(); toast(`${f.name} added: ${f.pixels} pixels`); }
+  if (pathDraft && pathDraft.pts.length >= 4) { const three = pathDraft.plane, f = pathFromDraft(); if (!three) toast(`${f.name} added: ${f.pixels} pixels`); }
   else pathDraft = null;
   setTool('select');
 }
 function setTool(t) {
   if (mappingLocked()) t = 'select';
-  // fixtures and zones are drawn on the canvas: a tool for them leaves the 3D view
-  if (t !== 'select' && in3d()) { ui.view3 = false; savePrefs(); update3dUI(); redrawStage(); }
+  if (t === 'zone' && !shows2()) set3dView(false);   // (zones are drawn in 2D)
   if (pathDraft && t !== ui.tool) { if (pathDraft.pts.length >= 4) pathFromDraft(); else pathDraft = null; }
   ui.tool = t;
+  drawRest3();
   $$('#rail button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-  const hints = {
-    line: 'Drag to draw a strip · Shift snaps to 45° · click for a default strip',
-    matrix: 'Drag a rectangle · Shift for a square · click for a 16 × 16 default',
-    circle: 'Drag from the centre outwards · click for a default ring',
-    path: 'Click to add points · double-click or Enter to finish · Backspace removes a point · Esc cancels',
-    pen: 'Click for a corner, drag for a curve · click the first point to close · double-click or Enter to finish · Backspace removes a point · Esc cancels',
-    zone: 'Drag to draw a zone · click to select · drag a label to move, handles to resize · double-click to edit its layers',
-  };
-  const hint = $('#hint');
-  hint.hidden = !hints[t];
-  hint.textContent = hints[t] || '';
+  toolHint();
   cv.style.cursor = t === 'select' ? 'default' : 'crosshair';
   if (project && ui.rightTab === 'inspector') renderRight();
+}
+const HINTS2 = {
+  line: 'Drag to draw a strip · Shift snaps to 45° · click for a default strip',
+  matrix: 'Drag a rectangle · Shift for a square · click for a 16 × 16 default',
+  circle: 'Drag from the centre outwards · click for a default ring',
+  path: 'Click to add points · double-click or Enter to finish · Backspace removes a point · Esc cancels',
+  pen: 'Click for a corner, drag for a curve · click the first point to close · double-click or Enter to finish · Backspace removes a point · Esc cancels',
+  zone: 'Drag to draw a zone · click to select · drag a label to move, handles to resize · double-click to edit its layers',
+};
+// What the tool in hand does, at the foot of the stage: in the 2D, or in the 3D (three), where it also says on which plane
+function toolHint(three = in3d()) {
+  const el = $('#hint'), t = ui.tool, say = three && HINTS3[t] ? `${PLANES3[(plane3 || planeNow()).q]}: ${HINTS3[t]} · Alt + drag turns the view` : HINTS2[t] || '';
+  if (el.textContent !== say) el.textContent = say;
+  el.hidden = !say;
 }
 
 /* ---------- guide image ---------- */

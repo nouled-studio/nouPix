@@ -144,12 +144,12 @@ void main() {
   // long finished that frame, so the page doesn't wait for this one. Waiting for this frame meant waiting for all
   // the GPU's work queued with it (the stage, the panels, the previews), and every move in the interface delayed
   // the output. The lights are a frame behind the picture (25 ms at 40 a second). Just after the layout changes the
-  // colours are read at once, so they always belong to the fixtures as they are; but not at each step of a drag, where
-  // the same pixels only move: that would wait for the GPU on every one. (No fences: Chrome updates them
+  // colours are read at once, so they always belong to the fixtures as they are; but not at each step of a drag, or
+  // on the way from one mapping to another, where the same pixels only move: that would wait for the GPU on every one. (No fences: Chrome updates them
   // only now and then for a canvas that isn't on screen.)
   const ledRead = S => {
     g.bindFramebuffer(g.FRAMEBUFFER, S.dst.fb);
-    const layout = (drag ? 'drag|' + S.order : S.version) + '|' + S.n;
+    const layout = (drag || moving3() || gliding() ? 'drag|' + S.order : S.version) + '|' + S.n;
     if (!gl2) { g.readPixels(0, 0, S.W, S.rows, g.RGBA, g.UNSIGNED_BYTE, S.out); return S.out; }
     if (!S.pbo) S.pbo = g.createBuffer();
     g.bindBuffer(g.PIXEL_PACK_BUFFER, S.pbo);
@@ -343,6 +343,7 @@ function startFade(z, dur, scene = null) {
 // Change a zone to one of its scenes, crossfading over fade seconds (0 cuts)
 function recallScene(z, sc, fade) {
   startFade(z, fade, sc.id);
+  takeSpace(z, sc.space, z._fade ? fade : 0);   // its mapping, the LEDs travelling there meanwhile
   z.layers = cloneLayers(sc.layers).map(L => Object.assign(L, { src: srcById(L.src) ? L.src : null }));
   z.scene = sc.id; z._stopping = null;
 }
@@ -497,7 +498,7 @@ const samplePick = { gpu: true, version: -1, at: -1e9 };
 function sampleMix() {
   const bb = fixtureBB;
   if (!bb) { for (const f of project.fixtures) f._col.fill(0); return; }
-  if (mixer.sampling() && samplePick.version !== geomVersion && !drag && performance.now() - samplePick.at > 3000) pickSampling(bb);
+  if (mixer.sampling() && samplePick.version !== geomVersion && !drag && !moving3() && performance.now() - samplePick.at > 3000) pickSampling(bb);
   if (!(samplePick.gpu && sampleGpu(bb))) sampleArea(bb);
 }
 function sampleGpu(bb) {

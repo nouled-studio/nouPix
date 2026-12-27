@@ -265,9 +265,9 @@ function rebuildGeometry() {
     f._pitch = fixturePitch(f);
     if (!f._col || f._col.length !== n * 3) { f._col = new Uint8ClampedArray(n * 3); f._disp = new Uint8ClampedArray(n * 3); }
   }
-  mapZones();
-  geomDirty = false;
   computeBB();
+  mapZones();   // (after it: what is worked out for a layout goes by its version)
+  geomDirty = false;
 }
 
 /* ---------- bounds of all the pixels ---------- */
