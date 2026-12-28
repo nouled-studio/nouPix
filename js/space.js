@@ -9,35 +9,36 @@
 // X to the right, Y up, Z towards the front, the origin at the canvas's middle. Uses util, model and geometry.
 
 const SPACE_MAPS = [
-  { id: 'layout', name: 'No mapping', axes: '',
+  { id: 'layout', name: 'No mapping',
     about: 'Each fixture takes the picture where you drew it in 2D, wherever it is in space.' },
-  { id: 'flat', name: 'Flat', axes: 'xyz', axis: 'z',
+  { id: 'flat', name: 'Flat',
     about: 'A projector straight through the fixtures, from one side or from the point of view you choose. Good for a façade, or a picture that reads right from where the audience is.' },
-  { id: 'cylinder', name: 'Cylinder', axes: 'xyz', axis: 'y',
+  { id: 'cylinder', name: 'Cylinder',
     about: 'The picture wrapped around a column, as a label on a bottle: across goes round, down goes along it. Good for columns, trees and round truss.' },
-  { id: 'sphere', name: 'Sphere', axes: 'xyz', axis: 'y',
+  { id: 'sphere', name: 'Sphere',
     about: 'The picture wrapped around a ball, as a map on a globe: it pinches at the poles. Good for domes and balls.' },
 ];
 const spaceMapOf = id => SPACE_MAPS.find(m => m.id === id) || SPACE_MAPS[0];
-// A zone's mapping, and whether it is one from space: its pixels take their colours elsewhere in its picture than where they
-// are drawn (no zone given: whether any zone has one)
-const spaceOf = z => (z && z.space) || SPACE_DEFAULT;
-const mapped = z => (z ? spaceOf(z).map !== 'layout' : !!project && project.zones.some(q => spaceOf(q).map !== 'layout'));
+// A zone's mapping (z.space: { map }, for Flat also axis, where from: 'z' the front, 'x' the side, 'y' the top, 'view' the zone's
+// own point of view, z.view; no z.space, no mapping), and whether it has one: its pixels take their colours elsewhere in its picture
+// than where they are drawn (no zone given: whether any zone has one)
+const spaceOf = z => (z && z.space) || { map: 'layout' };
+const mapped = z => (z ? !!z.space : !!project && project.zones.some(q => q.space));
+// From where the 3D opens, and pictures of things in space are drawn: at an angle, the front to the left and the side to the right
+const VIEW3 = { yaw: 40, pitch: 20 };
+const viewOf = z => z.view || VIEW3;
 // Pixels are placed in space only when something uses it: a mapping, the 3D view, a fixture placed there. A project in
 // 2D doesn't pay for it on every drag (what needs it now and then works it out: suggestRuns, jumpBetween)
 const need3 = () => mapped() || !!ui.view3 || project.fixtures.some(has3);
 
+// A mapping as a file or a scene has it: one there is, or null
 function fixSpace(s) {
-  const d = JSON.parse(JSON.stringify(SPACE_DEFAULT));
-  if (!isObj(s)) return d;
-  if (s.map === 'frontal') s = Object.assign({}, s, { map: 'flat', axis: 'view' });   // (a mapping of its own in the first files with 3D)
-  if (SPACE_MAPS.some(m => m.id === s.map)) d.map = s.map;
-  if (['x', 'y', 'z'].includes(s.axis) || (s.axis === 'view' && d.map === 'flat')) d.axis = s.axis;
-  d.turn = clamp(numOr(s.turn, 0), -360, 360);
-  d.scale = clamp(numOr(s.scale, 1), 0.05, 20);
-  if (isObj(s.cam)) d.cam = { yaw: halfTurn(numOr(s.cam.yaw, d.cam.yaw)), pitch: clamp(numOr(s.cam.pitch, d.cam.pitch), -90, 90) };
-  return d;
+  if (!isObj(s)) return null;
+  if (s.map === 'frontal') return { map: 'flat', axis: 'view' };   // (a mapping of its own in the first files with 3D)
+  if (s.map === 'flat') return { map: 'flat', axis: ['x', 'y', 'view'].includes(s.axis) ? s.axis : 'z' };
+  return s.map === 'cylinder' || s.map === 'sphere' ? { map: s.map } : null;
 }
+const fixView = v => ({ yaw: halfTurn(numOr(v.yaw, VIEW3.yaw)), pitch: r3(clamp(numOr(v.pitch, VIEW3.pitch), -90, 90)) });
 // An angle as -180 to 180, both as they are: what a turn or a hand wrote is what comes back from a file
 const halfTurn = v => r3(Math.abs(v) <= 180 ? v : wrap180(v));
 const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(isPlace);
@@ -195,7 +196,8 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // content it plays has changed (freshLayout, asked at each frame)
 let zoneMaps = new Map(), mapsKey = '', mapVersion = 0;
 const NO_PLACES = new Float32Array(0);
-const keyOfMaps = () => (project.zones.some(z => mapped(z) || z._go || byFixture(z)) ? project.zones.map(z => [z.id, z.x, z.y, z.w, z.h, z.space ? JSON.stringify(z.space) : '', z._go ? clockT : '', byFixture(z)].join()).join('|') : '');
+const spaceKey = z => (z.space ? JSON.stringify([z.space, z.space.axis === 'view' && viewOf(z)]) : '');
+const keyOfMaps = () => (project.zones.some(z => mapped(z) || z._go || byFixture(z)) ? project.zones.map(z => [z.id, z.x, z.y, z.w, z.h, spaceKey(z), z._go ? clockT : '', byFixture(z)].join()).join('|') : '');
 function mapZones() {
   mapsKey = keyOfMaps(); mapVersion++;
   zoneMaps = new Map(); zoneRoom = new Map();
@@ -208,36 +210,25 @@ function mapZones() {
     zoneMaps.set(z.id, map);
   }
 }
-// A scene keeps which mapping its zone has (sc.space: its map and axis; null: none). How it is set, its turn, scale and point of view,
-// is the zone's, the same for every scene that uses it: one corrected is right in all of them. z.space is the zone's mapping now, with
-// its settings; z.spaces, the others it has had whose settings aren't the usual ones
-const whichSpace = s => (s && mapped({ space: s }) ? { map: s.map, axis: s.axis } : null);
-const mapKey = s => { const q = whichSpace(s); return q ? q.map + ' ' + q.axis : ''; };
-const sameSpace = (a, b) => mapKey(a) === mapKey(b);
-// Another mapping, or none, in a zone, set as it was there last; the one before keeps its own settings for the next time
-function setSpaceOf(z, space) {
-  space = whichSpace(isObj(space) ? fixSpace(space) : null);
-  if (sameSpace(z.space, space)) return;
-  const had = [...(z.spaces || []), ...(z.space ? [z.space] : [])], own = had.find(s => sameSpace(s, space)), rest = had.filter(s => s !== own && isTuned(s));
-  if (space) z.space = own || fixSpace(space); else delete z.space;
-  if (rest.length) z.spaces = rest; else delete z.spaces;
-}
-const isTuned = s => !!mapKey(s) && (s.turn !== 0 || s.scale !== 1 || s.axis === 'view');
+// A scene keeps its zone's mapping (sc.space; null: none), never where the fixtures are
+const sameSpace = (a, b) => JSON.stringify(fixSpace(a)) === JSON.stringify(fixSpace(b));
+function setSpaceOf(z, space) { space = fixSpace(space); if (space) z.space = space; else delete z.space; }
 // Recalled over a fade (takeSpace), each LED's place in the zone's picture travels from where it was to where that mapping puts it,
 // starting and ending gently: the light glides over the picture, and the fixtures over the 2D. Meanwhile z._go says from where (by
-// fixture), since when on the output's clock and for how long
+// fixture), since when on the output's clock and for how long. Cut in, they are there at once, in the 2D too (z._cut, follow2)
 const gliding = () => project.zones.some(z => z._go);
 function takeSpace(z, space, dur) {
   if (sameSpace(z.space, space)) return;
   freshLayout();
   z._go = dur > 0.01 ? { from: new Map(project.fixtures.map(f => [f.id, placesIn(z, f)])), start: clockT, dur } : null;
+  z._cut = !z._go;
   setSpaceOf(z, space);
 }
 // Where they are now, on the way; null when they have arrived
 function wayOf(z) {
   const G = z._go, t = G ? Math.max(0, (clockT - G.start) / G.dur) : 1;
   if (!(t < 1)) { z._go = null; return null; }
-  const key = [geomVersion, z.x, z.y, z.w, z.h, JSON.stringify(z.space)].join('|');
+  const key = [geomVersion, z.x, z.y, z.w, z.h, spaceKey(z)].join('|');
   if (G.key !== key) { G.key = key; G.to = mapped(z) ? spaceMap(z) : drawnMap(z); }   // (where to: again only when the rig changes)
   const e = t * t * (3 - 2 * t), now = new Map();
   for (const [f, B] of G.to) { const A = G.from.get(f.id); now.set(f, A && A.length === B.length ? partWay(A, B, e) : B); }
@@ -375,32 +366,32 @@ function spaceMap(z) {
   const each = (all, fn) => { for (const [f, at] of map) { const P = f._p3, s = strays.has(f); if (all || !s) for (let i = 0, j = 0; i < at.length; i += 2, j += 3) if (at[i] > -Infinity) fn(P, j, at, i, s); } };
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   each(false, (P, j) => { for (let q = 0; q < 3; q++) { const v = P[j + q]; if (v < lo[q]) lo[q] = v; if (v > hi[q]) hi[q] = v; } });
-  const c = lo.map((v, q) => (v + hi[q]) / 2), ax = S.axis, flat = S.map === 'flat';
+  const c = lo.map((v, q) => (v + hi[q]) / 2), flat = S.map === 'flat';
   // spot: where one falls in the picture, u across and v down (set, not given back: thousands of them on each frame of a drag). Flat's
   // are then fitted into the zone keeping their proportions, the wrapped ones fill it
   let u = 0, v = 0, spot;
   if (flat) {
-    const M = ax === 'view' ? mulM(axisM('x', S.cam.pitch), axisM('y', -S.cam.yaw)) : axisM('y', S.turn), row = (q, s) => [s * M[3 * q], s * M[3 * q + 1], s * M[3 * q + 2]];
-    const [a, b] = ax === 'x' ? [row(2, -1), row(1, -1)] : [row(0, 1), ax === 'y' ? row(2, 1) : row(1, -1)];
+    const V = viewOf(z), M = S.axis === 'view' ? mulM(axisM('x', V.pitch), axisM('y', -V.yaw)) : null;
+    const [a, b] = M ? [M.slice(0, 3), M.slice(3, 6).map(v => -v)] : S.axis === 'x' ? [[0, 0, -1], [0, -1, 0]] : [[1, 0, 0], S.axis === 'y' ? [0, 0, 1] : [0, -1, 0]];
     spot = (P, j) => { const x = P[j] - c[0], y = P[j + 1] - c[1], z = P[j + 2] - c[2]; u = a[0] * x + a[1] * y + a[2] * z; v = b[0] * x + b[1] * y + b[2] * z; };
   } else {
-    // the axis's two others, so that across goes round with the picture the right way up from outside
-    const [i1, i2, ia] = ax === 'y' ? [0, 2, 1] : ax === 'x' ? [2, 1, 0] : [0, 1, 2], span = hi[ia] - lo[ia] || 1, up = ax === 'y';
+    // round an upright axis: the picture's middle at the front, its two edges meeting at the back, the right way up from outside
+    const span = hi[1] - lo[1] || 1;
     spot = (P, j) => {
-      u = Math.atan2(P[j + i1] - c[i1], P[j + i2] - c[i2]) / (2 * Math.PI) + 0.5 + S.turn / 360;
-      v = S.map === 'cylinder' ? (P[j + ia] - lo[ia]) / span : Math.acos(clamp((P[j + ia] - c[ia]) / (Math.hypot(P[j] - c[0], P[j + 1] - c[1], P[j + 2] - c[2]) || 1), -1, 1)) / Math.PI;
-      if ((S.map === 'cylinder') === up) v = 1 - v;
+      const x = P[j] - c[0], y = P[j + 1] - c[1], z = P[j + 2] - c[2];
+      u = Math.atan2(x, z) / (2 * Math.PI) + 0.5;
+      v = S.map === 'cylinder' ? 1 - (P[j + 1] - lo[1]) / span : Math.acos(clamp(y / (Math.hypot(x, y, z) || 1), -1, 1)) / Math.PI;
     };
   }
   let u0 = 0, u1 = 1, v0 = 0, v1 = 1;
   if (flat) { u0 = v0 = Infinity; u1 = v1 = -Infinity; each(false, (P, j) => { spot(P, j); if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }); }
   // one canvas pixel of margin, so no pixel lands outside the zone
-  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), du = u1 - u0 || 1, dv = v1 - v0 || 1, X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2), sc = 1 / S.scale;
+  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), du = u1 - u0 || 1, dv = v1 - v0 || 1, X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2);
   let fx = 1 / du, fy = 1 / dv, mx = 0, my = 0;
   if (flat) { const s = Math.min(IW / du, IH / dv); fx = s / IW; fy = s / IH; mx = (1 - du * fx) / 2; my = (1 - dv * fy) / 2; }
   each(true, (P, j, at, i, stray) => {
     spot(P, j);
-    let U = 0.5 + ((u - u0) * fx + mx - 0.5) * sc, V = 0.5 + ((v - v0) * fy + my - 0.5) * sc;
+    let U = (u - u0) * fx + mx, V = (v - v0) * fy + my;
     if (!flat) U -= Math.floor(U);
     if (stray) { U = clamp(U, 0, 1); V = clamp(V, 0, 1); }
     at[i] = X + U * IW; at[i + 1] = Y + V * IH;

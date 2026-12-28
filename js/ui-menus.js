@@ -252,6 +252,8 @@ function canvasMenu(e, x, y) {
   const W = project.settings.compW, H = project.settings.compH;
   const px = clamp(Math.round(snapV(x)), 0, W), py = clamp(Math.round(snapV(y)), 0, H);
   const add = type => () => {
+    const held = heldAt(px, py);
+    if (held) { placedAsk(held); return; }
     const f = defaultFixtureAt(type, px, py);
     f.name = nextName(type);
     addFixture(f);

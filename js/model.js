@@ -99,9 +99,6 @@ const UI_PREFS = ['perf', 'view3', 'split', 'seen3', 'patchHelped', 'tapSpace', 
 let geomDirty = true, patchDirty = true;
 const markGeom = () => { geomDirty = true; };
 const markPatch = () => { patchDirty = true; };
-// A zone's mapping onto its fixtures in space (z.space, space.js; none: this, as drawn in 2D): which, its axis, turn
-// (degrees) and scale, and the point of view Flat projects from when that is its axis ('view')
-const SPACE_DEFAULT = { map: 'layout', axis: 'z', turn: 0, scale: 1, cam: { yaw: -30, pitch: 20 } };
 function blankProject(name = 'Untitled') {
   // a new project gives RGBW fixtures their white from the colour (W = min(RGB), taken off RGB); a file without the
   // setting keeps it off (DEFAULT_SETTINGS), as it was made

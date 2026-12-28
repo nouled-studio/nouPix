@@ -45,16 +45,17 @@ try:
       for (const w in ways) { ways[w](); lights(7); drawView(); drawView(); drawView(); const kept = [!!dotPic.map, under3.kept]; lights(11); drawView(); const a = pic(); dotPic.still = under3.of = null; drawView(); const b = pic(); let n = 0, lit = 0; for (let k = 0; k < a.length; k++) { if (a[k] !== b[k]) n++; if ((b[k] & 0xffffff) > 0x202020) lit++; } out[w] = [n, lit > 200, ...kept]; }
       ui.perf = false; fit3d(); drawView(); return out; }""")
     check("what is kept while the view stays still shows the same, point by point, as all drawn anew", len(same) == 9 and all(v == [0, True, True, True] for v in same.values()), same)
-    beside = "(() => { const s = shown3.list[0], a = [s.sp[0], s.sp[1]], b = [s.sp[2 * 99], s.sp[2 * 99 + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [s.sp[100] - (b[1] - a[1]) / L * (s.r + 2.5), s.sp[101] + (b[0] - a[0]) / L * (s.r + 2.5)]; })()"
-    glow = ev(f"() => {{ tLight(255, 0, 0); drawView(); return tAt(...{beside}); }}")
-    check("a soft glow beside a lit strip", glow[0] >= 15 and glow[1] < 12, glow)
+    # beside the middle of each strip, just past its LEDs, on both sides (the glow is soft: more or less at each): the one in the middle
+    beside = """(() => { const all = shown3.list.flatMap(s => { const n = s.n - 1, dx = s.sp[2 * n] - s.sp[0], dy = s.sp[2 * n + 1] - s.sp[1], L = Math.hypot(dx, dy) / (s.r + 2.5); return [-1, 1].map(q => tAt(s.sp[100] - q * dy / L, s.sp[101] + q * dx / L)); }); return [0, 1, 2].map(k => all.map(c => c[k]).sort((a, b) => a - b)[all.length >> 1]); })()"""
+    glow = ev(f"() => {{ tLight(255, 0, 0); drawView(); return {beside}; }}")
+    check("a soft glow beside the lit strips", glow[0] >= 12 and glow[1] < 5, glow)
 
     # ---- 2. performance mode
     ev("() => { ui.rightTab = 'settings'; renderRight(); }"); frame()
     check("Settings has Performance mode, off at first", ev("$('#perfMode').checked === false"))
     pg.click('#perfMode'); frame()
-    plain = ev(f"() => {{ tLight(255, 0, 0); drawView(); return [tAt(...{beside}), tAt(...{mid})]; }}")
-    check("ticked: no glow, the LEDs as bright", ev("ui.perf") is True and plain[0][0] < 12 and plain[1][0] > 200, [glow, plain])
+    plain = ev(f"() => {{ tLight(255, 0, 0); drawView(); return [{beside}, tAt(...{mid})]; }}")
+    check("ticked: no glow, the LEDs as bright", ev("ui.perf") is True and plain[0][0] < 5 and plain[1][0] > 200, [glow, plain])
     check("the stage and previews 20 times a second at most: at 60 fps every third frame, at 40 every second", ev("() => { const p = tickPeriod; tickPeriod = 1000 / 60; const a = viewEvery(); tickPeriod = 25; const b = viewEvery(); tickPeriod = p; return a === 3 && b === 2; }"))
     check("it isn't the project's", '"perf"' not in ev("JSON.stringify(serialize())"))
     pg.reload(); pg.wait_for_function("window.olm && olm.bridge.connected"); frame()
@@ -64,13 +65,13 @@ try:
     helpers()
 
     # ---- 3. the canvas with a mapping: many LEDs in the colours they send
-    ev("() => { ui.sel.clear(); onSelection(); setSpace({ map: 'sphere', axis: 'y' }); set3dView(false); fitView(); }"); frame(700)
+    ev("() => { ui.sel.clear(); onSelection(); setSpace({ map: 'sphere' }); set3dView(false); fitView(); }"); frame(700)
     ev("() => { ui.view.zoom *= 1.4; const f = project.fixtures[0], p = toS(f._at[100], f._at[101]); ui.view.x += VW / 2 - p[0]; ui.view.y += VH / 2 - p[1]; }"); frame(600)
     got = ev("""() => { drawView(); const out = [];
       for (const f of project.fixtures) for (const i of [20, 35, 50, 65, 80]) { const p = toS(f._at[2 * i], f._at[2 * i + 1]); if (p[0] < 5 || p[1] < 5 || p[0] > VW - 5 || p[1] > VH - 5) continue;
         const c = tAt(...p), D = Array.from(f._disp.slice(3 * i, 3 * i + 3)), m = Math.max(...D), k = Math.max(...c); out.push(m < 30 ? k < 90 : D.indexOf(m) === c.indexOf(k) || tNear(c, D, 60)); } return [out.filter(Boolean).length, out.length, MASK_MIN_DOTS]; }""")
     check("the canvas with a mapping, many LEDs: each in the colour it sends", got[1] >= 12 and got[0] >= 0.85 * got[1], got)
-    way = ev("() => { fitView(); setSpace({ map: 'layout' }); drawView(); return flight2 > 0 && dotsMasked(); }"); frame(700)
+    way = ev("() => { fitView(); setSpace(null); drawView(); return flight2 > 0 && dotsMasked(); }"); frame(700)
     check("no mapping: once each is back where it is drawn, the content through the mask", way and ev("() => { drawView(); return !flight2 && dotsMasked() && dotLayers.levels !== ''; }"))
 
     # ---- 4. told when the frame rate can't be kept
@@ -119,6 +120,14 @@ try:
     check("the rows kept answer as ever after an undo: a range with Shift, the whole group by its name", a == ['F0', 'F1', 'F2', 'F3', 'F4'] and b == [10, 'G', 10], [a, b])
     n = ev("""async () => { ui.dockTab = 'scenes'; renderDock(); addCueList(); const L = project.cueLists[0], z = project.zones[0]; L.cues = z.scenes.map((s, i) => newCue({ id: 'q' + i, num: String(i + 1), actions: [newCueAction(z.id, { scene: s.id, fade: 0 })] })); commit(); await new Promise(r => setTimeout(r, 200)); return draws(() => cueGo(L, L.cues[1])); }""")
     check("a cue draws the Scenes panel once", n[1] == 1 and ev("$$('#dockBody .scene.live').length") == 1, n)
+    # sources picked further and further down their list: it stays where it was scrolled to, each time
+    ev("() => { ui.srcFilter = ''; renderSrcList(); showLeft(true); }"); frame(400); stays = []
+    for y in (0, 260, 640, 1500, 1100, 300):
+        ev("y => { $('#srcList').parentElement.scrollTop = y; }", y); frame(150); a = ev("$('#srcList').parentElement.scrollTop"); b = pg.locator('#srcList').locator('..').bounding_box()
+        pg.mouse.click(b['x'] + 40, b['y'] + b['height'] * .5); now = []
+        for _ in range(4): frame(60); now.append(ev("$('#srcList').parentElement.scrollTop"))
+        stays.append([a, max(abs(v - a) for v in now), ev("project.zones[0].layers[0].src")])
+    check("the source list stays where it was scrolled to when one is picked", max(s[1] for s in stays) <= 1 and len({s[2] for s in stays}) >= 4 and stays[3][0] > 1000, stays)
     ev("() => slowWatch(90000, project.settings.fps)"); frame()
     check("back at the frame rate: the button gone", ev("$('#slowBtn').hidden"))
     check("no errors on the page", not errs, errs[:3])

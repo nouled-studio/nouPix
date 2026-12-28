@@ -1,6 +1,6 @@
 // nouPix · js/ui-3d.js
 // 3D in the interface, kept to what is needed: the stage shows the 2D, the 3D or both (three buttons on its bar), the
-// 3D being the rig in space (draw3d: a camera that orbits, pans and zooms, points of view from the sides of a cube in its corner, the
+// 3D being the rig in space (draw3d: a camera that orbits, pans and zooms, its points of view as small cubes in the corner, the
 // LEDs in the colours they send; fixtures picked, selected and moved there; with Wiring, the patch drawn over it), the mapping
 // onto the rig as a section of the Content tab, and a fixture's place in space in the Inspector. Space and the
 // mapping are in space.js; what the buttons do in actions.js.
@@ -14,25 +14,22 @@ function workIn(three) {
   work3 = three;
   if (ui.rightTab === 'inspector' && ui.sel.size) renderRight();
 }
-// The points of view: the one the 3D opens with, at an angle, and one for each side of the cube in its corner. Where one looks from
-// (at: yaw and pitch), its name and its key on the number pad (as in Blender); of a side also which way it faces (n) and how far
-// the cube stays turned from it, so that the sides next to it are there to click too (tilt)
+// The points of view, each a small still cube in the corner: the one the 3D opens with, in perspective, and from the front, the side
+// and the top with none. Where one looks from (at: yaw and pitch), its key on the number pad (as in Blender), and which side of
+// the cube it looks at (face)
 const CAM_VIEWS = {
-  iso: { name: 'Reset', key: 0, at: [-35, 25] },
-  front: { name: 'Front', key: 1, from: 'the front', at: [0, 0], tilt: [-35, 25], n: [0, 0, 1] },
-  side: { name: 'Side', key: 3, from: 'its left side', at: [-90, 0], tilt: [35, 25], n: [-1, 0, 0] },
-  top: { name: 'Top', key: 7, from: 'above', at: [0, 89.9], tilt: [-35, -35], n: [0, 1, 0] },
-  back: { name: 'Back', from: 'behind', at: [180, 0], tilt: [-35, 25], n: [0, 0, -1] },
-  right: { name: 'Side', from: 'its right side', at: [90, 0], tilt: [-35, 25], n: [1, 0, 0] },
-  bottom: { name: 'Bottom', from: 'below', at: [0, -89.9], tilt: [-35, 35], n: [0, -1, 0] },
+  persp: { name: 'Perspective', key: 0, at: [VIEW3.yaw, VIEW3.pitch], about: 'The whole rig, as the 3D opens. Drag anywhere to turn it.' },
+  front: { name: 'Front', key: 1, at: [0, 0], face: 2, about: 'The whole rig from the front, without perspective.' },
+  side: { name: 'Side', key: 3, at: [90, 0], face: 0, about: 'The whole rig from its right side, without perspective.' },
+  top: { name: 'Top', key: 7, at: [0, 89.9], face: 1, about: 'The whole rig from above, without perspective.' },
 };
 
 /* ---------- the camera ---------- */
 // Turned by yaw and pitch (in degrees) round a point, t, and so far from it; deep: how much perspective there is, from 1 to
-// none, 0 (Front, Side and Top, so what is in line shows in line); tilt: how far the cube in the corner is turned from it
+// none, 0 (Front, Side and Top, so what is in line shows in line)
 function cam3() {
   // another project opened: its rig in view
-  if (!ui.cam3 || ui.cam3.pid !== project.id) { ui.cam3 = { yaw: -35, pitch: 25, dist: 1000, t: [0, 0, 0], deep: 1, tilt: [0, 0], pid: project.id }; fit3d(); }
+  if (!ui.cam3 || ui.cam3.pid !== project.id) { ui.cam3 = { ...VIEW3, dist: 1000, t: [0, 0, 0], deep: 1, pid: project.id }; fit3d(); }
   return ui.cam3;
 }
 // The room an empty 3D view shows the floor of: what the first shape added, a cube, fills
@@ -73,8 +70,8 @@ function seen3(C, list) {
 }
 // To one of the points of view, with the whole rig in view
 function goView3(v) {
-  const { at: [yaw, pitch], tilt } = CAM_VIEWS[v];
-  flyTo(Object.assign({ yaw, pitch, tilt: tilt || [0, 0], deep: tilt ? 0 : 1 }, whole3()));
+  const { at: [yaw, pitch], face } = CAM_VIEWS[v];
+  flyTo(Object.assign({ yaw, pitch, deep: face == null ? 1 : 0 }, whole3()));
 }
 // The view goes there in a quarter of a second, the short way round, so one keeps one's bearings. Whatever else moves it
 // meanwhile (a drag, the wheel, Fit) takes over
@@ -86,7 +83,7 @@ function flyTo(to) {
     const k = ui.perf ? 1 : Math.min(1, (performance.now() - t0) / 250), e = k * k * (3 - 2 * k), mix = (x, y) => x + (y - x) * e;
     if ('yaw' in to) { C.yaw = k < 1 ? wrap180(a.yaw + wrap180(to.yaw - a.yaw) * e) : to.yaw; C.pitch = mix(a.pitch, to.pitch); }
     if (to.t) { C.dist = a.dist * (to.dist / a.dist) ** e; C.t = a.t.map((v, q) => mix(v, to.t[q])); }
-    C.deep = mix(a.deep, to.deep); C.tilt = a.tilt.map((v, q) => mix(v, to.tilt[q]));
+    C.deep = mix(a.deep, to.deep);
     redrawStage();
     if (k < 1) requestAnimationFrame(go);
   };
@@ -95,7 +92,7 @@ function flyTo(to) {
 // A drag turns it, from where it was (d: yaw, pitch); from Front, Side or Top its perspective comes back
 function orbit3(d, dx, dy) {
   const C = cam3();
-  if (C.deep < 1 && !d.deep) { d.deep = true; flyTo({ deep: 1, tilt: [0, 0] }); }
+  if (C.deep < 1 && !d.deep) { d.deep = true; flyTo({ deep: 1 }); }
   C.yaw = wrap180(d.yaw - dx * 0.4); C.pitch = clamp(d.pitch + dy * 0.4, -89.9, 89.9); redrawStage();
 }
 // The camera's turn: about Y by -yaw, then about X by pitch (as Flat projects from a point of view, space.js)
@@ -175,7 +172,7 @@ function draw3d() {
   // removed or brought back by an undo leave the view where it is
   const news = known3(C);
   if (news.length && (news.length === project.fixtures.length || !seen3(C, news))) fit3d();
-  drawCube3(C);
+  drawCorner3(C);
   const M = camM(C);
   const { list: shown, B } = project3(C, M);
   pick3 = shown;
@@ -214,68 +211,67 @@ function keepUnder3() {
   if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
   c.getContext('2d', { alpha: false }).drawImage(cv, 0, 0);
 }
-// A grid on the floor under the rig, in round steps; from the front or the side with no perspective, where the floor is only a
-// line, up from it behind the rig
+// The floor under the rig, a grid in round steps. A line fades as the next one comes close to it on screen: the lower one looks from,
+// the more it sinks into the one line it is from the front or the side. What is behind the camera is cut off
 let floor3 = null;
 function drawFloor(C, M, B) {
-  const away = mostly([M[6], M[7], M[8]]), wall = C.deep < 0.5 && away !== 1, a = wall ? 2 - away : 0, b = wall ? 1 : 2, c = 3 - a - b;   // (across, along or up, and through)
-  const span = Math.max(...B.size, 100) * 1.6, step = niceStep(span / 10), k = Math.ceil(span / step), from = q => Math.floor((B.c[q] - span / 2) / step) * step;
-  const u0 = from(a), v0 = wall ? B.lo[1] : from(b), at = (u, v) => { const p = []; p[a] = u0 + u * step; p[b] = v0 + v * step; p[c] = wall ? B.c[c] : B.lo[1]; return proj3(C, M, p); };
-  ctx.save(); ctx.strokeStyle = withAlpha(SC.canvasInk, 0.14); ctx.lineWidth = 1;
+  const span = Math.max(...B.size, 100) * 1.6, step = niceStep(span / 10), k = Math.ceil(span / step), y = B.lo[1], F = focal();
+  const [x0, z0] = [0, 2].map(q => Math.floor((B.c[q] - span / 2) / step) * step), near = C.dist * 0.02, far = v => C.dist - v[2] * C.deep;
+  const place = v => { const s = F / far(v); return [VW / 2 + v[0] * s, VH / 2 - v[1] * s]; }, at = (i, j) => mulV(M, [x0 + i * step - C.t[0], y - C.t[1], z0 + j * step - C.t[2]]);
+  // the line between two places, on screen: [x, y, x, y], or null
+  const line = (a, b) => {
+    const da = far(a), db = far(b), cut = v3.to(a, b, (near - da) / (db - da));
+    if (da < near && db < near) return null;
+    return [...place(da < near ? cut : a), ...place(db < near ? cut : b)];
+  };
+  const long = l => Math.hypot(l[2] - l[0], l[3] - l[1]), draw = (l, alpha) => { ctx.strokeStyle = withAlpha(SC.canvasInk, alpha); ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(l[2], l[3]); ctx.stroke(); };
+  // how far the middle of a line is from the next one
+  const gap = (l, m) => { const n = long(l), x = (m[0] + m[2]) / 2 - l[0], y = (m[1] + m[3]) / 2 - l[1]; return n < 1 ? Math.hypot(x, y) : Math.abs((l[2] - l[0]) * y - (l[3] - l[1]) * x) / n; };
+  ctx.save(); ctx.lineWidth = 1;
   // (a stroke for each: all of them as one path, as wide as the stage, takes twice as long to paint)
-  const seg = (A, Bq) => { if (A[2] > 0 && Bq[2] > 0) { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(Bq[0], Bq[1]); ctx.stroke(); } };
-  for (let i = 0; i <= k; i++) { seg(at(i, 0), at(i, k)); seg(at(0, i), at(k, i)); }
-  if (wall) { ctx.strokeStyle = withAlpha(SC.canvasInk, 0.35); seg(at(0, 0), at(k, 0)); }   // (the floor)
+  const open = [i => line(at(i, 0), at(i, k)), i => line(at(0, i), at(k, i))].map(get => {
+    const L = Array.from({ length: k + 1 }, (_, i) => get(i));
+    let most = 0;
+    L.forEach((l, i) => {
+      const m = l && (L[i + 1] || L[i - 1]), g = m ? gap(l, m) : 0;
+      most = Math.max(most, g);
+      if (l && long(l) > 1 && g > 0.5) draw(l, 0.14 * Math.min(1, g / 6));
+    });
+    return most;
+  });
+  const shut = 1 - Math.min(1, Math.min(...open) / 6);   // (seen edge on: its four sides, two of them one line)
+  if (shut > 0) for (const [a, b] of [[[0, 0], [k, 0]], [[0, k], [k, k]], [[0, 0], [0, k]], [[k, 0], [k, k]]]) { const l = line(at(...a), at(...b)); if (l && long(l) > 1) draw(l, 0.2 * shut); }
   ctx.restore();
 }
-// In the corner, X, Y and Z as they point in the view, and beside them a small cube that turns with it too. A click on one of its
-// sides looks from there; that one is then lit, and clicked again looks at an angle, as the corner of the cube nearest does (Reset).
-// Dragged, it turns the view
-const cube3 = { sides: [], corner: null, axes: [], key: '', at: '', t: 0 }, CUBE_R = 12;   // (at: the side one looks from; t: when it was last clicked; half its edge)
-function initCube3() {
-  const axis = (name, ink) => `<g style="color:var(--${ink})"><path/><text>${name}</text></g>`;   // (in the colours of the arrows that move along them)
-  const side = ([v, V]) => (V.n ? `<path class="side" data-v="${v}" role="button" aria-label="From ${V.from}"/>` : '');
-  const box = $('#views3'), svg = svgEl(`<svg viewBox="-94 -35 116 70"><g class="axes" transform="translate(-62 0)" aria-hidden="true">${axis('X', 'danger')}${axis('Y', 'canvas-sel')}${axis('Z', 'canvas-ink')}<circle r="2.5"/></g>${Object.entries(CAM_VIEWS).map(side).join('')}<circle class="corner" data-v="iso" role="button" aria-label="Reset" r="4"/></svg>`);
-  cube3.axes = [...$$('.axes g', svg)]; cube3.corner = svg.lastChild;
-  cube3.sides = [...$$('.side', svg)].map(el => ({ el, v: el.dataset.v, V: CAM_VIEWS[el.dataset.v] }));
-  cube3.corner.dataset.tip = 'Reset · Num 0|The whole rig in view, at an angle: as the 3D opens.';
-  box.append(svg);
+// In the corner, X, Y and Z as they point in the view, turning with it, and beside them a small still cube for each point of view, the
+// side one looks at filled; the one the view is at, lit. A click goes there
+const corner3 = { axes: [], key: '' };
+function initCorner3() {
+  const box = $('#views3'), axis = (name, ink) => `<g style="color:var(--${ink})"><path/><text>${name}</text></g>`;   // (in the colours of the arrows that move along them)
+  const svg = svgEl(`<svg class="axes" viewBox="-35 -35 70 70" aria-hidden="true">${axis('X', 'danger')}${axis('Y', 'canvas-sel')}${axis('Z', 'canvas-ink')}<circle r="2.5"/></svg>`);
+  corner3.axes = $$('g', svg);
+  // the cube, half its edge 1, as it stands in perspective: its three sides that show, each its four corners
+  const M = camM({ yaw: 35, pitch: 25 }), on = p => { const v = mulV(M, p), s = 34 / (5.5 - v[2]); return [r3(v[0] * s), r3(-v[1] * s)]; };
+  const side = (q, cls) => { const a = (q + 1) % 3, b = (q + 2) % 3; return `<path${cls} d="M${[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const p = [1, 1, 1]; p[a] = u; p[b] = v; return on(p).join(' '); }).join('L')}z"/>`; };
+  box.append(svg, h('div', null, Object.entries(CAM_VIEWS).map(([v, V]) => h('button', { type: 'button', 'data-v': v, 'aria-label': V.name, 'data-tip': `${V.name} · Num ${V.key}|${V.about}`, onmousedown: e => e.preventDefault(),
+    onclick: () => { workIn(true); goView3(v); }, html: `<svg viewBox="-11 -11 22 22" aria-hidden="true">${[0, 1, 2].map(q => side(q, q === V.face ? ' class="face"' : '')).join('')}</svg>` }))));
   box.addEventListener('wheel', e => { usePane(pane3()); stageWheel(e); }, { passive: false }); box.addEventListener('contextmenu', e => e.preventDefault());
-  box.addEventListener('pointerdown', e => {
-    const on = e.target.closest('[data-v]'), d = { yaw: cam3().yaw, pitch: cam3().pitch };
-    if (!on || e.button !== 0) return;
-    let moved = false;
-    box.setPointerCapture(e.pointerId); workIn(true); flight3++;
-    followPointer(box, ev => { const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY; if (moved = moved || Math.hypot(dx, dy) > 3) orbit3(d, dx, dy); }, ev => {
-      const now = performance.now(), again = on.dataset.v === cube3.at && now - cube3.t > 400;   // (the second of a double-click changes nothing)
-      if (moved || ev.type !== 'pointerup') return;
-      cube3.t = now; goView3(again ? 'iso' : on.dataset.v);
-    });
-  });
 }
-function drawCube3(C) {
-  const from = ({ V: { at: [yaw, pitch] } }) => Math.abs(wrap180(C.yaw - yaw)) < 0.5 && Math.abs(C.pitch - pitch) < 0.5;
-  const at = (cube3.sides.find(from) || { v: '' }).v, yaw = C.yaw + C.tilt[0], pitch = C.pitch + C.tilt[1], key = [C.yaw, C.pitch, yaw, pitch, at].join();
-  if (key === cube3.key) return;
-  Object.assign(cube3, { key, at });
+function drawCorner3(C) {
+  const key = [C.yaw, C.pitch, C.deep].join();
+  if (key === corner3.key) return;
+  corner3.key = key;
   const A = camM(C);
-  cube3.axes.forEach((el, q) => {
+  corner3.axes.forEach((el, q) => {
     const x = r3(A[q]), y = r3(-A[3 + q]), [line, name] = el.children;
     line.setAttribute('d', `M0 0L${22 * x} ${22 * y}`);
     name.setAttribute('x', 31 * x); name.setAttribute('y', 31 * y + 3.5);
     name.style.display = Math.hypot(x, y) > 0.2 ? '' : 'none';   // (pointing at the eye it has no room)
   });
-  const M = camM({ yaw, pitch }), flat = p => { const v = mulV(M, p); return [r3(CUBE_R * v[0]), r3(-CUBE_R * v[1]), v[2]]; };
-  for (const { v, V, el } of cube3.sides) {
-    const [x, y, z] = flat(V.n), [[ax, ay], [bx, by]] = AXIS3.filter(e => !v3.dot(e, V.n)).map(flat), on = v === at;   // (its middle, and from there along its two edges)
-    el.style.display = z > 0.03 ? '' : 'none';
-    if (z <= 0.03) continue;
-    el.classList.toggle('on', on);
-    el.dataset.tip = on ? `${V.name}|Click it again to look at an angle.` : `${V.name}${V.key ? ' · Num ' + V.key : ''}|The whole rig from ${V.from}, without perspective.`;
-    el.setAttribute('d', `M${x - ax - bx} ${y - ay - by}l${2 * ax} ${2 * ay} ${2 * bx} ${2 * by} ${-2 * ax} ${-2 * ay}z`);
+  for (const b of $$('#views3 button')) {
+    const { at: [yaw, pitch], face } = CAM_VIEWS[b.dataset.v], on = Math.abs(wrap180(C.yaw - yaw)) < 0.5 && Math.abs(C.pitch - pitch) < 0.5 && Math.abs(C.deep - (face == null ? 1 : 0)) < 0.01;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
   }
-  const [cx, cy] = flat([M[6], M[7], M[8]].map(v => (v < 0 ? -1 : 1)));
-  cube3.corner.setAttribute('cx', cx); cube3.corner.setAttribute('cy', cy);
 }
 // A fixture's line, under the LEDs: white when selected, else its group's colour or grey; dashed when it is off or, with
 // Wiring, not patched (its colour, how strong, how wide, and whether dashed)
@@ -718,7 +714,7 @@ function set3dView(v) {
   if (v === true && ui.tool === 'zone') setTool('select');
   if (ui.rightTab !== 'settings') renderRight();   // (what the Inspector and the Content tab offer is the view's)
   if (!project.fixtures.length) renderFxList();   // (how to begin, too)
-  if (v && !had) { fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D (beta): drag to turn, right-drag to pan, scroll to zoom. The cube in the corner looks from the front, the side or the top.'); } }
+  if (v && !had) { fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D (beta): drag to turn, right-drag to pan, scroll to zoom. The small cubes in the corner: in perspective, from the front, the side or the top.'); } }
   savePrefs(); redrawStage();
 }
 function update3dUI() {
@@ -738,7 +734,7 @@ function update3dUI() {
 }
 function init3dUI() {
   for (const b of $('#views').children) b.addEventListener('click', () => { const v = { '2d': false, both: 'both', '3d': true }[b.dataset.view]; if (v !== ui.view3) set3dView(v); });
-  initPaneGrip(); initCube3();
+  initPaneGrip(); initCorner3();
   update3dUI();
 }
 
@@ -780,7 +776,7 @@ function fitIn(lists, M, x, y, w, hh) {
   }
   return out;
 }
-const PIC_M = () => camM({ yaw: -35, pitch: 22 });   // the point of view of those that don't follow the 3D view's
+const PIC_M = () => camM(VIEW3);   // the point of view of those that don't follow the 3D view's
 // One of them drawn: a thin line through its places, what is further back fainter (a stretch as faint all along is one
 // stroke, so no joint shows), or a small square at each
 function thinLine(c, v, col, o = {}) {
@@ -829,11 +825,11 @@ function mapPlan(z, w, hh, px) {
   const W = z.w, H = z.h, half = w / 2, top = 23, pad = 10, on = v => Math.round(v / px) * px;
   const s = Math.min((half - 2 * pad) / W, (hh - top - pad) / H), cw = Math.max(px, on(W * s)), ch = Math.max(px, on(H * s)), x = on((half - cw) / 2), y = on(top + (hh - top - pad - ch) / 2);
   const list = project.fixtures.filter(f => f._pts && f._p3 && f._n), total = list.reduce((n, f) => n + f._n, 0), least = clamp(Math.round(600 / Math.max(1, list.length)), 2, 24);
-  const V = fitIn(list.map(f => f._p3), camM(ui.cam3 || { yaw: -35, pitch: 25 }), half + pad, top, half - 2 * pad, hh - top - pad);
+  const V = fitIn(list.map(f => f._p3), camM(ui.cam3 || VIEW3), half + pad, top, half - 2 * pad, hh - top - pad);
   const P = { x, y, cw, ch, half: on(half), lines: new Path2D(), below: new Path2D(), dots: [], base: new Path2D(), segs: [], pts: [] };
   // where the zone's LEDs take their colours in it (NaN: not one of the zone's), and which of them a zone above covers: those
   // show that one, so they are faint here, unless all of them are (the X-Fader's lower zone)
-  const S0 = spaceOf(z), above = project.zones.slice(project.zones.indexOf(z) + 1), mine = new Map(), under = new Map();
+  const S0 = spaceOf(z).map, above = project.zones.slice(project.zones.indexOf(z) + 1), mine = new Map(), under = new Map();
   let shows = 0;
   for (const f of list) {
     const at = new Float32Array(2 * f._n).fill(NaN), hid = new Uint8Array(f._n), over = above.map(q => [q, placesIn(q, f)]);
@@ -860,7 +856,7 @@ function mapPlan(z, w, hh, px) {
     for (let j = 0; j < d.length; j++) {
       const a = at[j], b = at[j + 1], i = Math.min(a, b) + (Math.abs(b - a) >> 1), low = hid && hid[i], L = low ? P.below : P.lines;
       if (d[j] < far) { L.moveTo(sx(a), sy(a)); L.lineTo(sx(b), sy(b)); if (!low) long += d[j]; }
-      else if (Math.abs(sx(a) - sx(b)) > cw / 2 && (S0.map === 'cylinder' || S0.map === 'sphere')) {   // over the seam: to the edge, and on from the other
+      else if (Math.abs(sx(a) - sx(b)) > cw / 2 && (S0 === 'cylinder' || S0 === 'sphere')) {   // over the seam: to the edge, and on from the other
         const [l, r] = sx(a) < sx(b) ? [a, b] : [b, a];
         L.moveTo(x, sy(l)); L.lineTo(sx(l), sy(l)); L.moveTo(sx(r), sy(r)); L.lineTo(x + cw, sy(r));
       }
@@ -932,50 +928,26 @@ function mapFrame(now) {
 const mappingShown = () => shows3() && !!selZone() && (mapped(selZone()) || project.fixtures.some(has3));
 function mappingSection() {
   const z = selZone(), S = spaceOf(z), m = spaceMapOf(S.map);
-  const draw = () => { renderRight(); update3dUI(); }, view = () => { const C = cam3(); return { yaw: r3(C.yaw), pitch: r3(C.pitch) }; };
   const pic1 = x => svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[x.id]}</svg>`);
-  const list = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), m.id, v => { const { axis } = spaceMapOf(v); setSpace(Object.assign({ map: v }, axis && { axis })); draw(); }, { id: 'mapping', aria: 'Mapping onto the rig' });
+  const list = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), m.id, v => setSpace({ map: v }, z), { id: 'mapping', aria: 'Mapping onto the rig' });
   SPACE_MAPS.forEach((x, i) => list.options[i].prepend(pic1(x)));   // (seen where the browser draws lists in the app's look)
-  const pick = h('span', { class: 'mapsel', 'data-tip': `${m.name}|${m.about}` }, pic1(m), list);
+  const pick = h('span', { class: 'mapsel', 'data-tip': `${m.name}|${m.about} Each scene keeps its own.` }, pic1(m), list);
   // this rig with it: the zone's picture, where each LED takes its colour, beside the rig lit by it (pic: the picture read
   // back, never shown itself)
   const pv = h('canvas', { 'aria-label': `${z.name}’s picture, where each LED takes its colour, and the rig lit by it` }), pic = h('canvas', { hidden: true, width: 1, height: 1 });
   mapPrev = { cv: pv, pic };
   requestAnimationFrame(() => { mixer.ok && mixer.forgetGone(); drawMapPreview(); });
   const rows = [h('figure', { class: 'mapprev' }, pv, pic, h('span', { class: 'ml' }, '2D'), h('span', { class: 'mr' }, '3D'))];
-  // which way it goes, by the words on the cube in the 3D's corner
-  const sides = [['z', 'Front'], ['x', 'Side'], ['y', 'Top']];
+  // Flat goes straight through: from one of the 3D's points of view, or from where it looks now
   if (m.id === 'flat') {
-    const from = seg([...sides, ['view', 'View']], S.axis, v => { setSpace(v === 'view' ? { axis: v, cam: view() } : { axis: v }); draw(); });
+    const from = seg([['z', 'Front'], ['x', 'Side'], ['y', 'Top'], ['view', 'View']], S.axis, v => setSpace({ map: 'flat', axis: v }, z, v === 'view' ? cam3() : null));
     from.lastChild.dataset.tip = 'View|From where the 3D view looks now. Turning it afterwards changes nothing: press View again for a new one.';
     rows.push(row('From', from));
-  } else if (m.axes) {
-    const axis = seg(sides, S.axis, v => { setSpace({ axis: v }); draw(); });
-    axis.dataset.tip = m.id === 'sphere' ? 'Axis|Where its poles are. Top: above and below, as a globe’s.' : 'Axis|Where its ends are. Top: it stands upright. Side or Front: it lies down.';
-    rows.push(row('Axis', axis));
-  }
-  // how it is set: the zone's mapping of the moment, whichever scene brings another meanwhile
-  const now3 = { get turn() { return spaceOf(z).turn; }, set turn(v) { if (z.space) z.space.turn = v; }, get scale() { return spaceOf(z).scale; }, set scale(v) { if (z.space) z.space.scale = v; } };
-  const knob = (name, key, about, o) => {
-    const r = sliderRow(name, now3, key, Object.assign(o, { onInput: () => { redrawStage(); drawMapPreview(); }, onCommit: () => setSpace({}) }));
-    $('.lbl', r).dataset.tip = `${name}|${about} The same in every scene with this mapping.`;
-    rows.push(r);
-  };
-  if (m.axes && S.axis !== 'view') knob(...(m.id === 'flat' ? ['Turn', 'turn', 'Turns the rig in front of the picture.'] : ['Seam', 'turn', 'Turns the picture round the rig: where its two edges meet.']), { min: -180, max: 180, step: 1, wrap: true, fmt: v => Math.round(v) + '°' });
-  if (m.axes) knob('Scale', 'scale', 'How large the picture is on the rig.', { min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2) + '×' });
-  if (m.axes) rows.push(row('', h('button', { class: 'btn', type: 'button', id: 'mapKeep', 'data-tip': 'Keep as 2D layout|Draws the fixtures in 2D where this mapping shows them, and goes on with No mapping: from there you move each one by hand. The drawing you had goes (undo brings it back).', onclick: () => drawAsMapped(z) }, 'Keep as 2D layout')));
-  // each scene keeps its own: where to save this one, until the scene playing has it
-  const now = z.scenes.find(sc => sc.id === z.scene), keep = (id, name, sc, about) => h('button', { class: 'btn', type: 'button', id, 'data-tip': `Save in ${name}|${about} Each scene keeps which mapping it has, and the fixtures travel from one to the next over its fade. How it is set is the same in all of them.`, onclick: () => saveSpace(z, sc) }, h('span', null, name));
-  if (!now || !sameSpace(now.space, z.space)) {
-    const to = [now && keep('mapScene', now.name, now, 'The scene playing takes this mapping.'), z.scenes.some(sc => sc !== now && !sameSpace(sc.space, z.space)) && keep('mapAll', 'All scenes', null, `Every scene of ${z.name} takes this mapping.`)].filter(Boolean);
-    if (to.length) rows.push(row('Save in', h('div', { class: 'savein' }, to)));
   }
   const el = sec(null, h('h3', null, 'Mapping', h('span', { style: { color: z.tag || 'var(--text2)', letterSpacing: '.06em' } }, '· ' + z.name), h('span', { class: 'fill' }), pick), ...rows);
   if (mappingLocked()) lockPanel(el);
   return el;
 }
-// Drawn again by itself, the rest of the panel left as it is (a scene stored, updated or gone: where to save it is another matter)
-function mappingAgain() { const el = $('#mapping'); if (el) el.closest('.sec').replaceWith(mappingSection()); }
 
 /* ---------- + Add 3D: ready-made shapes ---------- */
 // A shape as it would stand: its strips as thin lines, its LEDs on them where there is room to tell them apart

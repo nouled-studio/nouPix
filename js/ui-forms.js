@@ -288,12 +288,18 @@ function dressWindow(w, title, cls) {
   watchDoc(d);
   return d;
 }
-// An element's children made these: only what comes, goes or moves is touched, the rest keeps its place and its layout
+// An element's children made these: only what comes, goes or moves is touched, the rest keeps its place and its layout. One that
+// comes where another goes takes its place in one step, so what is after it doesn't move meanwhile, nor the list's scroll with it
 function setKids(el, kids) {
   const stay = new Set(kids);
-  for (const c of [...el.childNodes]) if (!stay.has(c)) c.remove();
   let at = el.firstChild;
-  for (const k of kids) if (k === at) at = at.nextSibling; else el.insertBefore(k, at);
+  const next = () => { const one = at; at = at.nextSibling; return one; };
+  for (const k of kids) {
+    const here = k.parentNode === el;
+    while (at && !stay.has(at)) if (here) next().remove(); else { next().replaceWith(k); break; }
+    if (k === at) next(); else if (here || k.parentNode !== el) el.insertBefore(k, at);
+  }
+  while (at) next().remove();
 }
 // The scrolling parts of a panel stay where they were when it is drawn anew (a scene played, a playlist moving on)
 function keepScroll(root, draw) {

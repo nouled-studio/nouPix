@@ -760,7 +760,7 @@ function renderSettings(body) {
     tipRow(checkRow('Snap to grid', ui, 'snap', () => { $('#vSnap').checked = ui.snap; savePrefs(); }), 'Hold Alt while dragging to place freely.'),
     h('div', { class: 'actions' },
       h('button', { class: 'btn', type: 'button', title: 'An image (your layout SVG, a plan) drawn over the stage, to trace fixtures on', onclick: () => $('#fileGuide').click() }, 'Load guide image…'),
-      project.guide ? h('button', { class: 'btn', type: 'button', onclick: () => { project.guide = null; guideImg = null; commit(); renderRight(); } }, 'Remove guide') : null),
+      project.guide ? h('button', { class: 'btn', type: 'button', onclick: () => { project.guide = null; loadGuide(); commit(); renderRight(); } }, 'Remove guide') : null),
     project.guide ? sliderRow('Guide opacity', ui, 'guideOp', { fmt: pct, onInput: savePrefs }) : null));
   body.append(sec('Scenes',
     tipRow(numRow('Default fade', s, 'fade', { min: 0, max: 60, step: 0.1, onCommit: commit }), 'The fade new scenes get, in seconds (0 cuts). Each scene keeps its own, on its button.'),

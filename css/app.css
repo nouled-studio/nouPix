@@ -247,7 +247,7 @@ aside { background: var(--bg1); min-height: 0; display: flex; flex-direction: co
 /* ---------- panels ---------- */
 .phead { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); flex: none; }
 .phead h2 { margin: 0; font: 600 10.5px/1.2 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--text2); flex: 1; }
-.pbody { overflow: auto; min-height: 0; }
+.pbody { overflow: auto; min-height: 0; overflow-anchor: none; }   /* (it stays where it was scrolled to, whatever is drawn again in it) */
 .left .fixtures { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
 /* the list takes the room and scrolls; its tools stay at the foot of the Fixtures area, however long the list */
 .left .fixtures > .pbody { flex: 1 1 auto; }
@@ -336,6 +336,7 @@ aside { background: var(--bg1); min-height: 0; display: flex; flex-direction: co
 /* on a narrow window it scrolls sideways (trackpad, Shift + wheel) without a scroll bar in the way */
 .stagebar::-webkit-scrollbar { display: none; }
 .stagebar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.stagebar label[hidden] { display: none; }
 /* the view's toggles: icons, grey while off, white on a grey square while on; the checkbox stays, hidden, for keys
    and screen readers */
 .stagebar .vt { position: relative; justify-content: center; width: 28px; height: 26px; color: var(--muted); border: 1px solid transparent; }
@@ -1975,21 +1976,23 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 /* with less room for the stage: first the content's slider goes, then the zoom */
 @container bar (max-width: 550px) { #vContentOp { display: none; } }
 @container bar (max-width: 460px) { .stagebar .zoom { display: none; } #btnFit { margin-left: auto; } }
-/* the 3D's corner: X, Y and Z as they point in the view, and a small cube, the side one looks from lit; on black in both looks */
-.cube3 { position: absolute; left: 8px; bottom: 5px; z-index: 3; width: 116px; height: 70px; pointer-events: none; user-select: none; touch-action: none; }
-.stage.split .cube3 { left: calc(var(--split) * 100% + 8px); }
-@container stage (max-height: 380px) { .stage:not(.split) .cube3 { left: 54px; } }   /* (beside the tools, on a low stage) */
-.cube3[hidden] { display: none; }
-.cube3 svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.cube3 .axes path { stroke: currentColor; stroke-width: 1.5; }
-.cube3 .axes text { font: 600 10px var(--mono); text-anchor: middle; fill: currentColor; }
-.cube3 .axes circle { fill: var(--canvas-ink); }
-.cube3 [data-v] { pointer-events: auto; cursor: pointer; }
-.cube3 .side { fill: var(--canvas); stroke: color-mix(in srgb, var(--canvas-ink) 75%, var(--canvas)); stroke-linejoin: round; }
-.cube3 .side:hover { fill: color-mix(in srgb, var(--canvas-ink) 45%, var(--canvas)); }
-.cube3 .side.on { fill: var(--canvas-sel); stroke: var(--canvas-sel); }
-.cube3 .corner { fill: transparent; }
-.cube3 .corner:hover { fill: var(--canvas-sel); }
+/* the 3D's corner: X, Y and Z as they point in the view, and a small still cube for each point of view, the one it is at lit; on
+   black in both looks */
+.views3 { position: absolute; left: 8px; bottom: 5px; z-index: 3; align-items: center; pointer-events: none; user-select: none; }
+.views3, .views3 div { display: flex; flex-wrap: wrap; }
+.stage.split .views3 { left: calc(var(--split) * 100% + 8px); max-width: calc((1 - var(--split)) * 100% - 8px); }   /* (on two lines where the 3D is narrow) */
+@container stage (max-height: 380px) { .stage:not(.split) .views3 { left: 54px; } }   /* (beside the tools, on a low stage) */
+.views3[hidden] { display: none; }
+.views3 .axes { width: 70px; height: 70px; margin-right: 8px; overflow: visible; }
+.views3 .axes path { stroke: currentColor; stroke-width: 1.5; }
+.views3 .axes text { font: 600 10px var(--mono); text-anchor: middle; fill: currentColor; }
+.views3 .axes circle { fill: var(--canvas-ink); }
+.views3 button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; background: none; color: color-mix(in srgb, var(--canvas-ink) 55%, var(--canvas)); pointer-events: auto; cursor: pointer; }
+.views3 button svg { width: 22px; height: 22px; }
+.views3 button path { fill: none; stroke: currentColor; stroke-linejoin: round; }
+.views3 button .face { fill: currentColor; }
+.views3 button:hover { color: var(--canvas-ink); }
+.views3 button.on { color: var(--canvas-sel); }
 .turn3 { display: flex; gap: 4px; }
 .turn3 input { width: 52px; flex: none; }
 .turn3 .btn { height: 26px; padding: 0 8px; }
@@ -2008,10 +2011,6 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 .mapprev span { position: absolute; top: 5px; font-family: var(--label); text-transform: uppercase; letter-spacing: .06em; font-size: 9.5px; color: var(--canvas-ink); opacity: .7; pointer-events: none; }
 .mapprev .ml { left: 7px; }
 .mapprev .mr { left: calc(50% + 7px); }
-.savein { display: flex; gap: 6px; min-width: 0; }
-.savein .btn { flex: 1; min-width: 0; padding: 0 8px; letter-spacing: .08em; }
-.savein .btn + .btn { flex: none; }
-.savein span { overflow: hidden; text-overflow: ellipsis; }
 .m3imp { width: min(560px, calc(100vw - 32px)); }
 .m3imp .mb > p { margin: 2px 0 8px; }
 .shape3 { width: min(400px, calc(100vw - 32px)); }

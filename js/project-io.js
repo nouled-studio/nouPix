@@ -317,7 +317,7 @@ function hydrate(p) {
     L.on = L.on !== false;
     return L;
   };
-  const fixScenes = list => (Array.isArray(list) ? list : []).filter(isObj).map((sc, i) => { const o = Object.assign({ id: uid(), name: 'Scene ' + (i + 1), fade: 2 }, sc, { layers: (Array.isArray(sc.layers) ? sc.layers : []).map(fixLayer) }); if (tagOf(o.tag)) o.tag = tagOf(o.tag); else delete o.tag; if (!SHOT_RE.test(o.thumb) || o.thumb.length > 400000) delete o.thumb; return o; });   // its colour, if the user gave it one; its picture, if it has one
+  const fixScenes = (list, ids = new Set()) => (Array.isArray(list) ? list : []).filter(isObj).map((sc, i) => { const o = Object.assign({ name: 'Scene ' + (i + 1), fade: 2 }, sc, { id: uniqueId(sc.id, ids), layers: (Array.isArray(sc.layers) ? sc.layers : []).map(fixLayer) }); if (tagOf(o.tag)) o.tag = tagOf(o.tag); else delete o.tag; if (!SHOT_RE.test(o.thumb) || o.thumb.length > 400000) delete o.thumb; return o; });   // its colour, if the user gave it one; its picture, if it has one
   const zoneIds = new Set();
   out.zones = out.zones.map((zn, i) => {
     const z = Object.assign(newZone({ name: 'Zone ' + (i + 1) }), zn);
@@ -334,15 +334,14 @@ function hydrate(p) {
     if (!z.scenes.some(sc => sc.id === z.scene)) z.scene = null;
     z.playlists = fixPlaylists(z.playlists, z.scenes);
     z.macros = isObj(zn) && isObj(zn.macros) ? zn.macros : null;   // repaired below, with All zones'
-    // its mapping now, kept only when it is one from space, and how the others it has had are set. Which one each scene uses: in
-    // the first files with 3D they had none of their own, the zone's was theirs; then each kept how it was set too (the first
-    // one's is the zone's)
-    const zs = isObj(zn) ? zn : {}, own = z.scenes.some(sc => 'space' in sc), seen = new Set();
-    z.space = fixSpace(isObj(zs.space) ? zs.space : p.space);
-    z.spaces = [z.space, ...(Array.isArray(zs.spaces) ? zs.spaces : []), ...z.scenes.map(sc => sc.space)].filter(isObj).map(fixSpace).filter(s => isTuned(s) && !seen.has(mapKey(s)) && seen.add(mapKey(s)) && !sameSpace(s, z.space));
-    for (const sc of z.scenes) if (own ? 'space' in sc : mapped(z)) sc.space = whichSpace(own ? isObj(sc.space) && fixSpace(sc.space) : z.space);
-    if (!mapped(z)) delete z.space;
-    if (!z.spaces.length) delete z.spaces;
+    // its mapping, and each scene's: in the first files with 3D the scenes had none of their own, the zone's was theirs, itself the
+    // project's in the very first. The point of view of Flat's View is the zone's (kept with each mapping in those files)
+    const zs = isObj(zn) ? zn : {}, was = isObj(zs.space) ? zs.space : p.space, own = z.scenes.some(sc => 'space' in sc);
+    const view = [{ axis: 'view', cam: zs.view }, was, ...(Array.isArray(zs.spaces) ? zs.spaces : []), ...z.scenes.map(sc => sc.space)].find(s => isObj(s) && (s.axis === 'view' || s.map === 'frontal') && isObj(s.cam));
+    if (view) z.view = fixView(view.cam); else delete z.view;
+    delete z.spaces;
+    setSpaceOf(z, was);
+    for (const sc of z.scenes) if (own ? 'space' in sc : mapped(z)) sc.space = fixSpace(own ? sc.space : z.space);
     clampZone(z, out.settings);
     return z;
   });
@@ -403,9 +402,8 @@ function pushHistory() {
 }
 // Another copy of the project: a step of undo, made at a moment, or a device's
 function restore(s, at = null) {
-  const guide = project.guide;
-  const p = hydrate(JSON.parse(s));
-  if (p.guide && !p.guide.src && guide) p.guide.src = guide.src;
+  const p = hydrate(JSON.parse(s)), pic = o => (o.guide && o.guide.src) || null, was = pic(project);
+  if (p.guide && !p.guide.src) p.guide = was || lastGuide ? { ...p.guide, src: was || lastGuide } : null;   // (the steps leave its picture out)
   // Playlists carry on
   const before = new Map(project.zones.map(z => [z.id, z]));
   for (const z of p.zones) {
@@ -430,6 +428,7 @@ function restore(s, at = null) {
   const lit = new Map(project.fixtures.map(f => [f.id, f]));   // (the LEDs stay lit until the next frame)
   for (const f of p.fixtures) { const o = lit.get(f.id); if (o) { f._col = o._col; f._disp = o._disp; } }
   project = p;
+  if (pic(p) !== was) loadGuide();
   tlAgain();
   ui.selRot = null;   // a selection's turned frame belonged to the geometry being replaced
   ui.sel = new Set([...ui.sel].filter(id => fxById(id)));
@@ -460,7 +459,7 @@ function undo() { takeSoft(); if (hist.idx > 0) { hist.idx--; restore(hist.stack
 function redo() { takeSoft(); if (hist.idx < hist.stack.length - 1) { hist.idx++; restore(hist.stack[hist.idx], hist.at[hist.idx] || 0); updateUndoButtons(); } }
 // The project is saved in the browser after every change. The guide image can be megabytes, so it is kept
 // under its own key and written only when it changes, not with every edit or scene change.
-let saveWarned = false, bigWarned = false, guideKept;
+let saveWarned = false, bigWarned = false, guideKept, lastGuide = null;   // (lastGuide: the last guide's picture, for an undo of its removal)
 const saveSoon = debounce(() => {
   if (REMOTE_CLIENT) return;   // on a device the project belongs to the main computer
   const g = project.guide && project.guide.src ? project.guide : null;

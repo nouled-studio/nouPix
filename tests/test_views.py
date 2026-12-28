@@ -1,9 +1,10 @@
 # The stage's three views and what is drawn in them: 2D, 3D or both side by side (their widths, the same LED in both, the view
-# one works in); the 2D showing each fixture where its zone's mapping puts it (picked there, not moved by hand, on their way to
-# a new one, the Zone tool showing the drawing, kept as the 2D layout); the drawing tools in 3D (a strip joined to another and
+# one works in); the 2D showing each fixture where its zone's mapping puts it (picked there, not moved nor drawn by hand, a window
+# saying why with No mapping as the way out, on their way to a new one, the Zone tool showing the drawing); Wiring on the canvas, between
+# the fixtures and not along a strip; the guide's icon with a guide only; the drawing tools in 3D (a strip joined to another and
 # straight up, a circle, a matrix on the floor, a curve whose plane stays while the view turns, a path, dots, each lit by the
 # zone picked); a curve's points, a matrix's corner, a circle's edge and a path's point dragged in 3D; a double-click ending a path.
-import math, os, sys
+import base64, json, math, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, app_error, start_bridge
 from playwright.sync_api import sync_playwright
@@ -76,19 +77,44 @@ try:
       for (const id of ['P0', 'P2', 'R7']) { const f = fxById(id), A = shownAt(f); for (let i = 0; i < f._n; i++) { const d = x.getImageData(Math.floor(A[2 * i]), Math.floor(A[2 * i + 1]), 1, 1).data; n++; if (Math.max(...[0, 1, 2].map(k => Math.abs(d[k] - f._col[3 * i + k]))) > 12) bad++; } } r([bad, n]); }, 500)); }""")
     check("what shows under an LED is what it sends", ok[0] == 0 and ok[1] == 128, ok)
     line = ev("() => { const f = fxById('P3'); return [jump2(f._at) < 1000, lineOf2(f) instanceof Path2D]; }"); check("its line is broken where the mapping goes over its seam", line == [True, True], line)
-    hush(); c = on2('R9', 3); pg.mouse.click(*c); wait(); sel = ev("[...ui.sel].join()"); drag(c, (c[0] + 60, c[1] + 40)); check("picked where it is shown; dragged, it stays, and it says why", sel == 'R9' and ev("JSON.stringify(project.fixtures.map(f => [f.cx, f.cy, f.x1, f.y1, f.x2, f.y2]))") == D0 and 'Cylinder mapping puts it' in said(), [sel, said()])
-    hush(); pg.keyboard.press('ArrowLeft'); wait(); check("the arrow keys too", ev("JSON.stringify(project.fixtures.map(f => [f.cx, f.cy, f.x1, f.y1, f.x2, f.y2]))") == D0 and 'No mapping' in said(), said()); check("no frame nor handles to turn or resize it there", ev("inPane(PANES[0], () => selHandles().length)") == 0)
-    hush(); n = ev("project.fixtures.length"); pg.keyboard.press('l'); drag(on2('R0'), on2('R5')); check("nothing is drawn by hand there either, and it says so", ev("project.fixtures.length") == n and 'has a mapping (Cylinder)' in said(), said()); pg.keyboard.press('Escape')
+    # by hand there: nothing moves, a window says why and gives the way out
+    where = lambda: ev("JSON.stringify(project.fixtures.map(f => [f.cx, f.cy, f.x1, f.y1, f.x2, f.y2]))"); box = lambda: pg.locator('.modal').inner_text() if pg.locator('.modal').count() else ''; shut = lambda: (pg.keyboard.press('Escape'), wait())
+    c = on2('R9', 3); pg.mouse.click(*c); wait(); sel = ev("[...ui.sel].join()"); drag(c, (c[0] + 4, c[1] + 2)); none = box(); pg.mouse.move(*c); pg.mouse.down(); pg.mouse.move(c[0] + 60, c[1] + 40, steps=6); wait(); held = box(); pg.mouse.up(); wait()
+    check("picked where it is shown; dragged, it stays and a window says why, there still once let go", sel == 'R9' and where() == D0 and none == '' and held == box() and 'Zone 1 has the Cylinder mapping' in held and 'choose No mapping' in held and pg.locator('.modal').count() == 1, [sel, none, held, box()])
+    shut(); a = [pg.locator('.modal').count(), ev("spaceOf(project.zones[0]).map")]; pg.keyboard.press('ArrowLeft'); wait(); b = box(); shut(); check("Cancel leaves it all; the arrow keys say it too", a == [0, 'cylinder'] and 'Placed by its mapping' in b and where() == D0, [a, b]); check("no frame nor handles to turn or resize it there", ev("inPane(PANES[0], () => selHandles().length)") == 0)
+    pg.keyboard.press('r'); wait(); b = box(); shut(); check("and R, to turn it", 'Placed by its mapping' in b and where() == D0 and ev("(fxById('R9').rot || 0)") == 0, b)
+    n = ev("project.fixtures.length"); pg.keyboard.press('l'); drag(on2('R0'), on2('R5')); b = box(); shut(); check("nothing is drawn by hand there either, and it says so", ev("project.fixtures.length") == n and 'Zone 1 has the Cylinder mapping' in b, b); ev("setTool('select')")
+    x, y = ev("() => { const r = PANES[0].cv.getBoundingClientRect(), [x, y] = toS(500, 5); return [r.left + x, r.top + y]; }"); pg.mouse.click(x, y, button='right'); wait(); pg.locator('.menu button', has_text='Add a strip here').click(); wait(); b = box(); shut(); check("nor added from the menu there", ev("project.fixtures.length") == n and 'Placed by its mapping' in b, b)
+    drag(c, (c[0] + 60, c[1] + 40)); h0 = ev("hist.idx"); pg.click(".modal button:has-text('Use No mapping')"); wait(700); a = [ev("mapped()"), pg.locator('.modal').count(), 'geometry' in heads(), ev("hist.idx") - h0]; ev("ui.snap = false"); c = on2('R9', 3); drag(c, (c[0] + 60, c[1] + 40)); b = ev("[fxById('R9').cx, fxById('R9').cy]"); d = json.loads(D0)[9][:2]; z = ev("ui.view.zoom")
+    check("Use No mapping: each where it is drawn, its Inspector with what the canvas has, one step of undo; from then on moved by hand", a == [False, 0, True, 1] and abs(b[0] - d[0] - 60 / z) < 1 and abs(b[1] - d[1] - 40 / z) < 1 and pg.locator('.modal').count() == 0, [a, b, d, z])
+    ev("undo(); undo(); ui.snap = true"); wait(700); check("undone, the mapping back", ev("spaceOf(project.zones[0]).map") == 'cylinder' and where() == D0 and ev(same))
+    ev("() => { ui.sel = new Set(['R9']); onSelection(); }"); pg.mouse.click(*on3('R9', 3)); wait(); y0 = ev("fxById('R9').t3.x"); pg.keyboard.press('ArrowRight'); wait(); check("in the 3D it is moved as ever", ev("fxById('R9').t3.x") == y0 + 1 and pg.locator('.modal').count() == 0, [y0, ev("fxById('R9').t3.x")]); ev("undo()"); wait(500)
     pg.mouse.move(700, 300); pg.keyboard.press('z'); wait(600); a = ev("project.fixtures.every(f => shownAt(f) === f._pts)"); pg.keyboard.press('v'); wait(600); check("with the Zone tool, which is about the drawing, each where it is drawn; then back", a and ev(same))
     g = ev("() => { const z = project.zones[0]; ui.zone = z.id; const L = newLayer('b-fxchase'); z.layers.push(L); freshLayout(); const r = project.fixtures.every(f => shownAt(f).every((v, i) => Math.abs(v - spaceMap(z).get(f)[i]) < 0.01)); z.layers.pop(); return r; }"); check("content by fixture moves none of them", g)
-    P3 = ev("JSON.stringify(project.fixtures.map(f => Array.from(f._p3, v => Math.round(v * 10))))"); at = ev("project.fixtures.map(f => { const b = boxOf2(f._at); return [f.type, f._at[0], f._at[1], (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; })"); ev("() => { ui.sel.clear(); onSelection(); ui.rightTab = 'content'; renderRight(); }"); pg.click('#mapKeep'); wait(600)
-    now = ev("project.fixtures.map(f => { const b = boxOf2(f._pts); return [f.type, f._pts[0], f._pts[1], (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; })"); off = max(max(abs(a[3] - b[3]), abs(a[4] - b[4])) if a[0] == 'circle' else max(abs(a[1] - b[1]), abs(a[2] - b[2])) for a, b in zip(at, now))
-    check("Keep as 2D layout: drawn where they were shown, no mapping, in space where they were", off < 1.1 and not ev("mapped()") and ev("JSON.stringify(project.fixtures.map(f => Array.from(f._p3, v => Math.round(v * 10))))") == P3, off)
-    ev("undo()"); wait(300); check("one step of undo brings the mapping and the drawing back", ev("spaceOf(project.zones[0]).map") == 'cylinder' and ev("JSON.stringify(project.fixtures.map(f => [f.cx, f.cy, f.x1, f.y1, f.x2, f.y2]))") == D0)
+
+    # ---- 3b. Wiring on the canvas: where data comes in and the cables from one fixture to the next, no line along a strip
+    ev("""() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Wires'), replacer))); project.fixtures = [newFixture('line', { id: 'A', x1: 100, y1: 100, x2: 400, y2: 100, pixels: 20 }), newFixture('line', { id: 'B', x1: 500, y1: 200, x2: 800, y2: 200, pixels: 20 }),
+      newFixture('circle', { id: 'C', cx: 250, cy: 400, r: 90, pixels: 30 }), newFixture('path', { id: 'P', pts: [500, 300, 700, 340, 900, 300], pixels: 30 }), newFixture('matrix', { id: 'M', cx: 700, cy: 500, w: 200, h: 100, cols: 10, rows: 5 }), newFixture('path', { id: 'E', each: true, pts: [60, 560, 90, 600, 120, 560, 150, 600] })];
+      project.controllers = [newController({ id: 'k', outputs: 1, chains: [['A', 'B', 'C', 'P', 'M', 'E']] })]; markGeom(); markPatch(); commit(); ui.showContent = false; set3dView(false); fitView(); }"""); wait(300)
+    # what is drawn over the LEDs of each: every line with a stretch from one of its pixels to the next, and the cables
+    lines = lambda: ev("""() => { drawView(); const ctx = PANES[0].ctx, P = project.fixtures.map(f => { const S = shownAt(f), n = f._n; return [f.id, Array.from({ length: n }, (_, i) => toS(S[2 * i], S[2 * i + 1]))]; }), along = new Set(), out = []; let path = [], dash = [];
+      const real = { b: ctx.beginPath, m: ctx.moveTo, l: ctx.lineTo, s: ctx.stroke, d: ctx.setLineDash }, near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < .5;
+      ctx.beginPath = function () { path = []; real.b.call(this); }; ctx.moveTo = function (x, y) { path.push([x, y, 1]); real.m.call(this, x, y); }; ctx.lineTo = function (x, y) { path.push([x, y]); real.l.call(this, x, y); }; ctx.setLineDash = function (d) { dash = d; real.d.call(this, d); };
+      ctx.stroke = function (p) { if (!p) for (let i = 1; i < path.length; i++) if (!path[i][2]) { if (dash.length) out.push(path[i]); for (const [id, S] of P) if (S.some((a, k) => k && near(a, path[i]) && near(S[k - 1], path[i - 1]))) along.add(id); } return p ? real.s.call(this, p) : real.s.call(this); };
+      try { drawView(); } finally { for (const k of ['beginPath', 'moveTo', 'lineTo', 'stroke', 'setLineDash']) delete ctx[k]; } return [[...along].sort().join(''), out.length]; }""")
+    ev("() => { ui.showWiring = false; ui.sel.clear(); onSelection(); }"); off = lines(); ev("() => { ui.showWiring = true; redrawStage(); }"); on_ = lines(); ev("() => { ui.sel = new Set(project.fixtures.map(f => f.id)); onSelection(); }"); picked = lines()
+    ev("() => { ui.showWiring = false; redrawStage(); }"); plain = lines()
+    check("Wiring: a line through a matrix, whose way isn't plain to see; none along a strip, a circle or a path, picked or not (points of a list have theirs anyway)", off[0] == plain[0] == 'E' and on_[0] == picked[0] == 'EM', [off, on_, picked, plain])
+    check("and the cables from each fixture to the next", on_[1] >= off[1] + 5, [off, on_]); ev("() => { ui.showContent = true; ui.sel.clear(); onSelection(); }")
+    # ---- 3c. the guide's icon on the stage bar: only while there is a guide
+    icon = lambda: ev("[$('#vGuide').closest('label').offsetWidth > 0, !!guideImg]"); PIC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    a = [icon()]; tmp = tempfile.mkdtemp(); open(os.path.join(tmp, 'plan.png'), 'wb').write(base64.b64decode(PIC.split(',')[1])); pg.set_input_files('#fileGuide', os.path.join(tmp, 'plan.png')); wait(400); a.append(icon())
+    ev("() => { ui.rightTab = 'settings'; renderRight(); }"); pg.click("button:has-text('Remove guide')"); wait(); a.append(icon()); ev("undo()"); wait(); a.append(icon()); ev("redo()"); wait(); a.append(icon()); ev("undo()"); ev("() => { fxById('A').x1 = 120; markGeom(); commit(); undo(); }"); wait(); a.append(icon()); ev(RIG); wait(); a.append(icon())
+    check("the guide's icon: none with no guide image, there with one, gone with it, back with an undo, picture and all", a == [[False, False], [True, True], [False, False], [True, True], [False, False], [True, True], [False, False]], a)
 
     # ---- 4. the tools in 3D
-    fresh = lambda: (ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Draw'), replacer))); ui.seen3 = true; ui.snap = true; project.zones[0].layers = [newLayer('b-solid')]; set3dView(true); VIEW('iso'); fit3d(); }"), wait(400))
-    ev("() => { window.VIEW = v => { const { at: [yaw, pitch], tilt } = CAM_VIEWS[v]; flight3++; Object.assign(cam3(), { yaw, pitch, tilt: tilt || [0, 0], deep: tilt ? 0 : 1 }); redrawStage(); }; }")
+    fresh = lambda: (ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Draw'), replacer))); ui.seen3 = true; ui.snap = true; project.zones[0].layers = [newLayer('b-solid')]; set3dView(true); VIEW('angle'); fit3d(); }"), wait(400))
+    ev("() => { window.VIEW = v => { const [yaw, pitch] = v === 'angle' ? [-35, 25] : CAM_VIEWS[v].at; flight3++; Object.assign(cam3(), { yaw, pitch, deep: 1 }); redrawStage(); }; }")
     to = lambda p: ev("p => { const C = cam3(), r = pane3().cv.getBoundingClientRect(), [x, y] = inPane(pane3(), () => proj3(C, camM(C), p)); return [r.left + x, r.top + y]; }", p)
     last = lambda: ev("() => { const f = project.fixtures[project.fixtures.length - 1]; return f && Object.assign(JSON.parse(JSON.stringify(f, replacer)), { n: f._n, lo: bounds3([f]).lo.map(Math.round), hi: bounds3([f]).hi.map(Math.round), inside: f._pts.every((v, i) => v >= 0 && v <= (i % 2 ? project.settings.compH : project.settings.compW)) }); }")
     near = lambda a, b, t=.01: all(abs(x - y) <= t for x, y in zip(a, b))
@@ -103,7 +129,7 @@ try:
     check("from above, a matrix lies on the floor, under the lowest of the rig", 'On the floor' in hint and f['type'] == 'matrix' and [f['w'], f['h']] == [100, 60] and abs(f['t3']['y'] - low) < .01 and f['lo'][1] == f['hi'][1] == round(low) and f['lo'][0] > -100 and f['hi'][2] < -40, [hint, f['t3'], low])
     first = ev("Array.from(fxById(project.fixtures[project.fixtures.length - 1].id)._p3.slice(0, 3))"); check("its first pixel at the back left, as seen from there", first[0] < -90 and first[2] < -90, first)
     # a curve: its points on one plane, however the view turns meanwhile
-    ev("ui.sel.clear(); onSelection()"); pg.click('#views3 [data-v=iso]'); wait(400); pg.keyboard.press('n')
+    ev("ui.sel.clear(); onSelection()"); ev("VIEW('angle')"); wait(400); pg.keyboard.press('n')
     for p, h in (([-150, -50, 0], [-120, 0, 0]), ([0, 50, 0], [60, 50, 0])): a = to(p); b = to(h); pg.mouse.move(*a); pg.mouse.down(); pg.mouse.move(*b, steps=3); pg.mouse.up()
     y0 = ev("cam3().yaw"); pg.keyboard.down('Alt'); a = to([150, 150, 0]); pg.mouse.move(*a); pg.mouse.down(); pg.mouse.move(a[0] - 60, a[1] - 20, steps=4); pg.mouse.up(); pg.keyboard.up('Alt'); y1 = ev("cam3().yaw"); mid = ev("[pathDraft.pts.length / 2, project.fixtures.length]")
     a = to([150, -50, 0]); pg.mouse.dblclick(*a); wait(200); f = last()
@@ -132,7 +158,7 @@ try:
       const side = { q: 0, n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0], at: 150 }, front = { q: 2, n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0], at: -100 };
       project.fixtures = [stand3(newFixture('path', { id: 'C', pts: [300, 300, 450, 200, 600, 320], ctl: [0, 0, 40, -60, -60, 0, 60, 0, -40, -40, 0, 0], pixels: 50 }), side), stand3(newFixture('matrix', { id: 'M', cx: 400, cy: 480, w: 200, h: 100, cols: 20, rows: 10 }), front),
         newFixture('circle', { id: 'R', cx: 700, cy: 450, r: 120, pixels: 60 }), newFixture('path', { id: 'P', pts: [200, 100, 300, 60, 400, 100], p3: [-300, 200, 0, -100, 260, 100, 300, 200, 0], pixels: 30 })];
-      markGeom(); commit(); set3dView(true); VIEW('iso'); ui.showLabels = false; }"""); wait(500)
+      markGeom(); commit(); set3dView(true); VIEW('angle'); ui.showLabels = false; }"""); wait(500)
     st = lambda i: ev("i => { const f = fxById(i), P = Array.from(f._p3), n = P.length; return { a: P.slice(0, 3), b: P.slice(n - 3), w: f.w, h: f.h, r: f.r, t: f.t3, p3: f.p3, ctl: f.ctl, pts: f.pts }; }", i)
     def grab(i, which, dx, dy, keys=()):
         ev("i => { ui.sel = new Set([i]); onSelection(); fit3d(); }", i); ev("() => { const b = bounds3(selected()); Object.assign(cam3(), { t: b.c, dist: 3 * Math.max(...b.size, 100) }); redrawStage(); }"); wait(200)

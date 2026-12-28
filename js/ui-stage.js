@@ -147,9 +147,19 @@ function zoomAt(sx, sy, factor) {
 // 3D says where it goes, not the hand. With the Zone tool always where it is drawn, as that says which zone it is in
 const placed = f => !!f._at && f._at !== f._pts && ui.tool !== 'zone';
 const shownAt = f => (f._fly && f._fly.length === f._pts.length ? f._fly : placed(f) ? f._at : f._pts);
-// (what to do instead: in the 3D, or with No mapping, which the Content tab offers while the 3D is on the stage)
-const mapWay = (what, then = '') => (shows3() ? `${what} in the 3D, or choose No mapping${then}.` : `Turn 3D on, above the stage, to ${what.toLowerCase()} there or to choose No mapping.`);
-const placedSaid = f => { const z = project.zones.find(z => mapped(z) && placesIn(z, f).length); toast(`${f.name} is where ${z ? `${z.name}’s ${spaceMapOf(spaceOf(z).map).name} mapping` : 'its zone’s mapping'} puts it. ${mapWay('Move it', ' to place it by hand')}`); };
+// Moved or drawn by hand where a mapping says where everything goes: a window says why nothing happens, and gives the way out
+let placedBox = null;
+function placedAsk(z) {
+  if (!z || (placedBox && placedBox.el.isConnected)) return;
+  const name = spaceMapOf(spaceOf(z).map).name;
+  placedBox = openBox('Placed by its mapping', [
+    h('p', null, `${z.name} has the ${name} mapping. With it, the 2D shows where each fixture takes its picture, and you can’t move or draw them there.`),
+    h('p', null, 'To do it by hand, choose No mapping. In the 3D you can always move them.')],
+  [['Cancel'], ['Use No mapping', () => setSpace(null, z), 'main']], { cls: 'tell', enter: true });
+}
+// The zone whose mapping places a fixture, and the one that would place what is drawn somewhere: the one on top there
+const placedBy = f => [...project.zones].reverse().find(z => mapped(z) && placesIn(z, f).some(v => v > -Infinity));
+const heldAt = (x, y) => { const z = [...project.zones].reverse().find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h); return z && mapped(z) ? z : null; };
 // What is worked out from places, kept with them: the box around them, the step most take to the next, and the line through them
 const kept2 = new WeakMap();
 function keep2(P) { let k = kept2.get(P); if (!k) kept2.set(P, k = {}); return k; }
@@ -174,13 +184,14 @@ function distPlaced(f, x, y, tol) {
   for (let i = 2; i < P.length; i += 2) best = Math.min(best, Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1]) < far ? distSeg(x, y, P[i - 2], P[i - 1], P[i], P[i + 1]) : Math.hypot(P[i] - x, P[i + 1] - y));
   return best;
 }
-// When that changes at once (a mapping chosen, a scene that cuts in with its own, an undo, the Zone tool taken or left) each
-// travels from where it was last drawn to where it is now, so one sees which goes where. follow2, at each drawing, sees it: by
-// which mapping each zone has, not by its sliders, which take the fixtures along, nor on a scene's fade, when they travel already
+// When a mapping is chosen by hand, undone, or the Zone tool taken or left, each travels from where it was last drawn to where it is
+// now, so one sees which goes where. follow2, at each drawing, sees it. Not on a scene's fade, when they travel already, nor when one
+// cuts in (z._cut): they are there at once, as its light is
 const last2 = { key: '', pid: '', at: new Map() };   // (pid: the project drawn; '' while the 2D isn't)
 function follow2() {
-  const key = (ui.tool === 'zone') + project.zones.map(z => { const S = spaceOf(z); return z.id + S.map + S.axis + (S.axis === 'view' ? `${S.cam.yaw},${S.cam.pitch}` : ''); }).join();
-  if (key !== last2.key && last2.pid === project.id && !gliding()) fly2(last2.at);
+  const key = (ui.tool === 'zone') + project.zones.map(z => z.id + spaceKey(z)).join();
+  if (key !== last2.key && last2.pid === project.id && !gliding()) fly2(project.zones.some(z => z._cut) ? new Map() : last2.at);
+  for (const z of project.zones) z._cut = false;
   Object.assign(last2, { key, pid: project.id, at: new Map(project.fixtures.map(f => [f.id, f._pts && shownAt(f)])) });
 }
 let flight2 = 0;   // when the one on its way began; 0: none
@@ -591,18 +602,18 @@ function dotCircles(x, list, isMask, z, ox, oy, lv, rimmed) {
   x.fillStyle = SC.dotEdge; x.beginPath(); for (const f of list) circles(f, edge(f)); x.fill();
   x.fillStyle = SC.dot; x.beginPath(); for (const f of list) circles(f, 0); x.fill();
 }
+// Where a fixture's data comes in and which way it runs. With Wiring, also the way it takes through a matrix or points of a list,
+// where that isn't plain to see; never along a strip, over its LEDs
 function drawWiring(f, color) {
   const P = shownAt(f), n = f._n;
   if (n < 1) return;
   ctx.save();
-  ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.globalAlpha = 0.75;
-  if (placed(f)) strokePlaced(f);
-  else {
+  if (ui.showWiring && (f.type === 'matrix' || f.each)) {
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.globalAlpha = 0.5;
     ctx.beginPath();
-    for (let i = 0; i < n; i++) (i ? ctx.lineTo : ctx.moveTo).call(ctx, ...toS(P[2 * i], P[2 * i + 1]));
-    ctx.stroke();
+    for (let i = 0, far = placed(f) ? jump2(P) : Infinity; i < n; i++) (i && Math.hypot(P[2 * i] - P[2 * i - 2], P[2 * i + 1] - P[2 * i - 1]) < far ? ctx.lineTo : ctx.moveTo).call(ctx, ...toS(P[2 * i], P[2 * i + 1]));
+    ctx.stroke(); ctx.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
   const [x0, y0] = toS(P[0], P[1]);
   const r = dotRadius(f) + 4;
   ctx.beginPath(); ctx.arc(x0, y0, r, 0, 6.2832); ctx.strokeStyle = SC.first; ctx.lineWidth = 2; ctx.stroke();
@@ -1128,8 +1139,8 @@ function stageDown(e) {
     return;
   }
   // in a zone with a mapping the 3D says where everything goes: nothing is drawn there by hand
-  const over = tool !== 'select' && !pathDraft && project.zones.slice().reverse().find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h);
-  if (over && mapped(over)) { toast(`${over.name} has a mapping (${spaceMapOf(spaceOf(over).map).name}). ${mapWay('Draw')}`); return; }
+  const held = tool !== 'select' && !pathDraft && heldAt(x, y);
+  if (held) { placedAsk(held); return; }
   if (tool === 'line' || tool === 'circle' || tool === 'matrix' || tool === 'dot') {
     const px = snapV(x, e), py = snapV(y, e);
     drag = { kind: 'create', type: tool, x0: px, y0: py, moved: false };
@@ -1243,7 +1254,7 @@ function stageMove(e) {
     return;
   }
   if (drag.kind === 'move') {
-    if (drag.held) { if (!drag.said && Math.hypot(sx - drag.sx, sy - drag.sy) > 6) { drag.said = true; placedSaid(drag.held); } return; }
+    if (drag.held) { if (Math.hypot(sx - drag.sx, sy - drag.sy) > 6) { const z = placedBy(drag.held); drag = null; placedAsk(z); } return; }
     let dx = x - drag.x0, dy = y - drag.y0;
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
     dx = snapV(dx, e); dy = snapV(dy, e);
@@ -1402,7 +1413,9 @@ function toolHint(three = in3d()) {
 /* ---------- guide image ---------- */
 function loadGuide() {
   guideImg = null;
-  if (project.guide && project.guide.src) { guideImg = new Image(); guideImg.src = project.guide.src; }
+  const src = project.guide && project.guide.src;
+  $('#vGuide').parentElement.hidden = !src;   // (with no guide there is nothing to show or hide)
+  if (src) { guideImg = new Image(); guideImg.src = lastGuide = src; }
 }
 async function setGuideFile(file) {
   const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });

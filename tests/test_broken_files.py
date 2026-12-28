@@ -51,7 +51,7 @@ RICH = r"""() => {
   f.push(newFixture('path', { name: 'Points', pts: [1, 2, 30, 40, 50, 6], each: true, pixels: 3, p3: [0, 0, 0, 1, 2, 3, 4, 5, 6] }), newFixture('path', { name: 'Curve', pts: [10, 20, 130, 40, 250, 60], ctl: [10, 20, 20, 20, 120, 40, 140, 40, 240, 60, 250, 60], pixels: 30, closed: true }));
   f[0].pitchLock = 5; f[1].bits = 16; f[2].order = 'RGBW'; f[3].dimmer = 0.4; f[4].addr = { u: 2, ch: 30 };
   ui.sel = new Set(f.slice(0, 3).map(x => x.id)); groupSel(); project.groups.at(-1).tag = TAGS[1]; project.groups.at(-1).level = 0.5;
-  setSpace({ map: 'flat', axis: 'view', cam: { yaw: 20, pitch: 10 } }, false, z); setSpace({ map: 'cylinder', axis: 'y', turn: 30, scale: 1.5 }, false, z);
+  setSpace({ map: 'cylinder' }, z); storeScene(z); setSpace({ map: 'flat', axis: 'view' }, z, { yaw: 20, pitch: 10 });
   for (const s of ['b-plasma', 'b-fxcolors', 'b-fxchase', 'b-rainbow']) { z.layers[0].src = s; storeScene(z); }
   z.layers.push(newLayer('b-solid')); storeScene(z); storeScene(z2); setZoneThrough(z, true); z.tag = TAGS[3];
   addPlaylist(z, { name: 'Evening', steps: z.scenes.slice(0, 3).map(s => newStep(s.id, 1, 2)) });

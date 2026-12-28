@@ -1,8 +1,8 @@
 # Scenes keep their zone's mapping (3D), and the fixtures travel from one scene's to the next. Played by a clock held by hand,
 # with a picture that says where it is taken (red across it, green up it), so each LED's light tells its place: a scene stored
-# with the mapping its zone has, another mapping chosen saved only when asked (the tile's edited button, Save in, + Store), how
-# it is set the zone's, corrected once for every scene that uses it; recalled over a fade every LED goes from where it was to where that scene puts it, gently, in the 2D and in its
-# light alike, or at once with a cut, on from where it is when another comes meanwhile; a playlist, a cue, the timeline, Flash,
+# with the mapping its zone has, another mapping chosen saved only when asked (the tile's edited button, + Store), Flat's own point of
+# view the zone's; recalled over a fade every LED goes from where it was to where that scene puts it, gently, in the 2D and in its
+# light alike, or at once with a cut, in the 2D too, on from where it is when another comes meanwhile; a playlist, a cue, the timeline, Flash,
 # a Remote operator; what must not move (the drawing, the places in space, another zone, content by fixture); undo and redo,
 # also under a cue; files, those from before and their repair.
 import json, os, sys
@@ -25,8 +25,8 @@ S = r"""() => { window.S = {
     p.zones = [newZone({ id: 'z', name: 'Zone 1', w: 760, h: 640, layers: where() }), newZone({ id: 'w', name: 'Wall', x: 760, w: 240, h: 640, layers: where() })];
     if (scenes) {
       const z = p.zones[0], sc = (id, name, fade, space, layers = where()) => ({ id, name, fade, layers, space });
-      z.scenes = [sc('n', 'Drawn', 2, null), sc('f', 'Front', 2, { map: 'flat', axis: 'z' }), sc('c', 'Column', 2, { map: 'cylinder', axis: 'y' }), sc('v', 'Half', .5, { map: 'flat', axis: 'view', cam: { yaw: 40, pitch: 25 } }), sc('s', 'Ball', 0, { map: 'sphere', axis: 'y', scale: .8 })];
-      z.scene = 'n';
+      z.scenes = [sc('n', 'Drawn', 2, null), sc('f', 'Front', 2, { map: 'flat', axis: 'z' }), sc('c', 'Column', 2, { map: 'cylinder' }), sc('v', 'Half', .5, { map: 'flat', axis: 'view' }), sc('s', 'Ball', 0, { map: 'sphere' })];
+      z.scene = 'n'; z.view = { yaw: 40, pitch: 25 };
     }
     p.controllers = [newController({ id: 'k', mode: 'universes', outputs: 1, upo: 4 })]; p.controllers[0].chains[0] = p.fixtures.map(f => f.id);
     lastTickTook = 0; olm.loadProject(JSON.parse(JSON.stringify(p, replacer))); ui.seen3 = true; ui.zone = 'z'; ui.outputMode = 'content'; ui.blackout = false; samplePick.gpu = true; samplePick.at = 1e15; S.tick(0);
@@ -36,7 +36,7 @@ S = r"""() => { window.S = {
   go: (id, cut) => goScene(zoneById('z'), S.sc(id), cut), sc: id => zoneById('z').scenes.find(s => s.id === id),
   at: () => project.fixtures.map(f => Array.from(f._at, v => Math.round(v * 100) / 100)),
   // where a scene's mapping puts every LED, nothing on its way
-  of(id) { const z = zoneById('z'), was = { space: z.space, spaces: z.spaces }, go = z._go; z._go = null; setSpaceOf(z, id && S.sc(id).space); mapZones(); const A = S.at(); for (const k in was) if (was[k]) z[k] = was[k]; else delete z[k]; z._go = go; mapZones(); return A; },
+  of(id) { const z = zoneById('z'), was = z.space, go = z._go; z._go = null; setSpaceOf(z, id && S.sc(id).space); mapZones(); const A = S.at(); setSpaceOf(z, was); z._go = go; mapZones(); return A; },
   far: (A, B) => Math.max(...A.map((P, i) => Math.max(...P.map((v, k) => Math.abs(v - B[i][k]))))),
   // how far every LED is from a place on its way, e of it done
   off: (A, B, e) => S.far(S.at(), A.map((P, i) => P.map((v, k) => v + (B[i][k] - v) * e))),
@@ -65,31 +65,25 @@ try:
     store(); check("a project that never had a mapping: a scene stored says nothing of one", maps() == ['-'] and 'space' not in ev("JSON.stringify(JSON.parse(serialize()).zones)"), maps())
     ev("set3dView('both')"); wait(); pg.select_option('#mapping', 'cylinder'); wait(); had = maps()
     check("Cylinder chosen while Scene 1 plays: the scene stays as it was, and shows edited", had == ['none'] and now() == 'cylinder' and tile('Scene 1').locator('.edited').count() == 1, [had, now()])
-    names = lambda: pg.locator('#mapScene, #mapAll').all_inner_texts()
-    check("Mapping offers to save it in that scene", [n.lower() for n in names()] == ['scene 1'], names())
-    store(); check("stored as another one: Scene 2 with Cylinder, Scene 1 still with none", maps() == ['none', 'cylinder'] and pg.locator('.scene .edited').count() == 0 and names() == [], [maps(), names()])
+    store(); check("stored as another one: Scene 2 with Cylinder, Scene 1 still with none", maps() == ['none', 'cylinder'] and pg.locator('.scene .edited').count() == 0, maps())
     pg.select_option('#mapping', 'flat'); wait(); pg.locator('#rightBody .row', has_text='From').locator('button', has_text='Side').click(); wait()
     check("Flat from the side chosen: Scene 2 keeps Cylinder until it is saved there", maps() == ['none', 'cylinder'] and ev("spaceOf(zoneById('z')).axis") == 'x' and tile('Scene 2').locator('.edited').count() == 1, maps())
-    tip = tile('Scene 2').locator('.edited').get_attribute('title'); pg.click('#mapScene'); wait(); check("Save in Scene 2, and it says so", maps() == ['none', 'flat'] and pg.locator('.scene .edited').count() == 0 and 'another mapping' in tip and 'Scene 2 has this mapping now: Flat.' in toasts(), [maps(), tip, toasts()])
+    save = lambda: (tile('Scene 2').locator('.edited').click(), wait(), pg.keyboard.press('Enter'), wait())
+    tip = tile('Scene 2').locator('.edited').get_attribute('title'); save(); check("its edited button saves it there", maps() == ['none', 'flat'] and pg.locator('.scene .edited').count() == 0 and 'another mapping' in tip and 'Scene 2 updated' in toasts(), [maps(), tip, toasts()])
     ev("undo()"); wait(); a = [maps(), now()]; ev("undo()"); ev("undo()"); wait(); b = [maps(), now()]; ev("redo()"); ev("redo()"); ev("redo()"); wait()
     check("each a step of undo, there and back", a == [['none', 'cylinder'], 'flat'] and b == [['none', 'cylinder'], 'cylinder'] and [maps(), now()] == [['none', 'flat'], 'flat'], [a, b, maps(), now()])
-    # how it is set is the zone's: nothing of it in the scene
-    ev("() => { setSpace({ turn: 30, scale: 1.5 }, true); takeSoft(); }"); q = ev("[zoneById('z').scenes[1].space, zoneById('z').space.turn]"); check("its sliders are the zone's: the scene keeps which mapping it has, nothing else", q == [{'map': 'flat', 'axis': 'x'}, 30] and pg.locator('.scene .edited').count() == 0, q)
-    ev("() => { setSpace({ map: 'sphere', axis: 'y' }); zoneById('z').layers[0].opacity = .5; commit(); }"); wait(); a = ev("zoneById('z').scenes[1].layers[0].opacity")
+    ev("() => { setSpace({ map: 'sphere' }); zoneById('z').layers[0].opacity = .5; commit(); }"); wait(); a = ev("zoneById('z').scenes[1].layers[0].opacity")
     tile('Scene 2').locator('.edited').click(); wait(); box = pg.inner_text('.modal, .pmodal'); pg.keyboard.press('Enter'); wait(); b = ev("[zoneById('z').scenes[1].layers[0].opacity, zoneById('z').scenes[1].space.map]")
     check("edited, nothing goes in by itself; its button saves the layers and the mapping", a == 1 and b == [.5, 'sphere'] and 'its layers, their values and its mapping' in box, [a, b, box])
-    none = names(); pg.select_option('#mapping', 'cylinder'); wait(); pg.select_option('#mapping', 'sphere'); wait(); a = names(); pg.select_option('#mapping', 'cylinder'); wait(); b = [n.lower() for n in names()]; pg.click('#mapAll'); wait()
-    check("nothing to save while the scene playing has it; another one: in it, or in all of them", none == a == [] and b == ['scene 2', 'all scenes'], [none, a, b]); check("All scenes: every one takes it", maps() == ['cylinder', 'cylinder'] and names() == [] and 'Every scene of Zone 1' in toasts(), maps())
-    pg.select_option('#mapping', 'layout'); wait(); pg.locator('.scene[data-zone=z]').nth(1).click(button='right'); pg.locator('.menu button', has_text='Update').first.click(); wait(); check("and Update in its menu, back to none", maps() == ['cylinder', 'none'] and now() == 'layout', [maps(), now()])
-
-    # corrected once, right in every scene that uses it: by scenes recalled, LED by LED, in undo, from the view, in another zone
-    ev("() => { S.rig(); const z = zoneById('z'); z.scenes.push({ id: 'c2', name: 'Column 2', fade: 0, layers: cloneLayers(z.layers), space: { map: 'cylinder', axis: 'y' } }, { id: 'x', name: 'Lying', fade: 0, layers: cloneLayers(z.layers), space: { map: 'cylinder', axis: 'x' } }); commit(); window.how = () => { const S = spaceOf(zoneById('z')); return [S.map, S.axis, S.turn, S.scale]; }; }")
-    go = lambda i: ev("i => { S.go(i, true); return how(); }", i); a = [go('c')]; ev("() => { setSpace({ turn: 40 }, true); takeSoft(); }"); a += [go('f')]; ev("() => { setSpace({ scale: 2 }, true); takeSoft(); }"); a += [go(i) for i in ('c2', 'f', 'x', 's', 'n', 'c')]
-    check("a seam corrected in one scene is right in the next one with that mapping, and only there; scenes, turned, scaled or not, keep which one only", a == [['cylinder', 'y', 0, 1], ['flat', 'z', 0, 1], ['cylinder', 'y', 40, 1], ['flat', 'z', 0, 2], ['cylinder', 'x', 0, 1], ['sphere', 'y', 0, .8], ['layout', 'z', 0, 1], ['cylinder', 'y', 40, 1]] and all(k in ('axis', 'map') for s in ev("zoneById('z').scenes.map(s => Object.keys(s.space || {}))") for k in s), a)
-    a = ev("() => { S.go('c2', true); S.tick(); const A = S.at().flat(); const z = zoneById('z'), was = z.space; z.space = fixSpace({ map: 'cylinder', axis: 'y', turn: 40 }); mapZones(); const B = S.at().flat(); z.space = was; mapZones(); return [A.length, Math.max(...A.map((v, i) => Math.abs(v - B[i])))]; }"); check("each LED just where the corrected mapping puts it", a[0] > 100 and a[1] < .001, a)
-    ev("() => { S.go('c', true); commit(); setSpace({ turn: 90 }); }"); a = [ev("how()[2]")]; ev("undo()"); a += [ev("how()[2]")]; ev("redo()"); a += [ev("how()[2]"), go('c2')[2]]; check("undone and redone, for all of them", a == [90, 40, 90, 90], a)
-    ev("() => { S.go('v', true); setSpace({ axis: 'view', cam: { yaw: 10, pitch: 5 } }); S.go('n', true); S.go('v', true); }"); a = ev("spaceOf(zoneById('z')).cam"); check("the view it is seen from too", a == {'yaw': 10, 'pitch': 5}, a)
-    a = ev("() => { const w = zoneById('w'), z = zoneById('z'); w.space = fixSpace({ map: 'cylinder', axis: 'y', turn: 5 }); moveScene('z:c2', w); goScene(w, w.scenes[0], true); return [spaceOf(w).turn, spaceOf(z).axis, (z.spaces || []).some(s => s.map === 'cylinder' && s.turn === 90)]; }"); check("a scene moved to another zone: as that one is set", a == [5, 'view', True], a)
+    pg.select_option('#mapping', 'layout'); wait(); pg.locator('.scene[data-zone=z]').nth(1).click(button='right'); pg.locator('.menu button', has_text='Update').first.click(); wait(); check("and Update in its menu, back to none", maps() == ['none', 'none'] and now() == 'layout', [maps(), now()])
+    a = [ev("zoneById('z').scenes[1].space")]
+    for v in ('flat', 'cylinder', 'sphere'): pg.select_option('#mapping', v); wait(); save(); a.append(ev("zoneById('z').scenes[1].space"))
+    check("a scene keeps the mapping by its name, for Flat from which side, nothing of where the fixtures are", a == [None, {'map': 'flat', 'axis': 'z'}, {'map': 'cylinder'}, {'map': 'sphere'}], a)
+    # the point of view of Flat's View is the zone's: corrected in one scene, right in the next one with it
+    ev("() => { S.rig(); const z = zoneById('z'); z.scenes.push({ id: 'v2', name: 'Half 2', fade: 0, layers: cloneLayers(z.layers), space: { map: 'flat', axis: 'view' } }); commit(); S.go('v', true); setSpace({ map: 'flat', axis: 'view' }, z, { yaw: 10, pitch: 5 }); S.go('c', true); S.go('v2', true); S.tick(); }")
+    a = ev("() => { const z = zoneById('z'), A = S.at().flat(), v = z.view; z.view = { yaw: 40, pitch: 25 }; mapZones(); const B = S.at().flat(); z.view = v; mapZones(); return [v, S.sc('v').space, S.sc('v2').space, Math.max(...A.map((w, i) => Math.abs(w - B[i]))) > 20]; }")
+    check("the view Flat is seen from is the zone's, one for all its scenes", a == [{'yaw': 10, 'pitch': 5}, {'map': 'flat', 'axis': 'view'}, {'map': 'flat', 'axis': 'view'}, True], a)
+    ev("takeSoft(); while (viewOf(zoneById('z')).yaw === 10) undo()"); a = [ev("viewOf(zoneById('z'))")]; ev("redo()"); a.append(ev("viewOf(zoneById('z'))")); check("undone and redone", a == [{'yaw': 40, 'pitch': 25}, {'yaw': 10, 'pitch': 5}], a)
 
     # ---- 2. recalled: every LED travels, gently, in the 2D and in its light
     ev("S.rig()"); ev("set3dView('both')"); still = "JSON.stringify(project.fixtures.map(f => [f.cx, f.cy, f.x1, f.y1, f.x2, f.y2, f.a3, f.b3, f.t3]))"; F0 = ev(still); ev("() => { window.N = S.of('n'); window.F = S.of('f'); window.C = S.of('c'); window.V = S.of('v'); window.B = S.of('s'); }")
@@ -105,13 +99,17 @@ try:
     ev("S.go('s')"); ev("S.tick(0)"); a = ev("S.off(V, B, 1)"); ev("S.go('c', true)"); ev("S.tick(0)"); check("no fade, or a cut (Shift): there at once", a < .02 and ev("S.off(V, C, 1)") < .02 and ev("S.light()") <= 3, a)
     ev("S.go('n')"); ev("S.run(.8)"); ev("() => { window.M = S.at(); S.go('f'); }"); ev("S.tick(0)"); a = ev("S.off(M, F, 0)"); ev("S.run(1)"); b = ev("S.off(M, F, .5)"); ev("S.run(1)")
     check("another scene on the way: on from where they are, no jump", a < .02 and b < 1.5 and ev("S.off(M, F, 1)") < .02, [a, b, ev("S.off(M, F, 1)")])
-    ev("S.go('n')"); ev("S.run(.6)"); ev("() => { window.M = S.at(); setSpace({ map: 'cylinder', axis: 'y' }); }"); ev("S.tick(0)"); check("a mapping chosen by hand on the way: that one, at once", ev("S.off(M, C, 1)") < .02 and not ev("gliding()"))
+    ev("S.go('n')"); ev("S.run(.6)"); ev("() => { window.M = S.at(); setSpace({ map: 'cylinder' }); }"); ev("S.tick(0)"); check("a mapping chosen by hand on the way: that one, at once", ev("S.off(M, C, 1)") < .02 and not ev("gliding()"))
     check("the drawing and the places in space are as they were", ev(still) == F0)
     ev("S.go('f', true)"); ev("S.tick(0)"); ev("S.go('c')"); ev("S.run(1)"); ev("() => { const f = fxById('P2'); f.a3[0] += 40; f.b3[0] += 40; markGeom(); }"); ev("S.run(1)"); a = ev("S.off(C, S.of('c'), 1)"); check("the rig moved on the way: they arrive where it is now", a < .02 and not ev("gliding()"), a)
 
     # what the 2D draws on the way: the fixtures there, no flight of its own on top
     ev("S.rig()"); ev("() => { set3dView(false); drawView(); S.go('f'); S.run(1); drawView(); }"); a = ev("[project.fixtures.some(f => f._fly), S.far(project.fixtures.map(f => Array.from(shownAt(f))), S.at()) < .01, gliding()]"); ev("() => { S.run(1.1); drawView(); }")
     check("the 2D shows them on the way, and there", a == [False, True, True] and ev("!project.fixtures.some(f => f._fly) && S.far(project.fixtures.map(f => Array.from(shownAt(f))), S.of('f')) < .01"), a)
+    # cut in, they are there at once, in the 2D too: by hand, by a playlist, the timeline; chosen by hand or undone, they fly there in the 2D
+    flies = lambda js: ev("js => { drawView(); (0, eval)(js); S.tick(0); drawView(); const f = project.fixtures.some(f => f._fly), at = S.far(project.fixtures.map(f => Array.from(shownAt(f))), project.fixtures.map(f => Array.from(f._at))) < .01; clk.go(600); drawView(); return [f, at]; }", js)
+    a = [flies(js) for js in ("S.go('c', true)", "S.go('s')", "S.go('n', true)", "S.sc('v').fade = 0; S.go('v')", "S.go('f'); S.run(.5); S.go('c', true)", "zoneById('z').playlists = [newPlaylist({ id: 'pl', steps: [newStep('f', 1, 0), newStep('n', 1, 0)] })]; playPlaylist(zoneById('z'), 'pl')", "S.run(1.1)")]
+    b = [flies("pausePlaylist(zoneById('z')); commit(); setSpace({ map: 'sphere' })"), flies("undo()")]; check("cut in: there at once in the 2D too, no flight; chosen by hand or undone, they fly there", a == [[False, True]] * 7 and b == [[True, False]] * 2 and ev("zoneById('z').scene") == 'n', [a, b, ev("zoneById('z').scene")])
     # content by fixture: each its own colour, whatever the way
     ev("""() => { const z = zoneById('z'); for (const id of ['n', 'f']) { const L = newLayer('b-fxcolors'); L.params['b-fxcolors'] = { by: 'fixtures', colors: Object.fromEntries(project.fixtures.map((f, i) => [f.id, [(i % 3) / 2, (i % 5) / 4, 1, 1]])), background: [0, 0, 0, 1] }; S.sc(id).layers = [L]; } S.go('n', true); S.tick(0); S.tick(0); }""")
     own = "() => { let bad = 0; project.fixtures.forEach((f, i) => { if (f.id === 'W') return; const w = [(i % 3) / 2, (i % 5) / 4, 1].map(v => Math.round(v * 255)); for (let k = 0; k < f._n; k++) if (w.some((v, q) => Math.abs(f._col[3 * k + q] - v) > 2)) bad++; }); return bad; }"
@@ -136,17 +134,18 @@ try:
     check("undone: the scene before with its mapping, and back", a[:2] == ['c', 'cylinder'] and a[2] < .02 and b[:2] == ['n', 'layout'] and b[2] < .02 and [ev("zoneById('z').scene"), now()] == ['f', 'flat'] and ev("S.off(N, F, 1)") < .02, [a, b])
     ev("() => { S.rig(); project.cueLists = [newCueList({ id: 'L', cues: [newCue({ num: '1', actions: [newCueAction('z', { scene: 'c', fade: 1 })] })] })]; commit(); fxById('W').x1 = 860; markGeom(); commit(); cueGo(project.cueLists[0]); S.run(.5); }"); ev("() => { window.M = S.at(); undo(); }"); a = ev("S.far(M.slice(0, 10), S.at().slice(0, 10))"); ev("S.tick(0)"); b = ev("S.off(N, C, .5)"); ev("S.run(.55)")
     check("an edit undone while a cue takes them somewhere: they go on their way", a < .02 and b < 1.5 and ev("fxById('W').x1") == 850 and ev("zoneById('z').scene") == 'c' and ev("S.off(N, C, 1)") < .02 and now() == 'cylinder', [a, b, now(), ev("fxById('W').x1")])
-    ev("() => { S.rig(); commit(); setSpace({ map: 'sphere', axis: 'y' }); project.cueLists = [newCueList({ id: 'L', cues: [newCue({ num: '1', actions: [newCueAction('z', { scene: 'f', fade: .2 })] })] })]; cueGo(project.cueLists[0]); S.run(.4); undo(); S.tick(0); }")
+    ev("() => { S.rig(); commit(); setSpace({ map: 'sphere' }); project.cueLists = [newCueList({ id: 'L', cues: [newCue({ num: '1', actions: [newCueAction('z', { scene: 'f', fade: .2 })] })] })]; cueGo(project.cueLists[0]); S.run(.4); undo(); S.tick(0); }")
     check("a mapping chosen before a cue, undone after it: the cue's scene and its mapping stay", ev("zoneById('z').scene") == 'f' and now() == 'flat' and ev("S.off(N, F, 1)") < .02, [ev("zoneById('z').scene"), now()])
 
     # ---- 5. files, scenes moved, a device
-    a = ev("() => { S.rig(); const p = JSON.parse(serialize()), q = hydrate(p), of = z => JSON.stringify([z.scenes.map(s => s.space), z.spaces]); return [of(q.zones[0]), of(project.zones[0]), 'space' in q.zones[1], 'spaces' in q.zones[1]]; }"); check("a file keeps each scene's, and how each is set", a[0] == a[1] and '"scale":0.8' in a[0] and a[2:] == [False, False], a)
-    fix = lambda js: ev("js => { S.rig(); const p = JSON.parse(serialize()), z = p.zones[0]; (0, eval)('(z, p) => {' + js + '}')(z, p); const q = hydrate(p).zones[0]; window.kept = [q.space, ...(q.spaces || [])].filter(Boolean).map(s => [s.map, s.axis, s.turn, s.scale]); return [(q.space || {}).map || '', q.scenes.map(s => ('space' in s ? s.space && [s.space.map, s.space.axis] : '-'))]; }", js)
-    a = fix("z.space = { map: 'cylinder', axis: 'y' }; for (const s of z.scenes) delete s.space;"); check("a file from the first 3D, one mapping for the zone: every scene has it", a == ['cylinder', [['cylinder', 'y']] * 5], a)
-    a = fix("for (const s of z.scenes) delete s.space;"); check("one that never had any: nothing added", a == ['', ['-'] * 5], a)
-    a = fix("z.scenes[0].space = 'x'; z.scenes[1].space = { map: 'cubic' }; z.scenes[2].space = { map: 'frontal', scale: 'big' }; z.scenes[3].space = { map: 'flat', axis: 'w', scale: 1e9 }; delete z.scenes[4].space;"); check("one edited by hand: none, or the nearest that makes sense", a == ['', [None, None, ['flat', 'view'], ['flat', 'z'], '-']] and ['flat', 'z', 0, 20] in ev('kept'), [a, ev('kept')])
-    a = fix("z.space = { map: 'cylinder', axis: 'y', turn: 15, scale: 1 }; delete z.spaces; z.scenes[1].space = { map: 'flat', axis: 'z', turn: 20, scale: 2 }; z.scenes[2].space = { map: 'cylinder', axis: 'y', turn: 99, scale: 3 }; z.scenes[3].space = { map: 'flat', axis: 'z', turn: 7, scale: 1 }; z.scenes[4].space = { map: 'sphere', axis: 'y', turn: 0, scale: 1 };"); k = ev("kept")
-    check("one whose scenes kept how it was set too: the zone's, and for another the first one's, the same for all", a == ['cylinder', [None, ['flat', 'z'], ['cylinder', 'y'], ['flat', 'z'], ['sphere', 'y']]] and k == [['cylinder', 'y', 15, 1], ['flat', 'z', 20, 2]], [a, k])
+    a = ev("() => { S.rig(); const p = JSON.parse(serialize()), q = hydrate(p), of = z => JSON.stringify([z.scenes.map(s => s.space), z.view]); return [of(q.zones[0]), of(project.zones[0]), 'space' in q.zones[1], 'view' in q.zones[1]]; }"); check("a file keeps each scene's, and the zone's point of view", a[0] == a[1] and '"yaw":40' in a[0] and a[2:] == [False, False], a)
+    fix = lambda js: ev("js => { S.rig(); const p = JSON.parse(serialize()), z = p.zones[0]; delete z.view; (0, eval)('(z, p) => {' + js + '}')(z, p); const q = hydrate(p).zones[0], say = s => (s ? s.map + (s.axis ? ' ' + s.axis : '') : null); return [say(q.space), q.scenes.map(s => ('space' in s ? say(s.space) : '-')), q.view || null, 'spaces' in q, Object.keys(Object.assign({}, q.space, ...q.scenes.map(s => s.space))).sort().join()]; }", js)
+    a = fix("z.space = { map: 'cylinder', axis: 'y' }; for (const s of z.scenes) delete s.space;"); check("a file from the first 3D, one mapping for the zone: every scene has it", a == ['cylinder', ['cylinder'] * 5, None, False, 'map'], a)
+    a = fix("for (const s of z.scenes) delete s.space;"); check("one that never had any: nothing added", a == [None, ['-'] * 5, None, False, ''], a)
+    a = fix("z.scenes[0].space = 'x'; z.scenes[1].space = { map: 'cubic' }; z.scenes[2].space = { map: 'frontal', scale: 'big' }; z.scenes[3].space = { map: 'flat', axis: 'w', scale: 1e9 }; delete z.scenes[4].space;"); check("one edited by hand: none, or the nearest that makes sense", a == [None, [None, None, 'flat view', 'flat z', '-'], None, False, 'axis,map'], a)
+    a = fix("z.space = { map: 'cylinder', axis: 'x', turn: 15, scale: 1, cam: { yaw: 1, pitch: 2 } }; z.spaces = [{ map: 'flat', axis: 'view', turn: 0, scale: 2, cam: { yaw: 70, pitch: 12 } }]; z.scenes[1].space = { map: 'flat', axis: 'x', turn: 20, scale: 2 }; z.scenes[2].space = { map: 'cylinder', axis: 'y', turn: 99, scale: 3 }; z.scenes[3].space = { map: 'flat', axis: 'view', cam: { yaw: 3, pitch: 4 } };")
+    check("one from when a mapping had an axis, a turn, a seam and a scale: which it is and from where is kept, upright, the rest gone", a == ['cylinder', [None, 'flat x', 'cylinder', 'flat view', 'sphere'], {'yaw': 70, 'pitch': 12}, False, 'axis,map'], a)
+    a = fix("z.scenes[3].space = { map: 'flat', axis: 'view', cam: { yaw: 400, pitch: 'x' } };"); check("the point of view of a scene that kept its own: the zone's, in range", a[2] == {'yaw': 40, 'pitch': 20}, a)
     a = ev("() => { S.rig(); const w = zoneById('w'), z = zoneById('z'); w.scenes = [{ id: 'q', name: 'Q', fade: 0, layers: cloneLayers(w.layers) }]; moveScene('w:q', z, 0); return [z.scenes[0].id, z.scenes[0].space]; }"); check("a scene from a zone that never had one: with none", a == ['q', None], a)
     a = ev("() => { duplicateZone(zoneById('z')); const d = project.zones.find(x => x.id !== 'z' && x.scenes.length > 1); return d && d.scenes.map(s => (s.space || {}).map || ''); }"); check("a zone duplicated: its scenes with theirs", a == ['', '', 'flat', 'cylinder', 'flat', 'sphere'], a)
     a = ev("() => { S.rig(); S.go('f', true); const d = JSON.parse(serialize()); d.zones[0].scene = 'c'; d.zones[0].layers = d.zones[0].scenes[2].layers; const q = hydrate(JSON.parse(contentOf(JSON.stringify(d)))).zones[0]; d.zones[0].scene = 'n'; const n = hydrate(JSON.parse(contentOf(JSON.stringify(d)))).zones[0]; return [q.scene, q.space.map, n.scene, 'space' in n]; }")
@@ -154,7 +153,7 @@ try:
     ev("() => { S.rig(); renderDock(); }"); wait(); t = [tile(n).get_attribute('title') for n in ('Drawn', 'Front', 'Column')]; check("a scene's tile says its mapping on pointing at it", 'mapping' not in t[0] and 'Flat mapping' in t[1] and 'Cylinder mapping' in t[2], t)
 
     # ---- 6. the same bytes as a zone with that mapping and no scene
-    a = ev("() => { S.rig(); S.go('c'); S.run(2.1); const a = S.dmx(); S.rig(false); zoneById('z').space = fixSpace({ map: 'cylinder', axis: 'y' }); S.tick(); S.tick(); const b = S.dmx(); return [a.length, a.filter((v, i) => v !== b[i]).length, new Set(a).size]; }"); check("arrived, the LEDs send just what that mapping sends", a[0] >= 512 and a[1] == 0 and a[2] > 50, a)
+    a = ev("() => { S.rig(); S.go('c'); S.run(2.1); const a = S.dmx(); S.rig(false); zoneById('z').space = { map: 'cylinder' }; S.tick(); S.tick(); const b = S.dmx(); return [a.length, a.filter((v, i) => v !== b[i]).length, new Set(a).size]; }"); check("arrived, the LEDs send just what that mapping sends", a[0] >= 512 and a[1] == 0 and a[2] > 50, a)
     check("no errors on the page", not errs, errs[:4]); br.close()
 finally:
     bridge.terminate()

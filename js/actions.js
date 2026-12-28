@@ -69,7 +69,8 @@ function zoneAbove(i) {
 function addZone(rect) {
   const z = newZone(Object.assign({ name: nextZoneName() }, rect));
   z.macros = fixMacros(project.macros);   // its macros start as All zones' are now
-  if (mapped(selZone())) z.space = fixSpace(selZone().space);   // and its mapping as the zone's it was added from
+  const from = selZone();
+  if (from && mapped(from)) { setSpaceOf(z, from.space); if (from.view) z.view = { ...from.view }; }   // and its mapping as the zone's it was added from
   clampZone(z);
   project.zones.unshift(z);
   ui.zone = z.id; ui.layer = null;
@@ -373,8 +374,8 @@ function setFixtureGroup(f, gid) {
 }
 function toggleIdentify() { toggleHighlight(); }
 function nudge(dx, dy) {
-  const all = selected().filter(f => !f.locked), sel = all.filter(f => !placed(f));
-  if (!sel.length) { if (all.length) placedSaid(all[0]); return; }
+  const sel = movable();
+  if (!sel.length) return;
   for (const f of sel) moveFixture(f, snapshotGeom(f), dx, dy);
   markGeom(); syncInspector(); commitSoft();
 }
@@ -425,6 +426,8 @@ function centreSel() {
 // Several fixtures selected have a frame that turns with them: a whole group keeps its angle (in the project),
 // any other selection until the selection changes. Locked fixtures stay where they are.
 const rotatable = () => selected().filter(f => !f.locked && !placed(f));   // (not where a mapping puts it)
+// The same for the keys that move and turn: when a mapping places all of them, a window says so
+const movable = () => { const list = rotatable(), held = !list.length && selected().find(f => !f.locked); if (held) placedAsk(placedBy(held)); return list; };
 const selKey = list => list.map(f => f.id).sort().join(',');
 // One circle or oval: its frame follows the oval's own axes
 const framed = f => f.type === 'circle' || f.type === 'path';
@@ -443,7 +446,7 @@ function setSelAngle(list, a) {
 }
 const selFrame = list => frameOf(list, selAngle(list));
 function rotateSel(deg) {
-  const list = rotatable();
+  const list = movable();
   if (!list.length || !deg) return;
   const F = selFrame(list), a = selAngle(list);
   for (const f of list) rotateFixture(f, snapshotGeom(f), F.cx, F.cy, deg);
@@ -723,7 +726,6 @@ function storeScene(z) {
   z.scene = sc.id; ui.zone = z.id;
   commit();
   syncContentSoon();   // now a scene: its controls follow the macros, and the Content tab marks them
-  mappingAgain();
   toast(`Stored ${sc.name} in ${z.name}. Use ⋯ on its button to rename it or change its fade time.`);
 }
 // The picture of a scene's own content, 160 wide, in a 2D canvas (null when nothing draws): a snapshot, the clips on a
@@ -779,14 +781,14 @@ function updateScene(z, sc) {
   sc.layers = snapshotLayers(z); z.scene = sc.id; keepSpace(z, sc);
   if (project.settings.sceneShots) sceneShot(z, sc);
   commit();
-  syncContentSoon(); mappingAgain();
+  syncContentSoon();
   toast(`${sc.name} updated`);
 }
 function deleteScene(z, sc) {
   z.scenes = z.scenes.filter(x => x !== sc);
   if (z.scene === sc.id) z.scene = null;
   const left = dropScene(z, sc.id);
-  commit(); mappingAgain();
+  commit();
   toast(`${sc.name} deleted${left ? `, also from ${left}` : ''}. ${MOD}Z brings it back.`);
 }
 // Move a scene ('zoneId:sceneId') into a zone: onto a scene it takes that scene's place, onto the row it goes last
@@ -1360,50 +1362,19 @@ function halfCanvas() {
   if (Math.max(W, H) < 160 || project.fixtures.some(f => f.type !== 'dot' && f._n > 1 && f._pitch / 2 < 1)) return null;
   return [W, H];
 }
-// A zone's mapping onto its fixtures in space (map, axis), or how it is set (turn, scale, cam), a step of undo, or soon after, as a
-// slider moves. Each scene keeps which one it has, or none: another chosen is saved in the scene playing, in all, or as a new one,
-// when asked (saveSpace, storeScene, updateScene). How it is set is the same for all of them
-function setSpace(patch, soft, z = selZone()) {
+// A zone's mapping onto its fixtures in space, or none (null), a step of undo; view: from where, for Flat's View. Each scene keeps
+// the one it has: another chosen is saved in the scene playing, or as a new one, when asked (updateScene, storeScene)
+function setSpace(space, z = selZone(), view = null) {
   if (!z) return;
   for (const sc of z.scenes) if (!('space' in sc)) sc.space = null;
   z._go = null;
-  const { map, axis } = Object.assign({}, spaceOf(z), patch);
-  setSpaceOf(z, { map, axis });
-  for (const k of ['turn', 'scale', 'cam']) if (z.space && k in patch) z.space[k] = patch[k];
-  if (soft) commitSoft(); else { freshLayout(); commit({ lists: false }); refreshScenes(); }   // (the scene playing: edited, or no more)
-  redrawStage();
+  setSpaceOf(z, space);
+  if (view) z.view = fixView(view);
+  freshLayout(); commit({ lists: false }); refreshScenes();   // (the scene playing: edited, or no more)
+  redrawStage(); renderRight();
 }
 // A scene's mapping, as its zone has it now (nothing in a zone where none ever had one)
-function keepSpace(z, sc) { if (mapped(z) || z.scenes.some(s => 'space' in s)) sc.space = whichSpace(z.space); }
-// The zone's mapping saved in one of its scenes, or in all of them
-function saveSpace(z, sc = null) {
-  for (const s of sc ? [sc] : z.scenes) keepSpace(z, s);
-  commit(); mappingAgain();
-  toast(`${sc ? sc.name : `Every scene of ${z.name}`} has this mapping now: ${spaceMapOf(spaceOf(z).map).name}.`);
-}
-// What a zone's mapping shows made its 2D drawing, with no mapping from then on, so each fixture can be moved by hand from
-// there: a strip or a path drawn through where its LEDs were, anything else moved there. Where they are in space stays
-function drawAsMapped(z = selZone()) {
-  if (!z || !mapped(z)) return;
-  freshLayout();
-  const W = z.w, x0 = z.x, x1 = z.x + z.w - 1;
-  for (const [f] of zoneMaps.get(z.id) || []) {
-    const P = Array.from(f._at), n = P.length / 2;
-    // over the seam: on past the zone's edge, not back across all of it
-    for (let i = 1; i < n; i++) { const d = P[2 * i] - P[2 * i - 2]; if (Math.abs(d) > W / 2) P[2 * i] -= Math.round(d / W) * W; }
-    const at = i => [r3(clamp(P[2 * i], x0, x1)), r3(P[2 * i + 1])], b = boxOf2(P);
-    make3(f);   // (one lying flat keeps its place in space, its drawing's until now)
-    if (f.type === 'line' && n > 1) { const [a, e] = f.reverse ? [n - 1, 0] : [0, n - 1]; [f.x1, f.y1] = at(a); [f.x2, f.y2] = at(e); }
-    else if (f.p3) {
-      const Q = Array.from({ length: n }, (_, i) => at(f.reverse ? n - 1 - i : i));
-      f.pts = (f.each ? Q : fewPoints(Q.map(p => [...p, 0]), 0.5, f.closed).map(p => p.slice(0, 2))).flat(); delete f.ctl;
-      if (f.pts.length < 4) f.pts.push(...f.pts.slice(-2));
-    } else { const [cx, cy] = center2(f); shiftFixture(f, clamp((b.x0 + b.x1) / 2, x0, x1) - cx, (b.y0 + b.y1) / 2 - cy); }
-  }
-  setSpaceOf(z, null); z._go = null;
-  markGeom(); rebuildGeometry(); commit(); renderRight();
-  toast(`${z.name}: the 2D drawing is now what the mapping showed. Move each fixture by hand from there.`);
-}
+function keepSpace(z, sc) { if (mapped(z) || z.scenes.some(s => 'space' in s)) sc.space = fixSpace(z.space); }
 // A ready-made shape (shapes.js), its strips a group in space, beside the rig where one stands there, and sketched on the
 // canvas
 function addShape(id, given) {

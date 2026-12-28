@@ -123,7 +123,7 @@ try:
     # ---- 5. the stage's bar and the names in the 3D view
     bar = lambda: ev("() => $$('.stagebar label, .stagebar > button, .stagebar input[type=range]').filter(e => e.offsetWidth && getComputedStyle(e).visibility !== 'hidden').map(e => (e.dataset.tip || e.title || e.getAttribute('aria-label') || e.textContent).split('|')[0].split(' ·')[0].trim())")
     names = """() => { const real = ctx.fillText, said = []; ctx.fillText = function (t) { said.push(String(t)); return real.apply(this, arguments); }; try { drawView(); } finally { ctx.fillText = real; } return said; }"""
-    ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Rig'), replacer))); ui.seen3 = true; ui.showLabels = true; set3dView(false); }"); wait(200); flat = bar()
+    ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Rig'), replacer))); ui.seen3 = true; ui.showLabels = true; project.guide = { src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' }; loadGuide(); set3dView(false); }"); wait(200); flat = bar()
     ev("() => { set3dView(true); addShape('cube', {}); addShape('pyramid', {}); ui.sel.clear(); onSelection(); }"); wait(300); deep = bar()
     check("the canvas's own switches (content, guide, grid, zones) are not on the 3D view's bar", {'Content', 'Guide', 'Grid', 'Zones'} <= set(flat) and not {'Content', 'Guide', 'Grid', 'Zones'} & set(deep) and 'Fit' in deep, [flat, deep])
     said = ev(names); check("in space, one name for each shape, not one for each strip", said.count('Cube') == 1 and said.count('Pyramid') == 1 and not any(t.startswith(('Front', 'Back', 'Edge', 'Base')) for t in said), said)

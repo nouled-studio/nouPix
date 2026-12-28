@@ -41,7 +41,7 @@ T = r"""() => { window.T = {
       sc('f3', 'Chase', [lay('b-fxchase', { by: 'fixtures', every: 1, order: 'pingpong', mode: 'one', fade: 0.5, color: [1, 0.8, 0.2, 1], background: [0, 0, 0.1, 1] })]),
       sc('m1', 'Beat', [lay('b-beatpulse', {}), lay('b-beatsteps', {}, { opacity: 0.5 })]), sc('m2', 'Touch', [lay('b-touchblobs', {})]), sc('m3', 'Paint', [lay('b-paint', {})]), sc('m4', 'Ambilight', [lay('b-ambilight', { from: 'b-rainbow' })])];
     B.scenes = [sc('b1', 'Checker', [lay('b-checker', {})]), sc('b2', 'Half red', [lay('b-solid', { color: [1, 0, 0, 0.5] })]), sc('b3', 'Noise', [lay('b-noise', { speed: 0.6 })])];
-    for (const z of [A, B]) { z.scene = z.scenes[0].id; z.layers = cloneLayers(z.scenes[0].layers); if (map !== 'layout') z.space = Object.assign(fixSpace(), { map: map === 'view' ? 'flat' : map, axis: { flat: 'x', view: 'view', cylinder: 'y', sphere: 'y' }[map] }); }
+    for (const z of [A, B]) { z.scene = z.scenes[0].id; z.layers = cloneLayers(z.scenes[0].layers); if (map !== 'layout') z.space = fixSpace({ map: map === 'view' ? 'flat' : map, axis: { flat: 'x', view: 'view' }[map] }); if (map === 'view') z.view = { yaw: -30, pitch: 20 }; }
     A.playlists = [newPlaylist({ id: 'pl', steps: [newStep('a1', 0.4, 0.1), newStep('a3', 0.5, 0.2), newStep('a2', 0.4, 0)] })];
     p.zones = [A, B];
     const act = newCueAction, clip = newClip;
@@ -124,7 +124,7 @@ try:
 
     # ---- 2. content by fixture: each LED its own fixture's colour, however the mapping lays them over each other
     ev("""() => { T.colours = Object.fromEntries(T.rig('layout').fixtures.map((f, i) => [f.id, [((i * 5) % 12) / 11, ((i * 7) % 12) / 11, ((i * 11) % 12) / 11, 1]]));
-      T.byFixture = (map, axis, layers, z = 'A') => { const p = T.rig('layout'); p.zones[0].layers = []; p.zones[0].scene = null; T.load(p); setSpace({ map, axis }, true, zoneById(z)); zoneById(z).layers = layers; T.tick(); T.tick(); }; }""")
+      T.byFixture = (map, axis, layers, z = 'A') => { const p = T.rig('layout'); p.zones[0].layers = []; p.zones[0].scene = null; T.load(p); setSpace({ map, axis }, zoneById(z)); zoneById(z).layers = layers; T.tick(); T.tick(); }; }""")
     for m, axis in (('layout', 'z'), ('flat', 'z'), ('flat', 'x'), ('flat', 'y'), ('flat', 'view'), ('cylinder', 'y'), ('sphere', 'y')):
         r = ev("([m, a]) => { T.byFixture(m, a, [T.lay('b-fxcolors', { by: 'fixtures', colors: T.colours, background: [0, 0, 0, 1] })]); return T.wrong(f => T.colours[f.id].slice(0, 3)); }", [m, axis])
         c = ev("""([m, a]) => { tempo.fixed = 0; const bad = []; T.byFixture(m, a, [T.lay('b-fxchase', { by: 'fixtures', every: 1, order: 'forward', mode: 'one', fade: 0, color: [1, 0.5, 0, 1], background: [0, 0, 1, 1] })]);
@@ -153,7 +153,7 @@ try:
       'a strip moved in space': "move3(fxById('S2'), [40, 10, -30]); markGeom(); commit()", 'a ring turned': "turn3(fxById('R1'), 'x', 30, [320, -30, 0]); markGeom(); commit()",
       'one drawn elsewhere on the canvas': "Object.assign(fxById('S4'), { x1: 200, y1: 100, x2: 260, y2: 180 }); markGeom(); commit()", 'one deleted': "ui.sel = new Set(['S6']); deleteSel()",
       'a group duplicated': "ui.sel = new Set(project.fixtures.filter(f => f.group === 'rings').map(f => f.id)); duplicateSel()", 'an undo': "move3(fxById('S3'), [50, 0, 0]); markGeom(); commit(); T.tick(); undo()",
-      'more pixels on one': "fxById('S1').pixels = 40; markGeom(); commit()", 'its mapping': "setSpace({ map: 'cylinder', axis: 'y', turn: 30 }, false, zoneById('A')); saveSpace(zoneById('A'))", 'its zone smaller': "Object.assign(zoneById('A'), { x: 40, y: 20, w: 300, h: 260 }); commit()",
+      'more pixels on one': "fxById('S1').pixels = 40; markGeom(); commit()", 'its mapping': "(z => { setSpace({ map: 'cylinder' }, z); for (const sc of z.scenes) keepSpace(z, sc); commit(); })(zoneById('A'))", 'its zone smaller': "Object.assign(zoneById('A'), { x: 40, y: 20, w: 300, h: 260 }); commit()",
       'its zone duplicated': "duplicateZone(zoneById('A'))", 'one locked, one off, a group dimmed': "fxById('S0').locked = true; fxById('S8').enabled = false; setGroupLevel(groupById('cube'), 0.6); commit()",
       'a group taken apart': "ui.sel = new Set(project.fixtures.filter(f => f.group === 'cube').map(f => f.id)); ungroupSel()", 'the canvas half as large': "scaleCanvas(0.5)", 'all flat again': "ui.sel = new Set(project.fixtures.map(f => f.id)); layFlatSel()",
     }
