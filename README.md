@@ -87,6 +87,7 @@ On Windows or macOS you can also double-click `start-noupix.bat` or `start-noupi
 
 - **[Getting started guide (PDF)](docs/nouPix-getting-started.pdf):** from an empty project to a running show, step by step, with pictures.
 - **[Control: MIDI, OSC and DMX in](docs/control.md)** ([PDF](docs/nouPix-control.pdf)): turn them on, learn your controller, OSC app or lighting desk, what each can drive, macros for all zones or one zone, how each mapping moves, OSC's own addresses, DMX in, the patch bay, the virtual controller and mapping files.
+- **[3D (beta)](docs/3d.md)** ([PDF](docs/nouPix-3d.pdf)): ready-made shapes, drawing in space, importing a 3D model or a list of pixels, the five mappings, scenes that keep them, patching in runs, and a tunnel step by step.
 - **[User guide](docs/user-guide.md):** everything nouPix does, in detail.
 - To see it working first: **Project ▾ → Load demo layout**, or open one of the [examples](examples/).
 
