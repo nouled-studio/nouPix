@@ -33,7 +33,7 @@ try:
     # ---- 1. each zone keeps to its own fixtures
     for over, how in ((False, 'side by side'), (True, 'one going on under the other')):
         ev(RIG, over); wait(); got = {}
-        for m in ('layout', 'flat', 'view', 'cylinder', 'sphere'):
+        for m in ('layout', 'flat', 'view', 'cylinder', 'sphere', 'unroll'):
             ev("m => { for (const z of project.zones) setSpace({ map: m === 'view' ? 'flat' : m, axis: m === 'view' ? m : 'z' }, z); }", m); got[m] = play()
         check(f"two zones {how}: the rings drawn in Zone 1 play Zone 1, the posts in Zone 2 play Zone 2, whatever the mapping", all(g == [{'red': 300}, {'blue': 240}] for g in got.values()), got)
     ev(RIG, True)

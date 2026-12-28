@@ -117,6 +117,7 @@ SUITES = [   # name, function, part of --quick
     ("zonemap", simple("test_zonemap.py", 8331, 150), True),
     ("views", simple("test_views.py", 8341, 200), True),
     ("scenemap", simple("test_scenemap.py", 8343, 200), True),
+    ("unroll", simple("test_unroll.py", 8367, 120), True),
     ("hand2d", simple("test_hand2d.py", 8355, 200), True),
     ("same2d", simple("test_same2d.py", 8359, 240), True),
     ("models", simple("test_models.py", 8327, 150), True),

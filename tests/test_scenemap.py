@@ -77,8 +77,8 @@ try:
     check("edited, nothing goes in by itself; its button saves the layers and the mapping", a == 1 and b == [.5, 'sphere'] and 'its layers, their values and its mapping' in box, [a, b, box])
     pg.select_option('#mapping', 'layout'); wait(); pg.locator('.scene[data-zone=z]').nth(1).click(button='right'); pg.locator('.menu button', has_text='Update').first.click(); wait(); check("and Update in its menu, back to none", maps() == ['none', 'none'] and now() == 'layout', [maps(), now()])
     a = [ev("zoneById('z').scenes[1].space")]
-    for v in ('flat', 'cylinder', 'sphere'): pg.select_option('#mapping', v); wait(); save(); a.append(ev("zoneById('z').scenes[1].space"))
-    check("a scene keeps the mapping by its name, for Flat from which side, nothing of where the fixtures are", a == [None, {'map': 'flat', 'axis': 'z'}, {'map': 'cylinder'}, {'map': 'sphere'}], a)
+    for v in ('flat', 'cylinder', 'sphere', 'unroll'): pg.select_option('#mapping', v); wait(); save(); a.append(ev("zoneById('z').scenes[1].space"))
+    check("a scene keeps the mapping by its name, for Flat from which side, nothing of where the fixtures are", a == [None, {'map': 'flat', 'axis': 'z'}, {'map': 'cylinder'}, {'map': 'sphere'}, {'map': 'unroll'}], a)
     # the point of view of Flat's View is the zone's: corrected in one scene, right in the next one with it
     ev("() => { S.rig(); const z = zoneById('z'); z.scenes.push({ id: 'v2', name: 'Half 2', fade: 0, layers: cloneLayers(z.layers), space: { map: 'flat', axis: 'view' } }); commit(); S.go('v', true); setSpace({ map: 'flat', axis: 'view' }, z, { yaw: 10, pitch: 5 }); S.go('c', true); S.go('v2', true); S.tick(); }")
     a = ev("() => { const z = zoneById('z'), A = S.at().flat(), v = z.view; z.view = { yaw: 40, pitch: 25 }; mapZones(); const B = S.at().flat(); z.view = v; mapZones(); return [v, S.sc('v').space, S.sc('v2').space, Math.max(...A.map((w, i) => Math.abs(w - B[i]))) > 20]; }")

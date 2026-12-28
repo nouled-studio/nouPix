@@ -390,8 +390,8 @@ function boxAround(bs) {
   return o;
 }
 const boxOf = list => boxAround(list.map(fixtureBounds));
-// What is arranged, each where the canvas shows it: single fixtures and whole groups (of one group, its fixtures). Where a mapping goes
-// round something they can't be (movable: a window says so)
+// What is arranged, each where the canvas shows it: single fixtures and whole groups (of one group, its fixtures). Where a mapping bends
+// the picture they can't be (movable: a window says so)
 function arrangeUnits(sel = selected()) {
   const lists = wholeGroup(sel) ? sel.map(f => [f]) : selUnits(sel).map(u => u.list);
   return lists.map(list => ({ list, locked: list.some(f => f.locked), held: !list.every(byHand), b: boxAround(list.map(shownBox)) }));
@@ -436,7 +436,7 @@ function centreSel() {
 }
 // Several fixtures selected have a frame that turns with them: a whole group keeps its angle (in the project),
 // any other selection until the selection changes. Locked fixtures stay where they are.
-const rotatable = () => selected().filter(f => !f.locked && byHand(f));   // (nor where a mapping goes round something)
+const rotatable = () => selected().filter(f => !f.locked && byHand(f));   // (nor where a mapping bends the picture)
 // The same for what moves and turns them at once: when a mapping holds all of them, a window says so
 const movable = () => { const list = rotatable(), held = !list.length && selected().find(f => !f.locked); if (held) placedAsk(placedBy(held)); return list; };
 const selKey = list => { const K = list.map(eyeOn).find(Boolean); return list.map(f => f.id).sort().join(',') + (K ? `|${K.a}|${K.b}` : ''); };

@@ -18,6 +18,8 @@ const SPACE_MAPS = [
     about: 'The picture wrapped around a column, as a label on a bottle: across goes round, down goes along it. Good for columns, trees and round truss.' },
   { id: 'sphere', name: 'Sphere',
     about: 'The picture wrapped around a ball, as a map on a globe: it pinches at the poles. Good for domes and balls.' },
+  { id: 'unroll', name: 'Unroll',
+    about: 'Every ring, arc or strip pulled straight into a line of the picture, one under the other: across goes round each of them, down goes through them. Good for tunnels and rings.' },
 ];
 const spaceMapOf = id => SPACE_MAPS.find(m => m.id === id) || SPACE_MAPS[0];
 // A zone's mapping (z.space: { map }, for Flat also axis, where from: 'z' the front, 'x' the side, 'y' the top, 'view' the zone's
@@ -37,7 +39,7 @@ function fixSpace(s) {
   if (!isObj(s)) return null;
   if (s.map === 'frontal') return { map: 'flat', axis: 'view' };   // (a mapping of its own in the first files with 3D)
   if (s.map === 'flat') return { map: 'flat', axis: ['x', 'y', 'view'].includes(s.axis) ? s.axis : 'z' };
-  return s.map === 'cylinder' || s.map === 'sphere' ? { map: s.map } : null;
+  return ['cylinder', 'sphere', 'unroll'].includes(s.map) ? { map: s.map } : null;
 }
 const fixView = v => ({ yaw: halfTurn(numOr(v.yaw, VIEW3.yaw)), pitch: r3(clamp(numOr(v.pitch, VIEW3.pitch), -90, 90)) });
 // An angle as -180 to 180, both as they are: what a turn or a hand wrote is what comes back from a file
@@ -53,6 +55,8 @@ function fixFixture3(f) {
   } else delete f.t3;
 }
 const has3 = f => (f.type === 'line' ? !!f.a3 : !!f.t3 || !!f.p3);
+// A ring or a closed path: its line goes round, back to its first pixel
+const closed3 = f => (f.type === 'path' && f.closed) || (f.type === 'circle' && clamp(f.sweep, 1, 360) >= 359.99);
 
 /* ---------- canvas and space ---------- */
 const toWorld = (x, y, z = 0) => [x - project.settings.compW / 2, project.settings.compH / 2 - y, z];
@@ -199,6 +203,15 @@ function bounds3(list) {
   }
   if (lo[0] > hi[0]) return null;
   return { lo, hi, c: lo.map((v, q) => (v + hi[q]) / 2), size: hi.map((v, q) => v - lo[q]) };
+}
+
+// Places in space kept by where they are: add(p, i), and at(p), the i of those in the cell of p, size to a side, and in the ones round it
+function grid3(size) {
+  const cells = new Map(), key = (x, y, z) => ((x & 131071) * 131072 + (y & 131071)) * 131072 + (z & 131071), cell = p => p.map(v => Math.floor(v / size));
+  return {
+    add(p, i) { const k = key(...cell(p)), l = cells.get(k); if (l) l.push(i); else cells.set(k, [i]); },
+    at(p) { const [a, b, c] = cell(p), out = []; for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) for (const i of cells.get(key(a + x, b + y, c + z)) || []) out.push(i); return out; },
+  };
 }
 
 // How high the floor under a rig is, whose lowest point is low: there, or at the canvas's bottom edge while something lies flat on it
@@ -398,6 +411,12 @@ function spaceMap(z) {
       const u = x + s * (a[0] * P[j] + a[1] * P[j + 1] + a[2] * P[j + 2]), v = y + s * (b[0] * P[j] + b[1] * P[j + 1] + b[2] * P[j + 2]);
       at[i] = stray ? clamp(u, X, X + IW) : u; at[i + 1] = stray ? clamp(v, Y, Y + IH) : v;
     });
+    return map;
+  }
+  if (S.map === 'unroll') {   // (unroll.js; the strays have no line of their own: they are at the picture's foot)
+    const put = low => (f, i, u, v) => { const at = map.get(f); if (at[2 * i] > -Infinity) { at[2 * i] = X + u * IW; at[2 * i + 1] = Y + (low ? 1 : v) * IH; } };
+    unroll([...map.keys()].filter(f => !strays.has(f)), put(false));
+    if (strays.size) unroll([...strays], put(true));
     return map;
   }
   // round an upright axis: the picture's middle at the front, its two edges meeting at the back, the right way up from outside

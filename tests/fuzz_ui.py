@@ -37,7 +37,7 @@ def in_space(pg):
     if k < 0.12:
         s = rnd.choice(SHAPES); pg.evaluate("s => { if (project.fixtures.length < 250) addShape(s, {}); }", s); return f"3D shape {s}"
     if k < 0.24:
-        m = rnd.choice(["layout", "flat", "view", "cylinder", "sphere"]); pg.evaluate("m => { if (selZone()) setSpace({ map: m === 'view' ? 'flat' : m, axis: m === 'view' ? m : 'y' }, selZone(), cam3()); }", m); return f"mapping {m}"
+        m = rnd.choice(["layout", "flat", "view", "cylinder", "sphere", "unroll"]); pg.evaluate("m => { if (selZone()) setSpace({ map: m === 'view' ? 'flat' : m, axis: m === 'view' ? m : 'y' }, selZone(), cam3()); }", m); return f"mapping {m}"
     if k < 0.36:   # scenes, each with its mapping: the fixtures on their way from one to the next
         what = rnd.choice(["storeScene(z)", "if (z.scenes.length) updateScene(z, z.scenes[Math.floor(r * z.scenes.length)])", "undo()"] + ["if (z.scenes.length) goScene(z, z.scenes[Math.floor(r * z.scenes.length)])"] * 4)
         pg.evaluate("([js, r]) => { const z = selZone(); if (z) (0, eval)('(z, r) => {' + js + '}')(z, r); }", [what, rnd.random()]); return f"3D scene {what[:14]}"

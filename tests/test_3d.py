@@ -79,7 +79,7 @@ try:
     ev("ui.sel.clear(); onSelection(); ui.rightTab = 'content'; renderRight()"); frame()
     check("in 2D the Content tab has no Mapping, though the rig is in space", pg.locator('#mapping').count() == 0)
     ev("set3dView(true)"); frame()
-    names = ev("[...$('#mapping').options].map(o => o.textContent)"); check("with the 3D, Mapping shows in the Content tab under the zones: a list of four, No mapping at first", names == ['No mapping', 'Flat', 'Cylinder', 'Sphere'] and ev("$('#mapping').value") == 'layout'
+    names = ev("[...$('#mapping').options].map(o => o.textContent)"); check("with the 3D, Mapping shows in the Content tab under the zones: a list of five, No mapping at first", names == ['No mapping', 'Flat', 'Cylinder', 'Sphere', 'Unroll'] and ev("$('#mapping').value") == 'layout'
           and ev("$$('#rightBody .sec').findIndex(s => s.contains($('#mapping'))) === 1"))
     inside = "project.fixtures.every(f => { const P = placesIn(project.zones[0], f); for (let i = 0; i < P.length; i += 2) if (!(P[i] >= 0 && P[i] <= project.settings.compW && P[i + 1] >= 0 && P[i + 1] <= project.settings.compH)) return false; return true; })"
     same = lambda name: f"(() => {{ const P = placesIn(project.zones[0], project.fixtures.find(f => f.name === '{name}')); let d = 0; for (let i = 2; i < P.length; i += 2) d = Math.max(d, Math.hypot(P[i] - P[0], P[i + 1] - P[1])); return d; }})()"
@@ -93,7 +93,7 @@ try:
     check("Flat from the side: the strip across is now one point", ev(same('Bottom front')) < 0.01 and ev(same('Bottom left')) > 100)
     pg.locator('#rightBody .row', has_text='From').locator('button', has_text='Top').click(); frame()
     check("Flat from the top: a post is one point", ev(same('Front left post')) < 0.01)
-    for m in ['cylinder', 'sphere', 'flat']:
+    for m in ['cylinder', 'sphere', 'unroll', 'flat']:
         pg.select_option('#mapping', m); frame()
         check(f"{m}: every pixel on the canvas" + ('' if m == 'flat' else ', nothing to set'), ev("project.zones[0].space.map") == m and ev(inside) and (m == 'flat' or has() == [[], []]), has())
     look = lambda: ev("[spaceOf(project.zones[0]).axis, viewOf(project.zones[0]).yaw, viewOf(project.zones[0]).pitch]"); from_view = lambda: (pg.locator('#rightBody .row', has_text='From').locator('button', has_text='View').click(), frame())
@@ -257,7 +257,7 @@ try:
     ev("h => { while (hist.idx > h) undo(); }", h1)
     ev("() => { ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); VIEW('angle'); fit3d(); }"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
-    check("the Content tab's Mapping: a list with its small pictures, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel > svg').count() == 1 and pg.locator('#mapping option svg').count() == 4 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
+    check("the Content tab's Mapping: a list with its small pictures, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel > svg').count() == 1 and pg.locator('#mapping option svg').count() == 5 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)
 
     # ---- 6. the Inspector: typed, turned, laid flat

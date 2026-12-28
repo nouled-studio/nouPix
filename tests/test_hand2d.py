@@ -47,7 +47,7 @@ try:
     # ---- 1. the Inspector goes by the view: in the 2D nothing of the 3D, whatever the mapping
     fresh(); three = {'Start Z', 'End Z', 'Position Z', 'Size D', 'Turn by, in degrees', 'Length in space'}
     seen = {}
-    for m in ("{ map: 'flat' }", "{ map: 'flat', axis: 'view' }", "{ map: 'cylinder' }", "{ map: 'sphere' }", "null"):
+    for m in ("{ map: 'flat' }", "{ map: 'flat', axis: 'view' }", "{ map: 'cylinder' }", "{ map: 'sphere' }", "{ map: 'unroll' }", "null"):
         ev("m => { setSpace(eval('(' + m + ')')); }", m); still()
         for who in (['T0'], ['T0', 'T1', 'T2']): pick(*who); seen[m, len(who)] = [heads(), sorted(three & set(labels()))]
     check("2D: Arrange always, In space never, with any mapping or none, one or several, though all of it is placed in space", all('arrange' in h and 'in space' not in h and not l for h, l in seen.values()), seen)
@@ -157,14 +157,14 @@ try:
     fresh(both=True); pick('T1'); a = scr(*ends('T1')[0]); z = ev("ui.view.zoom"); pg.mouse.click(a[0], a[1] + 40); wait(); h2 = heads(); s0 = space('T1')[0]; drag([a[0], a[1] + 40], [a[0] + 60 * z, a[1] + 40], ['Alt']); s1 = space('T1')[0]; b = ev("() => { const r = pane3().cv.getBoundingClientRect(), s = pick3.find(s => s.f.id === 'T1'); return [r.left + s.sp[20], r.top + s.sp[21]]; }"); pg.mouse.click(*b); wait(); h3 = heads()
     check("side by side, dragged in the 2D it moves in the 3D too; Arrange in one, In space in the other", s1[0][0] > s0[0][0] + 5 and 'arrange' in h2 and 'in space' not in h2 and 'in space' in h3 and 'arrange' not in h3, [s0, s1, h2, h3])
 
-    # ---- 11. where a mapping goes round something: a window, and Flat as the way out
+    # ---- 11. where a mapping bends the picture: a window, and Flat as the way out
     said = {}
-    for m, name in (('cylinder', 'Cylinder'), ('sphere', 'Sphere')):
+    for m, name in (('cylinder', 'Cylinder'), ('sphere', 'Sphere'), ('unroll', 'Unroll')):
         fresh(); ev("m => setSpace({ map: m })", m); still(); pick('T0', 'T1', 'T2'); s0 = space('T0', 'T1', 'T2')
         for what, do in (('distribute', lambda: pg.click('#rightBody button[aria-label^="Distribute horizontally"]')), ('align', lambda: pg.click('#rightBody button[aria-label="Align left"]')), ('turn', lambda: pg.keyboard.press('r')), ('arrows', lambda: pg.keyboard.press('ArrowLeft'))):
             do(); wait(); t = pg.locator('.modal').inner_text() if pg.locator('.modal').count() else ''; pg.keyboard.press('Escape'); wait(); said[m, what] = f'{name} mapping' in t and 'Flat' in t
         said[m, 'nothing moved'] = space('T0', 'T1', 'T2') == s0
-    check("Cylinder and Sphere: every tool says why it can't, and nothing moves", all(said.values()), said)
+    check("Cylinder, Sphere and Unroll: every tool says why it can't, and nothing moves", all(said.values()), said)
     pg.keyboard.press('ArrowLeft'); wait(); h0 = ev("hist.idx"); pg.click(".modal button:has-text('Use Flat')"); wait(); still(); a = [ev("project.zones[0].space"), pg.locator('.modal').count(), ev("hist.idx") - h0]; pg.keyboard.press('ArrowLeft'); wait(700); s1 = space('T0', 'T1', 'T2')
     check("Use Flat: one step of undo, and from then on by hand", a == [{'map': 'flat', 'axis': 'z'}, 0, 1] and all(near([p[0][0] - 1], [q[0][0]]) for p, q in zip(s0, s1)) and pg.locator('.modal').count() == 0, [a, s0, s1])
 

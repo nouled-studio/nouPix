@@ -103,7 +103,7 @@ SHOWS = {   # what happens at which step, how many steps, how many of them chang
   'an undo and a redo': ({2: "goScene(A, S('a2'), true); commit()", 10: "A.layers[0].opacity = 0.4; commit()", 16: "undo()", 22: "redo()"}, 28, 15),
 }
 FULL = 'view'   # (Flat from a point of view) every show; with the other mappings, those that change what the LEDs take the most
-MAPS = {'flat': ['a timeline', 'content by fixture'], 'cylinder': ['a playlist', 'the X-Fader'], 'sphere': ['a see-through', 'levels'], 'layout': ['content by fixture', 'an undo']}
+MAPS = {'flat': ['a timeline', 'content by fixture'], 'cylinder': ['a playlist', 'the X-Fader'], 'sphere': ['a see-through', 'levels'], 'unroll': ['a cue list', 'content by fixture'], 'layout': ['content by fixture', 'an undo']}
 
 bridge = start_bridge(PORT)
 errs = []
@@ -125,7 +125,7 @@ try:
     # ---- 2. content by fixture: each LED its own fixture's colour, however the mapping lays them over each other
     ev("""() => { T.colours = Object.fromEntries(T.rig('layout').fixtures.map((f, i) => [f.id, [((i * 5) % 12) / 11, ((i * 7) % 12) / 11, ((i * 11) % 12) / 11, 1]]));
       T.byFixture = (map, axis, layers, z = 'A') => { const p = T.rig('layout'); p.zones[0].layers = []; p.zones[0].scene = null; T.load(p); setSpace({ map, axis }, zoneById(z)); zoneById(z).layers = layers; T.tick(); T.tick(); }; }""")
-    for m, axis in (('layout', 'z'), ('flat', 'z'), ('flat', 'x'), ('flat', 'y'), ('flat', 'view'), ('cylinder', 'y'), ('sphere', 'y')):
+    for m, axis in (('layout', 'z'), ('flat', 'z'), ('flat', 'x'), ('flat', 'y'), ('flat', 'view'), ('cylinder', 'y'), ('sphere', 'y'), ('unroll', 'y')):
         r = ev("([m, a]) => { T.byFixture(m, a, [T.lay('b-fxcolors', { by: 'fixtures', colors: T.colours, background: [0, 0, 0, 1] })]); return T.wrong(f => T.colours[f.id].slice(0, 3)); }", [m, axis])
         c = ev("""([m, a]) => { tempo.fixed = 0; const bad = []; T.byFixture(m, a, [T.lay('b-fxchase', { by: 'fixtures', every: 1, order: 'forward', mode: 'one', fade: 0, color: [1, 0.5, 0, 1], background: [0, 0, 1, 1] })]);
           const steps = chaseSteps({ by: 'fixtures', skip: [] }, zoneById('A')); for (const k of [0, 5, 13, 18]) { tempo.fixed = k; T.tick(); T.tick(); const on = steps[k % steps.length].fx[0], w = T.wrong(f => (f === on ? [1, 0.5, 0] : [0, 0, 1])); if (w[0]) bad.push([k, ...w]); } tempo.fixed = null; return bad; }""", [m, axis])

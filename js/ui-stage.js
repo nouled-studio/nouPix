@@ -154,15 +154,15 @@ const zoneBy = (x, y) => { const t = 10 / ui.view.zoom; return [...project.zones
 const placedBy = f => [...project.zones].reverse().find(z => mapped(z) && placesIn(z, f).some(v => v > -Infinity));
 const heldAt = (x, y) => { const z = zoneOn(x, y); return z && mapped(z) ? z : null; };
 // The hand works on them there as anywhere on the canvas where Flat shows them, seen straight from a side: what it does is done in
-// space, through the eye that sees them (eyeOf, space.js; eyeOn: a fixture's, null where it is drawn). Where a mapping goes round
-// something nothing can be moved by hand (byHand): a window says why, and gives the way out
+// space, through the eye that sees them (eyeOf, space.js; eyeOn: a fixture's, null where it is drawn). Where a mapping bends the
+// picture (round them, or by pulling each straight) nothing can be moved by hand (byHand): a window says why, and gives the way out
 const eyeOn = f => (placed(f) ? eyeOf(placedBy(f)) : null), byHand = f => !placed(f) || !!eyeOn(f);
 let placedBox = null;
 function placedAsk(z) {
   if (!z || (placedBox && placedBox.el.isConnected)) return;
   const name = spaceMapOf(spaceOf(z).map).name;
   placedBox = openBox('Placed by its mapping', [
-    h('p', null, `${z.name} has the ${name} mapping: its picture goes round the fixtures, and the 2D shows where each takes it. They can’t be moved or drawn by hand there.`),
+    h('p', null, `${z.name} has the ${name} mapping: the 2D shows where each fixture takes its picture, not where it stands. They can’t be moved or drawn by hand there.`),
     h('p', null, 'With Flat, the 2D shows them as they look from the front, and you can. In the 3D you can always move them.')],
   [['Cancel'], ['Use Flat', () => setSpace({ map: 'flat' }, z), 'main']], { cls: 'tell', enter: true });
 }
@@ -788,7 +788,8 @@ function draw2d() {
   // while Highlight shows its patterns, each dot in the colour it sends
   if (!dotsMasked()) for (const f of project.fixtures) drawDots(f);
   const room = labelRoom(), named = (f, isSel) => ui.showLabels && (z > 0.35 || isSel) && (!isSel || ui.sel.size <= 6 || ui.hoverFx === f.id);
-  room(ox, oy - 6, `${W} × ${H}`, true);   // (the canvas's size, written there already)
+  room(ox, oy - 6, `${W} × ${H}`, true);   // (the canvas's size, written there already, and what a zone with a mapping is)
+  for (const l of zoneLabels) if (mapped(l.z)) room(l.x, l.y + 13, l.text, true);
   for (const f of project.fixtures) if (ui.sel.has(f.id) && named(f, true)) { const b = shownBox(f), [lx, ly] = toS(b.x0, b.y0); room(lx, ly - 7, f.name, true); }   // (the selected ones' names first)
   for (const f of project.fixtures) {
     const isSel = ui.sel.has(f.id), hov = ui.hoverFx === f.id, col = isSel ? SC.sel : fxTag(f) || SC.muted;
@@ -990,7 +991,7 @@ function drawZones() {
     ctx.strokeStyle = on ? SC.sel : z.tag || SC.muted; ctx.lineWidth = 1; ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, 17);
     ctx.font = '600 11px ' + FONT_UI; ctx.fillStyle = z.tag || SC.text2; ctx.fillText(z.name, lx + 7, ly + 13);
     if (extra) { ctx.font = '400 11px ' + FONT_UI; ctx.fillStyle = SC.text2; ctx.fillText(extra, lx + 13 + nw, ly + 13); }
-    zoneLabels.push({ z, x: lx, y: ly, w: lw, h: 18 });
+    zoneLabels.push({ z, x: lx, y: ly, w: lw, h: 18, text: z.name + extra });
   });
   ctx.restore();
 }
@@ -1198,7 +1199,7 @@ function stageDown(e) {
     drag = { kind: 'zoneNew', x0: snapV(x, e), y0: snapV(y, e), sx, sy, pick: hitZone(x, y) };
     return;
   }
-  // in a zone with a mapping, through its eye (planeSeen, ui-draw3.js); round something nothing is drawn by hand
+  // in a zone with a mapping, through its eye (planeSeen, ui-draw3.js); where the mapping bends the picture nothing is drawn by hand
   const there = tool !== 'select' && !pathDraft ? heldAt(x, y) || (!zoneOn(x, y) && zoneBy(x, y)) : null;
   if (there && !eyeOf(there)) { placedAsk(there); return; }
   const pl = there && planeSeen(there);
@@ -1259,7 +1260,7 @@ function stageDown(e) {
     else if (ui.rightTab !== 'inspector') onSelection();
     holdEyes();
     const list = rotatable(), K = eyeOn(f);
-    drag = { kind: 'move', x0: x, y0: y, sx, sy, held: byHand(f) ? null : f, origs: asTheyAre(list), changed: false };   // (held: where a mapping goes round)
+    drag = { kind: 'move', x0: x, y0: y, sx, sy, held: byHand(f) ? null : f, origs: asTheyAre(list), changed: false };   // (held: where a mapping bends the picture)
     if (K) { const ids = new Set(list.map(g => g.id)); Object.assign(drag, { mine: ends2(K, g => ids.has(g.id)), ends: ends2(K, g => !ids.has(g.id)) }); }
     return;
   }

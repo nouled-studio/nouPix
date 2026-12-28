@@ -312,8 +312,6 @@ function drawOver3({ f, sp, n, r, line }, where) {
   if (at && at.hot && n > 1) drawLine3(line, [SC.canvasInk, 0.9, 1]);
   if (at || (ui.sel.has(f.id) && ui.sel.size <= 6)) drawStart3(sp, n, r);
 }
-// a ring or a closed path: its line goes round, back to its first pixel
-const closed3 = f => (f.type === 'path' && f.closed) || (f.type === 'circle' && clamp(f.sweep, 1, 360) >= 359.99);
 function drawStart3(sp, n, r) {
   const x0 = sp[0], y0 = sp[1];
   ctx.save();
@@ -774,6 +772,7 @@ const MAP_ICONS = {
   flat: '<path d="M4 8h10v16H4z M14 12l12-4v16l-12-4"/>',
   cylinder: '<ellipse cx="15" cy="7" rx="9" ry="3"/><path d="M6 7v16c0 1.7 4 3 9 3s9-1.3 9-3V7"/>',
   sphere: '<circle cx="15" cy="15" r="11"/><ellipse cx="15" cy="15" rx="5" ry="11"/><path d="M4 15h22"/>',
+  unroll: '<path d="M7 13a8 8 0 0 1 16 0M3 19h24M3 25h24"/>',
 };
 // Small pictures of things in space, drawn thin and sharp: the mapping, a model, a list of pixels, a shape.
 // A canvas as fine as the screen: a point of it for each of the screen's own, drawn in CSS pixels (px: one of the
@@ -885,7 +884,7 @@ function mapPlan(z, w, hh, px) {
     for (let j = 0; j < d.length; j++) {
       const a = at[j], b = at[j + 1], i = Math.min(a, b) + (Math.abs(b - a) >> 1), low = hid && hid[i], L = low ? P.below : P.lines;
       if (d[j] < far) { L.moveTo(sx(a), sy(a)); L.lineTo(sx(b), sy(b)); if (!low) long += d[j]; }
-      else if (Math.abs(sx(a) - sx(b)) > cw / 2 && (S0 === 'cylinder' || S0 === 'sphere')) {   // over the seam: to the edge, and on from the other
+      else if (Math.abs(sx(a) - sx(b)) > cw / 2 && !['layout', 'flat'].includes(S0)) {   // over the seam: to the edge, and on from the other
         const [l, r] = sx(a) < sx(b) ? [a, b] : [b, a];
         L.moveTo(x, sy(l)); L.lineTo(sx(l), sy(l)); L.moveTo(sx(r), sy(r)); L.lineTo(x + cw, sy(r));
       }
