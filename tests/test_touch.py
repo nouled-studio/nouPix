@@ -142,7 +142,8 @@ try:
     ph.click(".tpadr .tturn"); time.sleep(0.2)
     check("and upright again", ph.evaluate("localStorage.getItem('noupix.padTurn')") == "0")
     ph.mouse.move(100, 300); ph.mouse.down(); time.sleep(0.3)
-    ph.evaluate("document.querySelector('.tpadr .tdone').click()"); time.sleep(0.4)   # another finger taps Done
+    # another finger taps Done, the first one's last move still on its way
+    ph.evaluate("(() => { const c = document.querySelector('.tpadr canvas'); for (const x of [120, 130, 140]) c.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: x, clientY: 300 })); document.querySelector('.tpadr .tdone').click(); })()"); time.sleep(0.4)
     check("Done closes the pad, letting go of the zone", ph.locator(".tpadr").count() == 0 and ev(f"touches.get('{zid}').fingers.size") == 0)
     r = ev(f"(() => {{ remoteFromDevice('c9', 'http', {{ op: 'touch', zone: '{zid}', pts: [[1, 0.5, 0.5]] }}); return touches.get('{zid}').fingers.size; }})()")
     check("an HTTP trigger can't touch", r == 0)

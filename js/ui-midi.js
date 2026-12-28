@@ -281,8 +281,7 @@ function renderMidiWindow(D) {
         h('button', { class: 'btn', type: 'button', onclick: () => setCtlIn({ oscOn: true }) }, 'Turn OSC on'),
         h('button', { class: 'btn', type: 'button', onclick: () => setCtlIn({ dmxInOn: true }) }, 'Turn DMX in on')),
       h('p', { class: 'note' }, 'The browser may ask whether nouPix can use your MIDI devices.')));
-  } else if (ui.midiView === 'bay') body = bayView();
-  else body = h('div', { class: 'midipanel' + (ui.midiMon ? '' : ' monshut') }, midiPorts(), midiMaps(), midiMonitor());
+  } else [body] = ownBinders(() => (ui.midiView === 'bay' ? bayView() : h('div', { class: 'midipanel' + (ui.midiMon ? '' : ' monshut') }, midiPorts(), midiMaps(), midiMonitor())));
   // every column keeps where it was scrolled to (the list, the bay's columns, the monitor): built again after a
   // change or a message, the row under the pointer stays under it
   const where = c => (c.id ? '#' + c.id : '.' + [...c.classList].join('.'));

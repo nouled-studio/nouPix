@@ -194,7 +194,7 @@ function tlTracks(T, mine) {
     });
     if (A) alane.append(audioEl(T, A));
     else if (!fold) alane.append(h('span', { class: 'tlhint' }, 'Drop an audio file here, or + Audio'));
-    if (i === 0) for (const m of T.markers || []) alane.append(markerEl(T, m));
+    if (i === 0) for (const m of markersOn(T)) alane.append(markerEl(T, m));
     onRightClick(alane, e => {
       if (e.target.closest && e.target.closest('.tlflag, .tlaclip')) return;
       const t = tlSnapT(T, (e.clientX - alane.getBoundingClientRect().left) / ui.tlZoom);
@@ -257,7 +257,7 @@ function tlTracks(T, mine) {
   }
   // over all of it: the loop's region and the playhead
   // the markers' lines through the zones
-  for (const m of T.markers || []) grid.append(h('div', { class: 'tlmline', 'data-marker': m.id, style: { left: TL_LABEL + m.t * ui.tlZoom + 'px', '--tag': m.color || null } }));
+  for (const m of markersOn(T)) grid.append(h('div', { class: 'tlmline', 'data-marker': m.id, style: { left: TL_LABEL + m.t * ui.tlZoom + 'px', '--tag': m.color || null } }));
   if (T.loop.mode === 'region') grid.append(h('div', { class: 'tlloopcol', style: { left: TL_LABEL + T.loop.a * ui.tlZoom + 'px', width: (T.loop.b - T.loop.a) * ui.tlZoom + 'px' } }));
   grid.append(h('div', { class: 'tlhead', 'data-tl-head': '', style: { left: TL_LABEL + (mine ? tlPos() : 0) * ui.tlZoom + 'px' } }));
   return scroll;
@@ -950,6 +950,7 @@ function tlTempoTimes(T, k) {
 const MARKER_NAMES = ['Intro', 'Build up', 'Drop', 'Break', 'Outro'];
 // A flag on the audio track: clicked, the playhead goes there; dragged, it moves (snapped); double-click to rename;
 // right-click for its colour and Delete
+const markersOn = T => (T.markers || []).filter(m => m.t <= T.length);   // (one past the end, on a timeline made shorter, waits there)
 function markerEl(T, m) {
   const el = h('div', { class: 'tlflag', 'data-marker': m.id, style: { left: m.t * ui.tlZoom + 'px', '--tag': m.color || null },
     title: `${m.name} at ${fmtTime(m.t)}. Click to go there, drag to move it, double-click to rename it, right-click for more.` },

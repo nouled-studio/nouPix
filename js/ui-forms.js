@@ -11,14 +11,17 @@ function followPointer(el, move, up) {
 }
 // Enter on something that is no button plays it as a click does
 const onEnter = (el, fn) => el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); fn(e); } });
-let binders = [];
-function syncInspector() { for (const b of binders) b(); }
+// What keeps the right panel's fields in step with the project (binders), and the bottom panel's (dockBinders): a list each, new
+// each time the panel is drawn. ownBinders draws something with a list of its own: [what fn gives, that list]
+let binders = [], dockBinders = [];
+function syncInspector() { for (const b of binders) b(); for (const b of dockBinders) b(); }
+function ownBinders(fn) { const keep = binders; binders = []; try { return [fn(), binders]; } finally { binders = keep; } }
 const row = (label, ...ctl) => h('div', { class: 'row' }, typeof label === 'string' ? h('span', { class: 'lbl' }, label) : label, ctl.length > 1 ? h('div', { class: 'pair' }, ctl) : ctl[0]);
 const sec = (title, ...kids) => h('div', { class: 'sec' }, title ? h('h3', null, title) : null, kids);
 // A number to type (o.fmt: how it is written, where there is little room)
 function numInput(obj, key, o = {}) {
   const say = o.fmt || fmtV, inp = h('input', { type: 'number', step: o.step ?? 1, value: say(obj[key]), id: o.id, 'aria-label': o.aria || o.prefix || key });
-  const set = v => { if (!isFinite(v)) return; if (o.int) v = Math.round(v); obj[key] = clamp(v, o.min ?? -1e9, o.max ?? 1e9); if (o.onInput) o.onInput(obj[key]); };
+  const set = v => { if (!isFinite(v)) return; if (o.int) v = Math.round(v); obj[key] = clamp(v, o.min ?? -MAX_FAR, o.max ?? MAX_FAR); if (o.onInput) o.onInput(obj[key]); };
   inp.addEventListener('input', () => set(parseFloat(inp.value)));
   inp.addEventListener('change', () => { inp.value = say(obj[key]); if (o.onCommit) o.onCommit(); });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
@@ -75,7 +78,7 @@ function scrub(text, obj, key, o = {}) {
       moved = true;
       let v = v0 + (ev.clientX - x0) * (o.step ?? 1) * (ev.shiftKey ? 10 : 1);
       if (o.int) v = Math.round(v);
-      obj[key] = clamp(v, o.min ?? -1e9, o.max ?? 1e9);
+      obj[key] = clamp(v, o.min ?? -MAX_FAR, o.max ?? MAX_FAR);
       if (o.onInput) o.onInput(obj[key]);
       syncInspector();
     };
@@ -258,12 +261,10 @@ function hscroller(el, keep) {
   const left = h('button', { class: 'harrow l', type: 'button', tabindex: -1, title: 'Scroll left', 'aria-label': 'Scroll left', html: ICONS.chev, onclick: e => { e.stopPropagation(); go(-1); } });
   const right = h('button', { class: 'harrow r', type: 'button', tabindex: -1, title: 'Scroll right', 'aria-label': 'Scroll right', html: ICONS.chev, onclick: e => { e.stopPropagation(); go(1); } });
   const box = h('div', { class: 'hscroll' }, el, left, right);
-  const show = () => {
-    const max = el.scrollWidth - el.clientWidth;
-    box.classList.toggle('canl', el.scrollLeft > 2);
-    box.classList.toggle('canr', el.scrollLeft < max - 2);
-  };
-  el._hshow = show;
+  // (what there is more of, measured, then shown: several rows brought up to date together are laid out once, keepScroll)
+  const see = () => { const at = el.scrollLeft, max = el.scrollWidth - el.clientWidth; return () => { box.classList.toggle('canl', at > 2); box.classList.toggle('canr', at < max - 2); }; };
+  const show = () => see()();
+  el._hsee = see; el._hshow = show;
   el.addEventListener('scroll', show, { passive: true });
   if (window.ResizeObserver) new ResizeObserver(show).observe(el);
   requestAnimationFrame(show);
@@ -287,15 +288,20 @@ function dressWindow(w, title, cls) {
   watchDoc(d);
   return d;
 }
+// An element's children made these: only what comes, goes or moves is touched, the rest keeps its place and its layout
+function setKids(el, kids) {
+  const stay = new Set(kids);
+  for (const c of [...el.childNodes]) if (!stay.has(c)) c.remove();
+  let at = el.firstChild;
+  for (const k of kids) if (k === at) at = at.nextSibling; else el.insertBefore(k, at);
+}
 // The scrolling parts of a panel stay where they were when it is drawn anew (a scene played, a playlist moving on)
 function keepScroll(root, draw) {
   const at = new Map($$('[data-keep]', root).map(el => [el.dataset.keep, [el.scrollLeft, el.scrollTop]]));
   draw();
-  for (const el of $$('[data-keep]', root)) {
-    const s = at.get(el.dataset.keep);
-    if (s) { el.scrollLeft = s[0]; el.scrollTop = s[1]; }
-    if (el._hshow) el._hshow();
-  }
+  const els = $$('[data-keep]', root);
+  for (const el of els) { const s = at.get(el.dataset.keep); if (s && s[0]) el.scrollLeft = s[0]; if (s && s[1]) el.scrollTop = s[1]; }
+  for (const put of els.filter(el => el._hsee).map(el => el._hsee())) put();
 }
 // A button without a box (the timeline's bar, the Scenes panel, the cue lists): an icon and/or a word, grey, white when
 // pointed at, white with a short red line under it when on. o: { icon, text, label (for screen readers and tests),

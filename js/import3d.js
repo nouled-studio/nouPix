@@ -17,24 +17,23 @@ const MODEL_UNITS = [['mm', 'mm', 0.001], ['cm', 'cm', 0.01], ['m', 'm', 1], ['i
 function newPart(name) { return { name, pts: [], lines: [], faces: [], points: [] }; }
 // OBJ: v, l, f, p; o and g start parts; indices from 1, negative from the end
 function readObj(text) {
-  const V = [], parts = [];
-  let cur = null;
-  const part = () => cur || (cur = newPart('Model'), parts.push(cur), cur);
-  const map = new Map();   // global vertex → this part's
-  const idx = (P, t) => { let i = parseInt(t, 10); i = i < 0 ? V.length + i : i - 1; if (!(i >= 0 && i < V.length)) return -1; const key = P.name + '|' + i; if (!map.has(key)) { map.set(key, P.pts.length); P.pts.push(V[i]); } return map.get(key); };
+  const V = [], parts = new Map();
+  let cur = null;   // the part being read, and which of its points (at) each of the file's vertices is
+  const part = name => { cur = parts.get(name); if (!cur) parts.set(name, cur = { P: newPart(name), at: new Map() }); return cur; };
+  const idx = ({ P, at }, t) => { let i = parseInt(t, 10); i = i < 0 ? V.length + i : i - 1; if (!(i >= 0 && i < V.length)) return -1; if (!at.has(i)) { at.set(i, P.pts.length); P.pts.push(V[i]); } return at.get(i); };
   for (const raw of text.split(/\r?\n/)) {
     const t = raw.trim().split(/\s+/), k = t[0];
     if (k === 'v') V.push([+t[1] || 0, +t[2] || 0, +t[3] || 0]);
-    else if (k === 'o' || k === 'g') { const name = t.slice(1).join(' ') || 'Part'; cur = parts.find(p => p.name === name) || null; if (!cur) { cur = newPart(name); parts.push(cur); } }
+    else if (k === 'o' || k === 'g') part(t.slice(1).join(' ') || 'Part');
     else if (k === 'l' || k === 'f' || k === 'p') {
-      const P = part(), ids = t.slice(1).map(s => idx(P, s.split('/')[0])).filter(i => i >= 0);
+      const { P } = cur || part('Model'), ids = t.slice(1).map(s => idx(cur, s.split('/')[0])).filter(i => i >= 0);
       if (k === 'l' && ids.length > 1) P.lines.push(ids);
       else if (k === 'f' && ids.length > 2) P.faces.push(ids);
       else if (k === 'p') P.points.push(...ids);
     }
   }
-  if (!parts.length && V.length) { const P = newPart('Model'); P.pts = V.slice(); P.points = V.map((_, i) => i); parts.push(P); }
-  return parts.filter(p => p.pts.length);
+  if (!parts.size && V.length) { const { P } = part('Model'); P.pts = V.slice(); P.points = V.map((_, i) => i); }
+  return [...parts.values()].map(c => c.P);
 }
 // STL: binary (80 bytes, a count, 50 bytes a triangle) or ASCII (solid … facet … vertex)
 function readStl(buf) {
@@ -56,7 +55,7 @@ function readStl(buf) {
     else if (t[0] === 'vertex') { if (!P) { P = newPart('Model'); parts.push(P); } face.push(P.pts.length); P.pts.push([+t[1], +t[2], +t[3]]); }
     else if (t[0] === 'endloop') { if (face.length > 2) P.faces.push(face); face = []; }
   }
-  return parts.filter(p => p.pts.length);
+  return parts;
 }
 // glTF 2.0: a .glb, or a .gltf whose buffers are inside it (data: addresses); every mesh node in the scene, moved by
 // its nodes' transforms; triangles, lines and points
@@ -108,7 +107,8 @@ function readGltf(buf) {
       2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, tx, ty, tz, 1];
   };
   const parts = [], I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const walk = (ni, parent) => {
+  const walk = (ni, parent, over = []) => {
+    if (over.includes(ni)) return;   // (a node in itself)
     const n = json.nodes[ni], M = mul(parent, local(n));
     if (n.mesh != null) {
       const mesh = json.meshes[n.mesh], P = newPart(n.name || mesh.name || `Mesh ${parts.length + 1}`);
@@ -125,9 +125,9 @@ function readGltf(buf) {
         else if (mode === 2) P.lines.push(ix.concat(ix[0]));
         else if (mode === 0) for (const i of ix) P.points.push(i);
       }
-      if (P.pts.length) parts.push(P);
+      parts.push(P);
     }
-    for (const c of n.children || []) walk(c, M);
+    for (const c of n.children || []) walk(c, M, [...over, ni]);
   };
   const scene = (json.scenes || [])[json.scene || 0];
   for (const ni of scene ? scene.nodes : (json.nodes || []).map((_, i) => i)) walk(ni, I);
@@ -162,8 +162,10 @@ function readDxf(text) {
     const n = v3.unit([val(en, 210), val(en, 220), val(en, 230, 1)]), x = v3.unit(v3.cross(Math.abs(n[0]) < 1 / 64 && Math.abs(n[1]) < 1 / 64 ? [0, 1, 0] : [0, 0, 1], n)), y = v3.cross(n, x);
     return p => [0, 1, 2].map(q => x[q] * p[0] + y[q] * p[1] + n[q] * p[2]);
   };
+  // how far round an arc goes from a to b, full being a whole turn: one that ends before it starts goes on past the top
+  const round = (a, b, full) => (b > a && b - a <= full * 1.000001 ? b - a : ((b - a) % full + full) % full || full);
   // points along a circle's or an oval's arc, one about every 5 degrees
-  const arc = (a, b, at) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) / (Math.PI / 36))); return Array.from({ length: n + 1 }, (_, i) => at(a + (b - a) * i / n)); };
+  const arc = (a, b, at) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) / (Math.PI / 36) - 1e-6)); return Array.from({ length: n + 1 }, (_, i) => at(a + (b - a) * i / n)); };
   // the arc between two points of a polyline, from its bulge (the tangent of a quarter of its angle)
   const bulged = (p, q, b) => {
     if (!b) return [q];
@@ -195,10 +197,11 @@ function readDxf(text) {
     out.push(at(kn[C.length]));
     return lean(out);
   };
-  let unread = 0;
+  let unread = 0, drawn = 0;
   // the entities of a list, moved by `move`; what is on layer 0 in a block takes the layer the block is put on
-  const draw = (list, move, over, deep) => {
+  const draw = (list, move, over) => {
     for (let k = 0; k < list.length; k++) {
+      if (++drawn > 1e6) throw new Error('its blocks repeat too many times');
       const en = list[k], own = (en.g.find(([c]) => c === 8) || [0, '0'])[1], name = own === '0' && over ? over : own;
       const line = pts => { if (pts.length < 2) return; const P = put(name), o = P.pts.length; for (const p of pts) P.pts.push(move(p)); P.lines.push(pts.map((_, i) => o + i)); };
       const loop = pts => { line(pts); if (pts.length < 2) return; const l = put(name).lines, r = l[l.length - 1]; r[r.length - 1] = r[0]; };   // (its last point is its first)
@@ -206,13 +209,11 @@ function readDxf(text) {
       if (en.type === 'LINE') line([pt(en, 10), pt(en, 11)]);
       else if (en.type === 'POINT') { const P = put(name); P.points.push(P.pts.length); P.pts.push(move(pt(en, 10))); }
       else if (en.type === 'CIRCLE' || en.type === 'ARC') {
-        const on = plane(en), [x, y, z] = pt(en, 10), r = val(en, 40), a = en.type === 'ARC' ? rad(val(en, 50)) : 0;
-        let b = en.type === 'ARC' ? rad(val(en, 51)) : 2 * Math.PI; if (en.type === 'ARC') while (b <= a) b += 2 * Math.PI;
-        (en.type === 'CIRCLE' ? loop : line)(arc(a, b, t => on([x + r * Math.cos(t), y + r * Math.sin(t), z])));
+        const on = plane(en), [x, y, z] = pt(en, 10), r = val(en, 40), part = en.type === 'ARC', a = part ? rad(val(en, 50) % 360) : 0;
+        (part ? line : loop)(arc(a, a + (part ? rad(round(val(en, 50), val(en, 51), 360)) : 2 * Math.PI), t => on([x + r * Math.cos(t), y + r * Math.sin(t), z])));
       } else if (en.type === 'ELLIPSE') {
-        const c = pt(en, 10), m = pt(en, 11), n = v3.unit([val(en, 210), val(en, 220), val(en, 230, 1)]), o = v3.cross(n, m).map(v => v * val(en, 40, 1)), a = val(en, 41);
-        let b = val(en, 42, 2 * Math.PI); if (b <= a) b += 2 * Math.PI;
-        (b - a > 2 * Math.PI - 1e-6 ? loop : line)(arc(a, b, t => c.map((v, q) => v + m[q] * Math.cos(t) + o[q] * Math.sin(t))));
+        const c = pt(en, 10), m = pt(en, 11), n = v3.unit([val(en, 210), val(en, 220), val(en, 230, 1)]), o = v3.cross(n, m).map(v => v * val(en, 40, 1)), a = val(en, 41), by = round(a, val(en, 42, 2 * Math.PI), 2 * Math.PI);
+        (by > 2 * Math.PI - 1e-6 ? loop : line)(arc(a, a + by, t => c.map((v, q) => v + m[q] * Math.cos(t) + o[q] * Math.sin(t))));
       } else if (en.type === 'SPLINE' || en.type === 'HELIX') { const s = spline(en); (val(en, 70) & 1 && s.length > 2 ? loop : line)(s); }
       else if (en.type === '3DFACE' || en.type === 'SOLID' || en.type === 'TRACE') {
         const q = [10, 11, 12, 13].map(c => pt(en, c)), on = en.type === '3DFACE' ? p => p : plane(en), f = en.type === '3DFACE' ? q : [q[0], q[1], q[3], q[2]];
@@ -231,23 +232,37 @@ function readDxf(text) {
         else if (V.length > 1) { const closed = fl & 1 && V.length > 2, on = fl & 8 ? p => p : plane(en); (closed ? loop : line)(chain(V, closed).map(on)); }
       } else if (en.type === 'INSERT') {
         const B = blocks.get((en.g.find(([c]) => c === 2) || [0, ''])[1]);
-        if (!B || deep > 12) continue;
-        const on = plane(en), at = pt(en, 10), s = [val(en, 41, 1), val(en, 42, 1), val(en, 43, 1)], a = rad(val(en, 50)), cols = Math.min(500, val(en, 70, 1)), rows = Math.min(500, val(en, 71, 1));
-        for (let r = 0; r < Math.max(1, rows); r++) for (let c = 0; c < Math.max(1, cols); c++) draw(B.ents, p => { const x = (p[0] - B.at[0]) * s[0] + c * val(en, 44), y = (p[1] - B.at[1]) * s[1] + r * val(en, 45), z = (p[2] - B.at[2]) * s[2]; return move(on([at[0] + x * Math.cos(a) - y * Math.sin(a), at[1] + x * Math.sin(a) + y * Math.cos(a), at[2] + z])); }, name, deep + 1);
+        if (!B || B.open) continue;   // (one put in itself isn't put again)
+        B.open = true;
+        const on = plane(en), at = pt(en, 10), [sx, sy, sz] = [41, 42, 43].map(c => val(en, c, 1)), a = rad(val(en, 50)), ca = Math.cos(a), sa = Math.sin(a), cols = clamp(val(en, 70, 1), 1, 500), rows = clamp(val(en, 71, 1), 1, 500), dx = val(en, 44), dy = val(en, 45);
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) draw(B.ents, p => { const x = (p[0] - B.at[0]) * sx + c * dx, y = (p[1] - B.at[1]) * sy + r * dy; return move(on([at[0] + x * ca - y * sa, at[1] + x * sa + y * ca, at[2] + (p[2] - B.at[2]) * sz])); }, name);
+        B.open = false;
       } else if (['3DSOLID', 'BODY', 'REGION', 'SURFACE', 'EXTRUDEDSURFACE', 'SWEPTSURFACE', 'REVOLVEDSURFACE', 'LOFTEDSURFACE', 'NURBSURFACE', 'MESH'].includes(en.type)) unread++;
     }
   };
-  draw(ents, p => p, '', 0);
-  const out = [...parts.values()].filter(p => p.pts.length);
+  draw(ents, p => p, '');
+  const out = [...parts.values()];
   if (!out.length && unread) throw new Error('its solids can’t be read from a DXF: export it as OBJ or glTF');
   return out;
 }
+// A part without what goes through a point the file doesn't give, or not as three numbers one can draw. Whether there is
+// anything in it
+function soundPart(P) {
+  const bad = new Set(), num = v => Math.abs(v) < 1e12;
+  let one = null;
+  P.pts.forEach((p, i) => { if (num(p[0]) && num(p[1]) && num(p[2])) one = one || p; else bad.add(i); });
+  const has = i => i >= 0 && i < P.pts.length && !bad.has(i);
+  for (const k of ['faces', 'lines']) if (!P[k].every(l => l.every(has))) P[k] = P[k].filter(l => l.every(has));
+  P.points = P.points.filter(has);
+  for (const i of bad) P.pts[i] = one;   // (its size is of the others)
+  return !!one;
+}
 function readModel(name, buf) {
-  const ext = (name.split('.').pop() || '').toLowerCase(), text = () => fileText(buf);
-  if (ext === 'obj') return { parts: readObj(text()), up: 'y', unit: 'm' };
-  if (ext === 'stl') return { parts: readStl(buf), up: 'z', unit: 'mm' };
-  if (ext === 'gltf' || ext === 'glb') return { parts: readGltf(buf), up: 'y', unit: 'm' };
-  if (ext === 'dxf') return { parts: readDxf(text()), up: 'z', unit: 'mm' };
+  const ext = (name.split('.').pop() || '').toLowerCase(), of = (parts, up, unit) => ({ parts: parts.filter(soundPart), up, unit });
+  if (ext === 'obj') return of(readObj(fileText(buf)), 'y', 'm');
+  if (ext === 'stl') return of(readStl(buf), 'z', 'mm');
+  if (ext === 'gltf' || ext === 'glb') return of(readGltf(buf), 'y', 'm');
+  if (ext === 'dxf') return of(readDxf(fileText(buf)), 'z', 'mm');
   throw new Error('nouPix reads OBJ, STL, glTF (.glb) and DXF');
 }
 
@@ -328,11 +343,11 @@ const howMany = (n, w) => `${fmtN(n)} ${w}${n === 1 ? '' : 's'}`;
 // What a row gives as it is set: strips, dots
 const rowGives = r => (r.as === 'strips' ? { strips: r.strips, dots: r.dots } : { strips: r.as === 'edges' ? r.edges : [], dots: r.as === 'dots' ? r.points : [] });
 async function import3dDialog(file) {
-  let model;
+  let model, rows;
   if (file.size > 4e6) { toast(`Reading ${file.name}…`); await new Promise(go => setTimeout(go, 60)); }   // (a big one takes a moment)
-  try { model = readModel(file.name, await file.arrayBuffer()); } catch (err) { toast(`${file.name}: not a model nouPix can read (${err.message}).`, 'err'); return; }
+  try { model = readModel(file.name, await file.arrayBuffer()); rows = modelRows(modelShapes(model.parts)); } catch (err) { toast(`${file.name}: not a model nouPix can read (${err.message}).`, 'err'); return; }
   if (!model.parts.length) { toast(`${file.name}: nothing in it to make fixtures of.`, 'warn'); return; }
-  const rows = modelRows(modelShapes(model.parts)), B = boxOf3(model.parts.flatMap(P => { const b = boxOf3(P.pts); return [b.lo, b.hi]; }));
+  const B = boxOf3(model.parts.flatMap(P => { const b = boxOf3(P.pts); return [b.lo, b.hi]; }));
   const opt = { up: model.up, unit: guessUnit(Math.max(...B.hi.map((v, q) => v - B.lo[q])), model.unit) };
   const up = p => (opt.up === 'z' ? [p[0], p[2], -p[1]] : p);
   const unitM = () => MODEL_UNITS.find(u => u[0] === opt.unit)[2];

@@ -1,7 +1,7 @@
 # Cue lists (cues.js, ui-cues.js): the Cues tab, new lists, + Cue recording every zone's scene and level, GO and
 # standby, Back, a cue's actions (a scene with its fade, a level fading, both), a hand on a level during its fade,
-# going on by itself (next, go to a cue), Stop, Space as GO off the stage, the editor, a scene edited after, the
-# column beside the stage, undo (what a cue brought is no step of it) and files (and their repair).
+# going on by itself (next, go to a cue), Stop, Space as GO off the stage, the editor, a scene edited after, the Content
+# tab following it, the column beside the stage, undo (what a cue brought is no step of it) and files (and their repair).
 import os, sys, time, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import start_bridge, CHROME_ARGS, app_error
@@ -62,6 +62,14 @@ try:
           and pg.locator("#dockBody .cuegobtn").is_disabled())
     pg.click("#dockBody .cuebtns button:has-text('Back')"); time.sleep(0.2)
     check("Back: cue 3 on standby again, nothing played", E(f"cueProgress({L}).standby.num") == "3" and E(f"cueProgress({L}).cur.num") == "3")
+
+    # ---------- the Content tab, open meanwhile
+    slid = "(() => { const r = $('#rightBody .layers input[type=range]'), L = project.zones[0].layers[0], was = L.opacity; r.value = '0.35'; r.dispatchEvent(new Event('input', { bubbles: true })); const now = L.opacity; L.opacity = was; return now; })()"
+    E("(() => { ui.zone = project.zones[0].id; ui.layer = null; ui.rightTab = 'content'; renderRight(); })()"); E(f"cueGo({L}, {L}.cues[1])"); time.sleep(0.2)
+    check("the Content tab follows a GO: its sliders move what the cue brought", zone(0)[0] == sc(0, 1) and E(slid) == 0.35, zone(0))
+    E("(() => { window._r = $('#rightBody .layers input[type=range]'); _r.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); })()"); E(f"cueGo({L}, {L}.cues[2])"); time.sleep(0.2); held = E("_r.isConnected")
+    E("_r.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))"); time.sleep(0.2)
+    check("…a slider held stays under the hand, the tab following once it is let go", held and not E("_r.isConnected") and zone(0)[0] == sc(0, 2) and E(slid) == 0.35, [held, zone(0)])
 
     # ---------- fades: a level, a scene
     E(f"(() => {{ const c = {L}.cues[0]; c.actions = [newCueAction('{Z[1]}', {{ level: 1, fade: 1.2 }})]; project.zones[1].opacity = 0; commit(); cueGo({L}, c); }})()"); time.sleep(0.6)
@@ -192,6 +200,9 @@ try:
     E(f"deleteCue({L}, {L}.cues[0])"); time.sleep(0.2)
     E("undo()"); time.sleep(0.3)
     check("a cue deleted comes back with undo", E(f"project.cueLists[0].cues.length") == n)
+    acts = lambda: E("project.cueLists[0].cues.flatMap(c => c.actions).map(a => [a.zone, a.scene || ''])"); a = acts(); z, s = next(x for x in a if x[1])
+    E(f"(() => {{ const z = zoneById('{z}'); deleteScene(z, z.scenes.find(s => s.id === '{s}')); }})()"); time.sleep(0.2); b = acts(); t = pg.locator("#toasts .toast").last.inner_text(); E("undo()"); time.sleep(0.2)
+    check("a scene deleted: the cues let go of it at once, and it says how many; undone, they have it back", b == [[x, '' if [x, y] == [z, s] else y] for x, y in a] and f"also from {a.count([z, s])} cue" in t and acts() == a, [a, b, t])
     saved = json.loads(E("serialize()"))
     check("cue lists are saved in the project", len(saved["cueLists"]) == 1 and len(saved["cueLists"][0]["cues"]) == n)
     bad = {"name": "B", "zones": [{"id": "z1", "name": "Z", "scenes": [{"id": "s1", "name": "S", "layers": []}]}],

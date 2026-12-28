@@ -884,27 +884,41 @@ def parse_mdns(d):
     return out
 
 
+def setting(o, path):
+    """What a device's settings say at a path ("if.live.dmx"); None when there is nothing."""
+    for k in path.split("."):
+        o = o.get(k) if isinstance(o, dict) else None
+    return o
+
+
+def setting_int(o, path, most, usual):
+    """A whole number of them, from 0 to the most it can be, whatever the device says; usual when it says none."""
+    try:
+        return max(0, min(most, int(setting(o, path))))
+    except (TypeError, ValueError, OverflowError):
+        return usual
+
+
 def wled_node(ip, info, cfg):
     """A WLED's settings as a node, like an ArtPoll reply: its universes as nouPix counts them (from 0, sACN's one
     lower), and what the page needs to make a controller of it (LED count, channels per LED, start address)."""
-    live = ((cfg.get("if") or {}).get("live") or {}) if isinstance(cfg, dict) else {}
-    dmx = live.get("dmx") or {}
-    port = int(live.get("port") or 5568)
-    proto = WLED_PROTOS.get(port, "sacn" if port == 5568 else "artnet")
-    leds = int(((info.get("leds") or {}).get("count")) or 0)
+    proto = WLED_PROTOS.get(setting_int(cfg, "if.live.port", 65535, 5568) or 5568, "artnet")
+    leds = setting_int(info, "leds.count", 65535, 0)
     # its universe as WLED shows it: Art-Net's can be 0 (and is at first), so 0 is a universe, not a missing one
-    uni = int(dmx["uni"]) if dmx.get("uni") is not None else 1
-    addr, mode = int(dmx.get("addr") or 1), int(dmx.get("mode") if dmx.get("mode") is not None else 4)
+    uni = setting_int(cfg, "if.live.dmx.uni", 63999, 1)
+    start = addr = setting_int(cfg, "if.live.dmx.addr", 512, 1) or 1
+    mode, on = setting_int(cfg, "if.live.dmx.mode", 255, 4), setting(cfg, "if.live.en")
+    receiving = on is None or bool(on)
     first = max(0, uni - 1) if proto == "sacn" else uni   # nouPix counts universes from 0 as Art-Net does
     cpl, per = WLED_PIXEL_MODES.get(mode, (3, 170))
     if proto == "ddp":   # DDP says what the pixels are itself: WLED's DMX mode doesn't apply, its LEDs do
-        cpl, per, mode, addr = (4 if (info.get("leds") or {}).get("rgbw") else 3), 0, 4, 1
+        cpl, per, mode, addr = (4 if setting(info, "leds.rgbw") else 3), 0, 4, 1
     if mode == 5:
         addr += 1   # the dimmer takes the first channel
     in_first = max(0, (513 - addr) // cpl)
     count = 1 + (max(0, leds - in_first) + per - 1) // per if leds and per else 1
     notes = []
-    if not live.get("en", True):
+    if not receiving:
         notes.append("Receiving is off in WLED (Sync Interfaces, Realtime: Receive UDP realtime).")
     if proto == "ddp":
         pass
@@ -913,7 +927,7 @@ def wled_node(ip, info, cfg):
     elif mode == 5:
         notes.append("Dimmer + Multi RGB: the first channel is WLED's dimmer.")
     led_text = "%d LED%s, %s" % (leds, "" if leds == 1 else "s", "RGBW" if cpl == 4 else "RGB")
-    where = "DDP" if proto == "ddp" else "%s universe %d from channel %d" % ({"sacn": "sACN", "artnet": "Art-Net"}[proto], uni, int(dmx.get("addr") or 1))
+    where = "DDP" if proto == "ddp" else "%s universe %d from channel %d" % ({"sacn": "sACN", "artnet": "Art-Net"}[proto], uni, start)
     return {
         "ip": ip, "from": ip, "shortName": str(info.get("name") or "WLED")[:40], "longName": "WLED " + str(info.get("ver") or ""),
         "report": " ".join([led_text + ", " + where + "."] + notes), "ports": 1,
@@ -921,7 +935,7 @@ def wled_node(ip, info, cfg):
         "mac": ":".join(re.findall("..", str(info.get("mac") or "").lower())) if info.get("mac") else "",
         "bindIndex": -1, "sacn": proto == "sacn", "canSwitch": True, "seen": time.time(),
         "wled": {"proto": proto, "leds": leds, "chPx": cpl, "universe": first, "address": addr, "mode": mode,
-                 "multicast": bool(live.get("mc")), "receiving": bool(live.get("en", True)), "pixels": mode in WLED_PIXEL_MODES},
+                 "multicast": bool(setting(cfg, "if.live.mc")), "receiving": receiving, "pixels": mode in WLED_PIXEL_MODES},
     }
 
 

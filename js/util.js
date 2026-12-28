@@ -190,6 +190,8 @@ const icon = name => svgEl(ICONS[name]);
 // so the file opens instead of stopping the app; complete files come through unchanged.
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const isId = v => (typeof v === 'string' && v !== '') || (typeof v === 'number' && isFinite(v));
+// a word that names something in a table (never what every object has: 'constructor')
+const isOneOf = (table, k) => typeof k === 'string' && Object.hasOwn(table, k);
 // a finite number, or a string holding one; anything else gets the default
 const numOr = (v, d) => (typeof v === 'number' ? (isFinite(v) ? v : d) : typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : d);
 

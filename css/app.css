@@ -430,7 +430,7 @@ body.touchwin { height: 100vh; margin: 0; background: var(--pad); overflow: hidd
 .ctrl-edit { overflow: auto; display: flex; flex-direction: column; min-width: 0; --cap: 840px; }
 /* On a wide dock (the right panel folded) the settings, the outputs and their fixtures keep one width, so the usage
    meters, the bin and Fold all line up with the fixture rows; the bars behind them still run the whole width */
-.ctrl-edit .ctrl-fields, .ctrl-edit .outbar, .ctrl-edit .outhead, .ctrl-edit .outlist { padding-right: max(12px, calc(100% - var(--cap))); }
+.ctrl-edit .ctrl-fields, .ctrl-edit .outhead, .ctrl-edit .outlist { padding-right: max(12px, calc(100% - var(--cap))); }
 .ctrl-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg1); }
 .ctrl-fields .f { display: grid; gap: 3px; }
 .onsw { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 8px; border-radius: 0; border: 1px solid var(--line2); background: var(--bg2); color: var(--muted); font: 600 10.5px var(--mono); letter-spacing: .12em; cursor: pointer; min-width: 80px; justify-content: flex-start; transition: border-color .15s, color .15s; }
@@ -453,14 +453,9 @@ body.touchwin { height: 100vh; margin: 0; background: var(--pad); overflow: hidd
 .outrow { border-bottom: 1px solid var(--line); }
 .outrow.drop { background: var(--sel-soft); outline: 1px dashed var(--accent); outline-offset: -2px; }
 .outhead { display: grid; grid-template-columns: 14px 52px 108px minmax(0,1fr) 170px; align-items: center; gap: 8px; padding: 5px 12px; min-height: 34px; cursor: pointer; position: sticky; top: 0; z-index: 1; background: var(--bg1); }
-/* stays on screen above the outputs while the controller's settings scroll away */
-.outbar { position: relative; z-index: 2; height: 33px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 .outhead .fold { color: var(--text2); display: flex; align-items: center; }
-.outhead .fold svg, .outbar .chev svg { width: 10px; height: 10px; transition: transform .12s; }
-.outhead .fold.shut svg, .outbar .chev.shut svg { transform: rotate(-90deg); }
-.outbar .chev { display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 4px 0 2px; border: 0; background: none; color: var(--text2); cursor: pointer;
-  font: 600 9.5px var(--label); letter-spacing: .14em; text-transform: uppercase; }
-.outbar .chev:hover { color: var(--text); }
+.outhead .fold svg { width: 10px; height: 10px; transition: transform .12s; }
+.outhead .fold.shut svg { transform: rotate(-90deg); }
 .outhead.uni { grid-template-columns: 14px 52px auto minmax(0,1fr) 170px; }
 .outhead.uni .octl { flex-wrap: nowrap; gap: 8px; }
 .outhead .spinnum .inp, .outhead .spinnum > input { width: 66px; }
@@ -471,7 +466,6 @@ body.touchwin { height: 100vh; margin: 0; background: var(--pad); overflow: hidd
 .spinnum .inp input { height: 26px; }
 .spinnum .spin { width: 18px; }
 .spinnum .spin .btn { height: 13px; }
-.outbar .folds { display: flex; gap: 2px; }
 /* a controller's settings: the device on one line, the rest as sentences under it; what is set once behind ⋯ */
 .ctrl-fields .ipbox { display: inline-flex; }
 .ctrl-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg1); }
@@ -487,11 +481,9 @@ body.touchwin { height: 100vh; margin: 0; background: var(--pad); overflow: hidd
 .ctrl-line .sep { width: 1px; height: 18px; background: var(--line2); margin: 0 4px; }
 .ctrl-line select { width: auto; min-width: 110px; height: 26px; flex: none; }
 .ctrl-line .checkrow { margin-left: 6px; white-space: nowrap; }
-.ctrl-line .addrin { width: 120px; height: 26px; font-family: var(--mono); font-size: 12px; }
 .ctrl-edit .ctrl-line { padding-right: max(12px, calc(100% - var(--cap))); }
 /* the controller's settings lines may run wider than its outputs, so the patch mode stays beside the protocol */
 .ctrl-edit .ctrl-fields, .ctrl-edit .ctrl-line { padding-right: max(12px, calc(100% - 1120px)); }
-.outbar .folds .li { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: square; stroke-linejoin: miter; }
 .outhead .on { font-weight: 600; font-size: 12px; }
 .outhead .ur { display: grid; position: relative; padding-left: 13px; font-family: var(--mono); font-size: 10.5px; line-height: 1.35; white-space: nowrap; }
 .outhead .ur b { font-weight: 400; color: var(--text); }
@@ -544,10 +536,6 @@ body.touchwin { height: 100vh; margin: 0; background: var(--pad); overflow: hidd
 .pmode p { margin: 0; color: var(--text2); }
 .pmode p.seen { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .phelp .mb > .note { margin: 12px 0 0; color: var(--muted); }
-.pways { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 10px; }
-.pways th { text-align: left; font: 600 9.5px var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 5px 8px; border-bottom: 1px solid var(--line2); }
-.pways td { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--text2); vertical-align: top; }
-.pways td:nth-child(2) { color: var(--text); white-space: nowrap; }
 /* an output's own count, its first universe, its universes or its start, on its line */
 .outhead .omid { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; overflow: hidden; }
 .outhead .octl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; cursor: default; min-width: 0; }
@@ -555,13 +543,11 @@ body.touchwin { height: 100vh; margin: 0; background: var(--pad); overflow: hidd
 .outhead .octl input.ulist { width: 130px; font-family: var(--mono); font-size: 11.5px; }
 .outhead .octl .olab { color: var(--muted); font-size: 11px; }
 .outhead .octl .gbtn { height: 22px; padding: 0 4px; }
-.outrow.mfree { border-bottom: 0; }
-.outrow.mfree.drop .ph { color: var(--text); }
 .ctrl.drop { background: var(--sel-soft); outline: 1px dashed var(--accent); outline-offset: -2px; }
 .outlist .ph { padding: 2px 0 2px; color: var(--muted); font-size: 12px; font-style: italic; }
 /* columns like a table: the name takes the room left, pixels, address and buttons line up under each other */
 /* each fixture is a box you can grab: drag it to reorder, or use ↑ ↓ */
-.prow { display: grid; grid-template-columns: 8px 18px 8px minmax(60px, 1fr) 44px 108px 44px 20px; justify-content: start; align-items: center; column-gap: 7px; height: 26px; padding: 0 4px 0 6px; font-size: 12px; cursor: grab; background: var(--bg3); border: 1px solid var(--line2); border-radius: 0; }
+.prow { display: grid; grid-template-columns: 8px 18px 8px minmax(60px, 1fr) 44px 108px 44px 20px; justify-content: start; align-items: center; column-gap: 7px; height: 26px; content-visibility: auto; padding: 0 4px 0 6px; font-size: 12px; cursor: grab; background: var(--bg3); border: 1px solid var(--line2); border-radius: 0; }
 .prow:active { cursor: grabbing; }
 .prow[hidden], .outrow[hidden] { display: none; }
 .prow .pgrip { width: 6px; height: 12px; opacity: .45; background-image: radial-gradient(currentColor 1px, transparent 1.2px); background-size: 3px 3px; color: var(--text2); }
@@ -739,7 +725,7 @@ body.touchwin { height: 100vh; margin: 0; background: var(--pad); overflow: hidd
 /* A scene, and a playlist's step: the logo's two 45° cuts, top left and bottom right. The edge and the fill are two
    layers clipped to that shape (::before, ::after), so outlines and tags around the tile are not clipped. --edge,
    --fill and --tag (the zone's colour, when it has one) set them; --cut is the size of the cuts. */
-.scene { position: relative; flex: none; width: 128px; height: 54px; box-sizing: border-box; padding: 6px 4px 6px 9px; cursor: pointer; display: grid; grid-template-rows: auto 1fr; user-select: none; overflow: hidden; isolation: isolate; --cut: 8px; }
+.scene { position: relative; flex: none; width: 128px; height: 54px; box-sizing: border-box; padding: 6px 4px 6px 9px; cursor: pointer; display: grid; grid-template-rows: auto 1fr; user-select: none; overflow: hidden; isolation: isolate; --cut: 8px; content-visibility: auto; }   /* (hundreds of scenes: only the ones in view are laid out and drawn) */
 .scene::before, .pstep:not(.add)::before { content: ''; position: absolute; inset: 0; z-index: -2; background: var(--edge, var(--line2));
   clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
 .scene::after, .pstep:not(.add)::after { content: ''; position: absolute; inset: 1px; z-index: -1; background: var(--fill, var(--bg3)); box-shadow: inset 3px 0 0 var(--tag, transparent);

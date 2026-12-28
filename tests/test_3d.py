@@ -244,7 +244,14 @@ try:
     ev("undo()"); frame()
     ev("() => { project.fixtures.push(newFixture('dot', { id: 'DOT', cx: 500, cy: 300, size: 10, t3: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } })); ui.sel = new Set(['DOT']); markGeom(); rebuildGeometry(); onSelection(); }"); frame(); frame()
     check("a dot has nothing to turn: arrows only", rings() == [] and ev("handles3.filter(h => h.kind === 'axis').length") >= 2)
-    ev("() => { project.fixtures = project.fixtures.filter(f => f.id !== 'DOT'); ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); VIEW('iso'); fit3d(); }"); frame()
+    # a drawing that lies flat: a handle of it pressed and let go changes nothing, dragged it is placed in space
+    h1 = ev("hist.idx"); ev("() => { project.fixtures = project.fixtures.filter(f => f.id !== 'DOT'); addFixture(newFixture('circle', { id: 'FLAT', name: 'Flat', cx: 500, cy: 300, r: 60, pixels: 30 })); fit3d(); }"); frame(); frame()
+    was = [ev("serialize()"), ev("hist.idx")]; x, y = ev("(() => { const h = handles3.find(h => h.kind === 'point'); return [h.x, h.y]; })()")
+    pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.up(); frame(); pressed = [ev("serialize()"), ev("hist.idx")]
+    pg.mouse.move(r0[0] + x, r0[1] + y); pg.mouse.down(); pg.mouse.move(r0[0] + x + 40, r0[1] + y + 5, steps=4); pg.mouse.up(); frame()
+    check("a handle pressed and let go changes nothing; dragged, the drawing is placed in space, one step of undo", pressed == was and ev("[has3(fxById('FLAT')), fxById('FLAT').r > 60, hist.idx]") == [True, True, was[1] + 1], ev("[has3(fxById('FLAT')), fxById('FLAT').r, hist.idx]"))
+    ev("h => { while (hist.idx > h) undo(); }", h1)
+    ev("() => { ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); markGeom(); rebuildGeometry(); onSelection(); VIEW('iso'); fit3d(); }"); frame()
     ev("ui.rightTab = 'content'; renderRight()"); pg.wait_for_timeout(200)
     check("the Content tab's Mapping: a list with its small pictures, then the canvas beside the rig in its light", pg.locator('#rightBody .mapsel > svg').count() == 1 and pg.locator('#mapping option svg').count() == 4 and pg.locator('#rightBody .mapprev canvas:visible').count() == 1
           and ev("(() => { const c = $('#rightBody .mapprev canvas'), d = c.getContext('2d').getImageData(c.width / 2 + 4, 0, c.width / 2 - 4, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 120) n++; return n; })()") > 50)

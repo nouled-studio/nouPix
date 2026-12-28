@@ -30,7 +30,7 @@ let legacyGamma = 1;
 function fixFixture(f, i, ids) {
   const fields = FIXTURE_FIELDS[f.type];
   for (const [k, d] of Object.entries(fields)) {
-    if (typeof d === 'number') f[k] = numOr(f[k], d);
+    if (typeof d === 'number') f[k] = clamp(numOr(f[k], d), -MAX_FAR, MAX_FAR);
     else if (typeof d === 'string') { if (typeof f[k] !== 'string') f[k] = d; }
     else if (!(k in f)) f[k] = JSON.parse(JSON.stringify(d));
   }
@@ -47,11 +47,11 @@ function fixFixture(f, i, ids) {
   if (f.type === 'circle' && 'rot' in f) { const r = numOr(f.rot, 0); if (r) f.rot = r; else delete f.rot; }   // an oval turned
   if (f.type !== 'path') delete f.each;
   if (f.type === 'path') {
-    const P = Array.isArray(f.pts) && f.pts.every(v => typeof v === 'number' && isFinite(v)) ? f.pts : (Array.isArray(f.pts) ? f.pts : []).map(v => numOr(v, NaN)).filter(isFinite);
+    const P = Array.isArray(f.pts) && f.pts.every(isPlace) ? f.pts : (Array.isArray(f.pts) ? f.pts : []).map(v => numOr(v, NaN)).filter(isFinite).map(v => clamp(v, -MAX_FAR, MAX_FAR));
     if (P.length % 2) P.pop();
     f.pts = P.length >= 2 ? P : [0, 0, 100, 0];
     const H = f.ctl;
-    if (!(Array.isArray(H) && H.length === f.pts.length * 2 && H.every(v => typeof v === 'number' && isFinite(v)) && H.some(v => v !== 0))) delete f.ctl;
+    if (!(Array.isArray(H) && H.length === f.pts.length * 2 && H.every(isPlace) && H.some(v => v !== 0))) delete f.ctl;
     if (f.each === true) { f.pixels = f.pts.length / 2; f.closed = false; delete f.ctl; } else delete f.each;   // a pixel at each point
   }
   f.id = uniqueId(isId(f.id) ? String(f.id) : null, ids);   // ids are text, as the list and patch panel hold them
@@ -141,14 +141,14 @@ function fixCueLists(list, zones) {
       id: uniqueId(c.id, cueIds), num: c.num != null && String(c.num).trim() ? String(c.num).trim().slice(0, 12) : String(j + 1),
       name: typeof c.name === 'string' ? c.name : '',
       actions: (Array.isArray(c.actions) ? c.actions : []).filter(a => isObj(a) && zs.has(a.zone)).map(a => {
-        const fade = clamp(numOr(a.fade, 2), 0, 3600);
+        const fade = clamp(numOr(a.fade, 2), 0, 3600), lv = numOr(a.level, null), level = lv == null ? null : clamp(lv, 0, 1);
         if (a.kind === 'param') {
           const v = a.value, ok = typeof v === 'boolean' || (typeof v === 'number' && isFinite(v)) || (Array.isArray(v) && v.length && v.length <= 4 && v.every(x => typeof x === 'number' && isFinite(x)));
           return typeof a.src === 'string' && a.src && typeof a.ctl === 'string' && a.ctl && ok ? { zone: a.zone, kind: 'param', src: a.src, ctl: a.ctl, value: v, fade } : null;
         }
-        if (a.kind === 'stop') return { zone: a.zone, kind: 'stop', fade, level: a.level == null || !isFinite(a.level) ? null : clamp(+a.level, 0, 1) };
+        if (a.kind === 'stop') return { zone: a.zone, kind: 'stop', fade, level };
         return { zone: a.zone, kind: 'scene', scene: zs.get(a.zone).scenes.some(sc => sc.id === a.scene) ? a.scene : '',
-          level: a.level == null || !isFinite(a.level) ? null : clamp(+a.level, 0, 1), fade };
+          level, fade };
       }).filter(Boolean).filter(function (a) {
         // One scene played or stopped per zone in a cue (the first); controls set on it too
         if (a.kind === 'param') return true;
@@ -185,9 +185,9 @@ function fixCurves(list) {
   }).filter(Boolean);
 }
 // The audio's markers: a time, a name and a colour (one of TAGS, or none)
-function fixMarkers(list, length) {
+function fixMarkers(list) {
   const ids = new Set();
-  return (Array.isArray(list) ? list : []).filter(m => isObj(m) && isFinite(+m.t)).map(m => ({ id: uniqueId(m.id, ids), t: clamp(+m.t, 0, length),
+  return (Array.isArray(list) ? list : []).filter(m => isObj(m) && isFinite(+m.t)).map(m => ({ id: uniqueId(m.id, ids), t: clamp(+m.t, 0, 36000),
     name: typeof m.name === 'string' ? m.name.slice(0, 60) : '', color: isTag(m.color) ? m.color : '' })).sort((a, b) => a.t - b.t);
 }
 function fixTimelines(list, zones) {
@@ -218,7 +218,7 @@ function fixTimelines(list, zones) {
     const L = isObj(T.loop) ? T.loop : {}, a = clamp(numOr(L.a, 0), 0, length), b = clamp(numOr(L.b, Math.min(8, length)), 0, length);
     // its audio tracks (one, T.audio, before 1.6.2: from the start, the whole file)
     const audios = (Array.isArray(T.audios) ? T.audios : isObj(T.audio) ? [T.audio] : []).filter(A => isObj(A) && typeof A.name === 'string').map(A => {
-      const o = { id: uniqueId(A.id, clipIds), name: A.name, start: clamp(numOr(A.start, 0), 0, length), trim: clamp(numOr(A.trim, 0), 0, 36000), dur: clamp(numOr(A.dur, length), 0.1, 36000), vol: clamp(numOr(A.vol, 1), 0, 1) };
+      const o = { id: uniqueId(A.id, clipIds), name: A.name, start: clamp(numOr(A.start, 0), 0, 36000), trim: clamp(numOr(A.trim, 0), 0, 36000), dur: clamp(numOr(A.dur, length), 0.1, 36000), vol: clamp(numOr(A.vol, 1), 0, 1) };
       if (typeof A.media === 'string' && /^[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(A.media)) o.media = A.media;
       if (A.mute === true) o.mute = true;
       const curves = fixCurves(A.curves).filter(cv => cv.kind === 'level');
@@ -226,7 +226,7 @@ function fixTimelines(list, zones) {
       return o;
     });
     return { id: uniqueId(T.id, ids), name: typeof T.name === 'string' && T.name ? T.name : 'Timeline ' + (i + 1), length, audios,
-      grid: T.grid === 'bars' ? 'bars' : 'sec', bpm: clamp(numOr(T.bpm, 120), 20, 300), beat0: clamp(numOr(T.beat0, 0), 0, 60), markers: fixMarkers(T.markers, length),
+      grid: T.grid === 'bars' ? 'bars' : 'sec', bpm: clamp(numOr(T.bpm, 120), 20, 300), beat0: clamp(numOr(T.beat0, 0), 0, 60), markers: fixMarkers(T.markers),
       loop: { mode: ['off', 'all', 'region'].includes(L.mode) ? L.mode : 'off', a: Math.min(a, b), b: Math.max(b, Math.min(a, b) + 0.1) }, tracks, lanes,
       ...(fixTile(T.tile, zs) ? { tile: fixTile(T.tile, zs) } : {}) };
   });
@@ -250,7 +250,7 @@ function hydrate(p) {
   legacyGamma = clampGamma(out.settings.gamma);
   legacyProtocol = isObj(p.settings) && p.settings.protocol === 'sacn' ? 'sacn' : 'artnet';
   const fxIds = new Set(), ctrlIds = new Set();
-  out.fixtures = (Array.isArray(p.fixtures) ? p.fixtures : []).filter(f => isObj(f) && TYPE_LABEL[f.type]).map((f, i) => fixFixture(f, i, fxIds));
+  out.fixtures = (Array.isArray(p.fixtures) ? p.fixtures : []).filter(f => isObj(f) && isOneOf(TYPE_LABEL, f.type)).map((f, i) => fixFixture(f, i, fxIds));
   out.controllers = (Array.isArray(p.controllers) ? p.controllers : []).filter(isObj).map((c, i) => fixController(c, i, ctrlIds));
   const grpIds = new Set();
   for (const f of out.fixtures) { if (isId(f.group)) f.group = String(f.group); else delete f.group; }
@@ -270,7 +270,7 @@ function hydrate(p) {
     if ('rate' in s) s.rate = numOr(s.rate, 1);
     if (s.kind === 'video') fixVideoOptions(s);
     if (!(typeof s.media === 'string' && /^[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(s.media)) || !['image', 'video'].includes(s.kind)) delete s.media;   // its file in the media library
-    if (s.kind === 'stream') { if (!STREAM_PROTOS[s.proto]) s.proto = 'ndi'; s.stream = typeof s.stream === 'string' ? s.stream : ''; s.hq = s.hq === true; }
+    if (s.kind === 'stream') { if (!isOneOf(STREAM_PROTOS, s.proto)) s.proto = 'ndi'; s.stream = typeof s.stream === 'string' ? s.stream : ''; s.hq = s.hq === true; }
   }
   out.sources = builtins.concat(custom);
   if (!Array.isArray(p.zones)) { // 0.2 and older: one set of layers and scenes for the whole canvas
@@ -292,7 +292,7 @@ function hydrate(p) {
     if (!isId(L.id)) L.id = uid();
     if (!known.has(L.src)) L.src = null;
     if (!BLENDS.some(b => b[0] === L.blend)) L.blend = 'alpha';
-    L.opacity = isFinite(L.opacity) ? clamp(+L.opacity, 0, 1) : 1;
+    L.opacity = clamp(numOr(L.opacity, 1), 0, 1);
     if (!L.params || typeof L.params !== 'object') L.params = {};
     // the controls it keeps its own value for, instead of following a macro: lists of names, per effect
     if (isObj(L.own)) {
@@ -328,17 +328,21 @@ function hydrate(p) {
     z.scenes = fixScenes(z.scenes);
     let onOpen = false;   // one scene per zone plays when the project opens
     for (const sc of z.scenes) { if (sc.onOpen === true && !onOpen) onOpen = true; else delete sc.onOpen; }
-    z.opacity = isFinite(z.opacity) ? clamp(+z.opacity, 0, 1) : 1;
+    z.opacity = clamp(numOr(z.opacity, 1), 0, 1);
     // a zone from a file without it shows black where it is see-through, as it always did: the show looks the same
     z.through = isObj(zn) && zn.through === true;
     if (!z.scenes.some(sc => sc.id === z.scene)) z.scene = null;
     z.playlists = fixPlaylists(z.playlists, z.scenes);
     z.macros = isObj(zn) && isObj(zn.macros) ? zn.macros : null;   // repaired below, with All zones'
-    z.space = fixSpace(isObj(zn) && isObj(zn.space) ? zn.space : p.space);   // kept only when it is one from space
+    // its mapping now, kept only when it is one from space, and how the others it has had are set. Which one each scene uses: in
+    // the first files with 3D they had none of their own, the zone's was theirs; then each kept how it was set too (the first
+    // one's is the zone's)
+    const zs = isObj(zn) ? zn : {}, own = z.scenes.some(sc => 'space' in sc), seen = new Set();
+    z.space = fixSpace(isObj(zs.space) ? zs.space : p.space);
+    z.spaces = [z.space, ...(Array.isArray(zs.spaces) ? zs.spaces : []), ...z.scenes.map(sc => sc.space)].filter(isObj).map(fixSpace).filter(s => isTuned(s) && !seen.has(mapKey(s)) && seen.add(mapKey(s)) && !sameSpace(s, z.space));
+    for (const sc of z.scenes) if (own ? 'space' in sc : mapped(z)) sc.space = whichSpace(own ? isObj(sc.space) && fixSpace(sc.space) : z.space);
     if (!mapped(z)) delete z.space;
-    // each scene's mapping: in the first files with 3D they had none of their own, the zone's was theirs
-    const own = z.scenes.some(sc => 'space' in sc);
-    for (const sc of z.scenes) if (own ? 'space' in sc : mapped(z)) { const s = own ? sc.space : z.space; sc.space = mapped({ space: isObj(s) ? fixSpace(s) : null }) ? fixSpace(s) : null; }
+    if (!z.spaces.length) delete z.spaces;
     clampZone(z, out.settings);
     return z;
   });
@@ -423,11 +427,13 @@ function restore(s, at = null) {
   // each zone's too; a zone that goes with this keeps them for when it comes back, one that comes back takes them
   for (const z of project.zones) if (!p.zones.some(x => x.id === z.id)) keepGoneMacros(z);
   for (const z of p.zones) { const m = (before.get(z.id) || {}).macros || goneMacros.get(z.id); if (m) z.macros = m; }
+  const lit = new Map(project.fixtures.map(f => [f.id, f]));   // (the LEDs stay lit until the next frame)
+  for (const f of p.fixtures) { const o = lit.get(f.id); if (o) { f._col = o._col; f._disp = o._disp; } }
   project = p;
   tlAgain();
   ui.selRot = null;   // a selection's turned frame belonged to the geometry being replaced
   ui.sel = new Set([...ui.sel].filter(id => fxById(id)));
-  markGeom(); markPatch(); rebuildGeometry();
+  markGeom(); markPatch(); ensurePatch();
   renderAll(); saveSoon();
   remoteChanged();   // an undo is a change for the other devices too
 }
@@ -473,7 +479,7 @@ const saveSoon = debounce(() => {
 // (it is also an event handler and a form's onCommit) redraws them.
 function commit(o) {
   pushHistory();
-  if (!(o && o.lists === false)) { renderFxList(); renderDock(); }
+  if (!(o && o.lists === false)) { ensurePatch(); renderFxList(); renderDock(); }   // (the patch first: they are drawn once, with it)
   saveSoon();
 }
 // A change still on its way (a slider, a field, a scene picked): its step of undo once nothing more has come for a moment, or
@@ -682,7 +688,7 @@ function exportCSV() {
 
 /* ---------- SVG import ---------- */
 async function importSvg(file, opt) {
-  const text = await file.text();
+  const text = fileText(await file.arrayBuffer());
   if (opt.guide) { project.guide = { src: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))), name: file.name }; loadGuide(); ui.showGuide = true; $('#vGuide').checked = true; }
   if (!opt.fixtures) { commit(); return; }
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
@@ -690,7 +696,10 @@ async function importSvg(file, opt) {
   if (!root || root.nodeName.toLowerCase() !== 'svg') { toast('That file is not a readable SVG.', 'err'); return; }
   const live = document.importNode(root, true);
   const vbAttr = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
-  let vb = vbAttr.length === 4 && vbAttr.every(isFinite) ? { x: vbAttr[0], y: vbAttr[1], w: vbAttr[2], h: vbAttr[3] } : { x: 0, y: 0, w: parseFloat(root.getAttribute('width')) || 1000, h: parseFloat(root.getAttribute('height')) || 1000 };
+  let vb = vbAttr.length === 4 && vbAttr.every(isFinite) && vbAttr[2] > 0 && vbAttr[3] > 0 ? { x: vbAttr[0], y: vbAttr[1], w: vbAttr[2], h: vbAttr[3] } : { x: 0, y: 0, w: Math.max(0, parseFloat(root.getAttribute('width'))) || 1000, h: Math.max(0, parseFloat(root.getAttribute('height'))) || 1000 };
+  // it is measured in the page: nothing in it may run there
+  for (const el of live.querySelectorAll('script, foreignObject')) el.remove();
+  for (const el of [live, ...live.querySelectorAll('*')]) for (const a of [...el.attributes]) if (/^on/i.test(a.name)) el.removeAttribute(a.name);
   live.setAttribute('width', vb.w); live.setAttribute('height', vb.h);
   live.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   const host = h('div', { style: { position: 'fixed', left: '-20000px', top: '0', width: '1px', height: '1px', overflow: 'hidden', visibility: 'hidden' } }, live);
@@ -764,7 +773,7 @@ function classifyShape(P, pitch, label) {
       for (let i = 1; i < n; i++) { let d = ang(i) - ang(i - 1); d = wrap180(d); sweep += d; }
       const full = closed || Math.abs(sweep) > 355;
       const f = newFixture('circle', { cx, cy, r, start: wrap360(ang(0)), sweep: full ? 360 : Math.abs(sweep), ccw: sweep < 0 });
-      f.pixels = Math.max(3, Math.round(fixtureLength(f) / pitch) + (full ? 0 : 1));
+      f.pixels = clamp(Math.round(fixtureLength(f) / pitch) + (full ? 0 : 1), 3, MAX_FX_PIXELS);
       if (label) f.name = label;
       return f;
     }
@@ -780,7 +789,7 @@ function classifyShape(P, pitch, label) {
         let turn = 0;
         for (let i = 1; i < n; i++) { let d = ang(i) - ang(i - 1); d = wrap180(d); turn += d; }
         const f = newFixture('circle', { cx: ox, cy: oy, r: rx, ry, start: wrap360(ang(0)), sweep: 360, ccw: turn < 0 });
-        f.pixels = Math.max(3, Math.round(fixtureLength(f) / pitch));
+        f.pixels = clamp(Math.round(fixtureLength(f) / pitch), 3, MAX_FX_PIXELS);
         if (label) f.name = label;
         return f;
       }
@@ -793,7 +802,7 @@ function classifyShape(P, pitch, label) {
     for (let i = 0; i < n; i++) dev = Math.max(dev, distSeg(P[2 * i], P[2 * i + 1], x0, y0, xN, yN));
     if (dev < Math.max(0.5, chord * 0.01) && len < chord * 1.02) {
       const f = newFixture('line', { x1: x0, y1: y0, x2: xN, y2: yN });
-      f.pixels = Math.max(2, Math.round(chord / pitch) + 1);
+      f.pixels = clamp(Math.round(chord / pitch) + 1, 2, MAX_FX_PIXELS);
       if (label) f.name = label;
       return f;
     }
@@ -804,7 +813,7 @@ function classifyShape(P, pitch, label) {
   for (let i = 0; i < n - (closed ? 1 : 0); i += step) pts.push(P[2 * i], P[2 * i + 1]);
   if (!closed && (pts[pts.length - 2] !== xN || pts[pts.length - 1] !== yN)) pts.push(xN, yN);
   const f = newFixture('path', { pts, closed });
-  f.pixels = Math.max(2, Math.round(len / pitch) + (closed ? 0 : 1));
+  f.pixels = clamp(Math.round(len / pitch) + (closed ? 0 : 1), 2, MAX_FX_PIXELS);
   if (label) f.name = label;
   return f;
 }

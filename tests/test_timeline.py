@@ -85,6 +85,10 @@ try:
     check("…in a gap: the zone dark", zone()[1] == 0, zone())
     E(f"tlSeek({T}, 3.5)"); time.sleep(0.1)
     check("…in a fade-out into a gap: the level going down", zone() == [sc(0, 1), 0.5], zone())
+    slid = "(() => { const r = $('#rightBody .layers input[type=range]'), L = project.zones[0].layers[0], was = L.opacity; r.value = '0.35'; r.dispatchEvent(new Event('input', { bubbles: true })); const now = L.opacity; L.opacity = was; return now; })()"
+    E("(() => { ui.zone = project.zones[0].id; ui.layer = null; ui.rightTab = 'content'; renderRight(); })()"); seen = []
+    for at in (3.2, 1): E(f"tlSeek({T}, {at})"); time.sleep(0.2); seen.append([zone()[0], E(slid)])
+    check("the Content tab open: it follows the clip under the playhead, its sliders moving what plays", seen == [[sc(0, 1), 0.35], [sc(0, 0), 0.35]], seen)
     E(f"tlSeek({T}, 1.6); tlPlay({T})"); time.sleep(0.75)
     f = E(f"(() => {{ const f = zoneById('{Z[0]}')._fade; return f ? [f.scene, Math.round(f.dur * 10) / 10] : null; }})()")
     check("playing into the clip just after: a crossfade over its fade-in", zone()[0] == sc(0, 1) and f and f[0] == sc(0, 1) and 0.5 <= f[1] <= 1, (zone(), f))
@@ -218,6 +222,13 @@ try:
     E("setPanelPlace('timeline', 'left')"); time.sleep(0.4)
     check("sent left: a Timeline tab in the left panel, the bottom panel's goes", pg.locator("#leftHost .tlpanel .tltrack").count() == 3 and not pg.locator("#dockTabs [data-tab=timeline]").is_visible())
     E("setPanelPlace('timeline', 'bottom'); setPanelPlace('scenes', 'bottom'); ui.dockTab = 'timeline'; renderDock()"); time.sleep(0.3)
+
+    # ---------- a scene deleted, and a zone
+    said = lambda: pg.locator("#toasts .toast").last.inner_text()
+    clips = lambda zi=0: E(f"(project.timelines[0].tracks['{Z[zi]}'] || []).map(c => c.scene)"); a = clips(); gone = a[0]
+    E(f"deleteScene(project.zones[0], project.zones[0].scenes.find(s => s.id === '{gone}'))"); time.sleep(0.3); b = clips(); t = said(); E("project.fixtures[0].name = 'X'; commit(); undo()"); time.sleep(0.2); c = clips(); E("undo()"); time.sleep(0.2)
+    check("a scene deleted: its clips go with it at once, and it says how many; undone, they are back", b == [x for x in a if x != gone] == c and f"also from {a.count(gone)} clip" in t and clips() == a, [a, b, c, t])
+    E("deleteZone(project.zones[0])"); time.sleep(0.2); b = E("Object.keys(project.timelines[0].tracks)"); E("undo()"); time.sleep(0.2); check("a zone deleted: its track too; undone, it is back", Z[0] not in b and clips() == a, b)
 
     # ---------- files
     saved = json.loads(E("serialize()"))

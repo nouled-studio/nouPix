@@ -300,7 +300,7 @@ function tlCurveAt(cv, t, inp = tlCurveInput(cv)) {
 const tlSortKeys = cv => cv.keys.sort((a, b) => a.t - b.t);
 // Each zone with clips: the clip showing at the playhead, its scene and its level
 function tlApply(T, p, jump) {
-  let scenes = false;
+  const came = [];   // (the zones another scene came to)
   for (const [zid, clips] of Object.entries(T.tracks)) {
     const z = zoneById(zid);
     if (!z || !clips.length || tl.free.has(zid)) continue;
@@ -312,7 +312,7 @@ function tlApply(T, p, jump) {
         // from the clip that showed: up a lane over this one's fade-in, back down over that one's fade-out, along a
         // lane over this one's fade-in; jumped to, or from nothing: a cut
         const d = !jump && old ? (c.lane < old.lane ? Math.max(0, tlEndOf(old) - p) : c.fadeIn) : 0;
-        playlistManual(z, sc.id); autoScene(z, sc, Math.min(d, Math.max(0, tlEndOf(c) - p))); scenes = true;
+        playlistManual(z, sc.id); autoScene(z, sc, Math.min(d, Math.max(0, tlEndOf(c) - p))); came.push(z);
       }
       tl.clips[zid] = c ? c.id : null;
     }
@@ -336,7 +336,7 @@ function tlApply(T, p, jump) {
     }
     if (Math.abs(z.opacity - lv) > 1e-4) autoLevel(z, lv); else Object.assign(autoOf(z), { level: z.opacity, levelAt: ++moment });
   }
-  if (scenes) { syncMedia(); refreshScenes(); renderSrcList(); remoteLiveChanged(); }
+  if (came.length) { syncMedia(); refreshScenes(); renderSrcList(); refreshContent(...came); remoteLiveChanged(); }
 }
 // Every frame on the main window: the playing timeline moves on, loops or ends
 function tlTick() {

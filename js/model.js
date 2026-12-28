@@ -100,8 +100,8 @@ let geomDirty = true, patchDirty = true;
 const markGeom = () => { geomDirty = true; };
 const markPatch = () => { patchDirty = true; };
 // A zone's mapping onto its fixtures in space (z.space, space.js; none: this, as drawn in 2D): which, its axis, turn
-// (degrees), scale and offset (a share of the zone), and the point of view Flat projects from when that is its axis ('view')
-const SPACE_DEFAULT = { map: 'layout', axis: 'z', turn: 0, scale: 1, ox: 0, oy: 0, cam: { yaw: -30, pitch: 20 } };
+// (degrees) and scale, and the point of view Flat projects from when that is its axis ('view')
+const SPACE_DEFAULT = { map: 'layout', axis: 'z', turn: 0, scale: 1, cam: { yaw: -30, pitch: 20 } };
 function blankProject(name = 'Untitled') {
   // a new project gives RGBW fixtures their white from the colour (W = min(RGB), taken off RGB); a file without the
   // setting keeps it off (DEFAULT_SETTINGS), as it was made
@@ -367,7 +367,16 @@ function fixOutputPlan(c) {
   if (!['advatek', 'enttec', 'digidot', 'madrix', 'spinode', 'wled'].includes(c.maker)) delete c.maker;
   else if (c.maker === 'wled' && c.mode === 'universes') c.mode = 'pixels';
 }
-const fxById = id => project.fixtures.find(f => f.id === id);
+// A fixture by its id, looked for first where it was the last time (fxAt): the thousands of a big import are each asked for on
+// every step of a drag. Not there any more, all are gone through, and where each is noted again
+const fxAt = new Map();
+function fxById(id) {
+  const L = project.fixtures, at = L[fxAt.get(id)];
+  if (at && at.id === id) return at;
+  const f = L.find(f => f.id === id);
+  if (f) { fxAt.clear(); for (let i = L.length; i--;) fxAt.set(L[i].id, i); }
+  return f;
+}
 const ctrlById = id => project.controllers.find(c => c.id === id);
 const srcById = id => project.sources.find(s => s.id === id);
 const selected = () => project.fixtures.filter(f => ui.sel.has(f.id));

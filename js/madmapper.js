@@ -111,6 +111,7 @@ function madRig(top) {
   S.forEach((s, i) => {
     if (!s || !/^fixture/.test(s.type) || !s.fixture) return;
     const fx = s.fixture, W = Math.max(1, fx.width | 0), H = Math.max(1, fx.height | 0), n = W * H;
+    if (n > MAX_FX_PIXELS) { notes.push(`${s.name}: more pixels than nouPix takes in a fixture, left out.`); return; }
     const q = s.positions instanceof Uint8Array && s.positions.length >= 4 ? s.positions : null;
     if (!q) { notes.push(`${s.name}: no position, left out.`); return; }
     const qv = new DataView(q.buffer, q.byteOffset, q.byteLength), c = [];

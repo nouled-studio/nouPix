@@ -108,6 +108,7 @@ function duplicateZone(z) {
 function deleteZone(z) {
   if (!z) return;
   project.zones = project.zones.filter(x => x !== z);
+  dropZone(z);
   keepGoneMacros(z);   // an undo brings it back with its macros where they were
   if (mixer.ok) mixer.prune(new Set(project.zones.map(x => x.id)));
   if (ui.zone === z.id) { ui.zone = null; ui.layer = null; }
@@ -750,19 +751,17 @@ function takeSceneShot(z, sc) {
   toast(`${sc.name} has a snapshot now.`);
 }
 // What is changed in a zone's layers as it plays a scene, with the same contents (a speed, a colour, a layer's opacity,
-// from the Content tab or MIDI), goes into that scene, so recalling it brings it back as it was left; so do its mapping's
-// sliders. Other contents (a source swapped, a layer added or removed) or another mapping don't: the scene shows "edited",
-// and is saved only from there or ⋯ → Update; recalled meanwhile, it comes back as it was stored. Run before each step of
-// undo is taken, so the scene and its zone change together. Not while the zone fades to it, and only on the main window (a
-// device's copy comes from it).
+// from the Content tab or MIDI), goes into that scene, so recalling it brings it back as it was left. Other contents (a source
+// swapped, a layer added or removed) or another mapping don't: the scene shows "edited", and is saved only from there or ⋯ → Update;
+// recalled meanwhile, it comes back as it was stored. Run before each step of undo is taken, so the scene and its zone change
+// together. Not while the zone fades to it, and only on the main window (a device's copy comes from it).
 const sameContents = (a, b) => a.length === b.length && a.every((L, i) => (L.src || null) === (b[i].src || null));
-const sceneEdited = (z, sc) => !sameContents(sc.layers, z.layers) || !sameMap(sc.space, z.space);
+const sceneEdited = (z, sc) => !sameContents(sc.layers, z.layers) || !sameSpace(sc.space, z.space);
 function keepScenes() {
   if (REMOTE_CLIENT) return;
   for (const z of project.zones) {
     const sc = z.scene && !z._fade && z.scenes.find(s => s.id === z.scene);
     if (!sc || sceneEdited(z, sc)) continue;
-    if (!sameSpace(sc.space, z.space)) keepSpace(z, sc);
     const now = snapshotLayers(z);
     // (not what a cue or a timeline's keyframes moved, where it is still as they left it: it would end up in the scene)
     eachMoved(z, now, sc.layers, (L, was, src, ctl, v) => { if (sameVal((L.params[src] || {})[ctl], v)) { if (was === undefined) delete L.params[src][ctl]; else L.params[src][ctl] = was; } });
@@ -783,6 +782,13 @@ function updateScene(z, sc) {
   syncContentSoon(); mappingAgain();
   toast(`${sc.name} updated`);
 }
+function deleteScene(z, sc) {
+  z.scenes = z.scenes.filter(x => x !== sc);
+  if (z.scene === sc.id) z.scene = null;
+  const left = dropScene(z, sc.id);
+  commit(); mappingAgain();
+  toast(`${sc.name} deleted${left ? `, also from ${left}` : ''}. ${MOD}Z brings it back.`);
+}
 // Move a scene ('zoneId:sceneId') into a zone: onto a scene it takes that scene's place, onto the row it goes last
 function moveScene(d, z, to = z.scenes.length) {
   const [zid, sid] = d.split(':');
@@ -792,8 +798,9 @@ function moveScene(d, z, to = z.scenes.length) {
   if (!('space' in moving) && (mapped(z) || z.scenes.some(s => 'space' in s))) moving.space = null;   // (from a zone that never had a mapping)
   z.scenes.splice(to, 0, moving);
   if (fz !== z && fz.scene === moving.id) fz.scene = null;
-  if (fz !== z) dropSceneSteps(fz, moving.id);
+  const left = fz !== z && dropScene(fz, moving.id);
   commit();
+  if (left) toast(`${moving.name} is ${z.name}’s now: gone from ${left} of ${fz.name}. ${MOD}Z brings it back.`);
 }
 
 /* ---------- macros ---------- */
@@ -924,13 +931,33 @@ function removeStep(z, pl, st) {
   playlistEdited(z, pl, keep === st.id ? null : keep);
   commit();
 }
-// A scene that leaves its zone (deleted, or moved to another zone) leaves the zone's playlists too
-function dropSceneSteps(z, sceneId) {
+// A scene that leaves its zone (deleted, or moved to another zone) leaves all that played it there, as in a file without it: the
+// zone's playlists, the cues (what is left of their action is the zone's level) and the timelines' clips. Said: from what besides
+// the playlists
+function dropScene(z, sceneId) {
   for (const pl of z.playlists) {
     const keep = playingStepId(z, pl), n = pl.steps.length;
     pl.steps = pl.steps.filter(st => st.scene !== sceneId);
     if (pl.steps.length !== n) playlistEdited(z, pl, keep);
   }
+  const acts = project.cueLists.flatMap(L => L.cues).flatMap(c => c.actions).filter(a => a.zone === z.id && a.scene === sceneId);
+  for (const a of acts) a.scene = '';
+  let clips = 0;
+  for (const T of project.timelines) {
+    const had = T.tracks[z.id] || [], left = had.filter(c => c.scene !== sceneId);
+    clips += had.length - left.length;
+    if (left.length === had.length) continue;
+    if (left.length) T.tracks[z.id] = left; else delete T.tracks[z.id];
+    if (tl.id === T.id) tl.clips[z.id] = undefined;
+  }
+  const some = (n, what) => n && `${n} ${what}${n === 1 ? '' : 's'}`;
+  return [some(acts.length, 'cue'), some(clips, 'clip')].filter(Boolean).join(' and ');
+}
+// A zone deleted: the cues' actions on it and its track on the timelines go with it
+function dropZone(z) {
+  for (const o of [...project.cueLists, ...project.timelines]) if (o.tile) o.tile.keep = o.tile.keep.filter(id => id !== z.id);
+  for (const L of project.cueLists) for (const c of L.cues) c.actions = c.actions.filter(a => a.zone !== z.id);
+  for (const T of project.timelines) { delete T.tracks[z.id]; if (T.lanes) delete T.lanes[z.id]; }
 }
 
 /* ---------- adding sources from files and screens ---------- */
@@ -1333,19 +1360,21 @@ function halfCanvas() {
   if (Math.max(W, H) < 160 || project.fixtures.some(f => f.type !== 'dot' && f._n > 1 && f._pitch / 2 < 1)) return null;
   return [W, H];
 }
-// A zone's mapping onto its fixtures in space, and its settings (a step of undo, or soon after, as a slider moves). Each scene
-// keeps its own, or none: another one chosen is saved in the scene playing, in all, or as a new one, when asked (saveSpace,
-// storeScene, updateScene)
+// A zone's mapping onto its fixtures in space (map, axis), or how it is set (turn, scale, cam), a step of undo, or soon after, as a
+// slider moves. Each scene keeps which one it has, or none: another chosen is saved in the scene playing, in all, or as a new one,
+// when asked (saveSpace, storeScene, updateScene). How it is set is the same for all of them
 function setSpace(patch, soft, z = selZone()) {
   if (!z) return;
   for (const sc of z.scenes) if (!('space' in sc)) sc.space = null;
   z._go = null;
-  Object.assign(z.space || (z.space = fixSpace()), patch);
+  const { map, axis } = Object.assign({}, spaceOf(z), patch);
+  setSpaceOf(z, { map, axis });
+  for (const k of ['turn', 'scale', 'cam']) if (z.space && k in patch) z.space[k] = patch[k];
   if (soft) commitSoft(); else { freshLayout(); commit({ lists: false }); refreshScenes(); }   // (the scene playing: edited, or no more)
   redrawStage();
 }
 // A scene's mapping, as its zone has it now (nothing in a zone where none ever had one)
-function keepSpace(z, sc) { if (mapped(z) || z.scenes.some(s => 'space' in s)) sc.space = mapped(z) ? fixSpace(z.space) : null; }
+function keepSpace(z, sc) { if (mapped(z) || z.scenes.some(s => 'space' in s)) sc.space = whichSpace(z.space); }
 // The zone's mapping saved in one of its scenes, or in all of them
 function saveSpace(z, sc = null) {
   for (const s of sc ? [sc] : z.scenes) keepSpace(z, s);
@@ -1371,7 +1400,7 @@ function drawAsMapped(z = selZone()) {
       if (f.pts.length < 4) f.pts.push(...f.pts.slice(-2));
     } else { const [cx, cy] = center2(f); shiftFixture(f, clamp((b.x0 + b.x1) / 2, x0, x1) - cx, (b.y0 + b.y1) / 2 - cy); }
   }
-  delete z.space; z._go = null;
+  setSpaceOf(z, null); z._go = null;
   markGeom(); rebuildGeometry(); commit(); renderRight();
   toast(`${z.name}: the 2D drawing is now what the mapping showed. Move each fixture by hand from there.`);
 }

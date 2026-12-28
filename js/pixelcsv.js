@@ -82,7 +82,7 @@ function readPixelCsv(text) {
     const bits = get(r, 'bits') === '16' || (get(r, 'bits') === '' && /16[\s-]*BIT/.test(what)) ? 16 : 8;
     let per = ORDERS.includes(given) ? given.length : parseInt(get(r, 'depth'), 10) || 0;
     if (!(per >= 1 && per <= 4)) per = /RGBW/.test(what) ? 4 : /RGB/.test(what) ? 3 : count && count <= 4 ? count : count && count % 3 && count % 4 === 0 ? 4 : 3;
-    const n = Math.max(1, Math.round((count || per * bits / 8) / (per * bits / 8)));
+    const n = clamp(Math.round((count || per * bits / 8) / (per * bits / 8)), 1, MAX_FX_PIXELS);
     let u = get(r, 'uni') === '' ? null : parseInt(get(r, 'uni'), 10), ch = get(r, 'ch') === '' ? null : parseInt(get(r, 'ch'), 10);
     const both = /^(\d+)\D+(\d+)$/.exec(get(r, 'addr'));
     if (u == null && ch == null && both) { u = +both[1]; ch = +both[2]; }
@@ -132,7 +132,7 @@ const median = v => (v.length ? v.slice().sort((a, b) => a - b)[v.length >> 1] :
 // Runs of pixels one after the other: on their addresses, of one kind, group and controller; broken where the next is
 // far from it (another strip), or where the file says another strip begins; in nouPix's own files (they have a Color
 // Order), where the name changes. Strips that share their addresses, one the double of the other, stay apart: a pixel
-// goes on in the nearest of the runs it would follow
+// goes on in the nearest of the runs it would follow (of the first 300: a list may have thousands of pixels on one address)
 function csvRuns(data) {
   const R = data.rows, wide = r => r.per * r.bits / 8, home = r => `${r.ip}|${r.proto}`;
   // a pixel over the end of a universe goes on in the next one on a controller that fills them to the last channel
@@ -147,7 +147,7 @@ function csvRuns(data) {
   for (const r of list) {
     const here = open.get(place(r, r.u * 512 + r.ch)) || [], last = run => run[run.length - 1];
     let run = null;
-    for (const g of here) if (g.length < MAX_FX_PIXELS && goesOn(last(g), r) && (!run || dist3(last(g).p, r.p) < dist3(last(run).p, r.p))) run = g;
+    for (const g of here.slice(0, 300)) if (g.length < MAX_FX_PIXELS && goesOn(last(g), r) && (!run || dist3(last(g).p, r.p) < dist3(last(run).p, r.p))) run = g;
     if (run) { here.splice(here.indexOf(run), 1); run.push(r); } else runs.push(run = [r]);
     const k = place(r, after(r)), next = open.get(k);
     if (next && r.u != null) next.push(run); else open.set(k, [run]);

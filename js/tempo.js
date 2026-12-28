@@ -491,7 +491,7 @@ function chaseParams(L, src) {
 // Its steps, in the fixture list's order: each a list of fixtures (a group's, or one); by groups with no groups,
 // each fixture. Only those with a pixel in the zone, when there is one.
 function chaseSteps(p, z) {
-  const fx = project.fixtures.filter(f => f._pts && (!z || chaseInZone(z).has(f)));
+  const inside = z && chaseInZone(z), fx = project.fixtures.filter(f => f._pts && (!z || inside.has(f)));
   let steps;
   if (p.by === 'groups' && project.groups.length) {
     const seen = new Map();

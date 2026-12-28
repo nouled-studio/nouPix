@@ -575,7 +575,6 @@ function down3(e, sx, sy) {
     return;
   }
   if (hd && (hd.kind === 'end' || hd.kind === 'point')) {
-    if (hd.hd) make3(hd.f);
     drag3 = { kind: hd.kind, f: hd.f, k: hd.k, i: hd.i, hd: hd.hd, sx, sy, n: hd.n || facingPlane(), p0: hd.p.slice(), orig: keep3(hd.f), o: snapshotGeom(hd.f), ends: hd.from ? [] : endsOnScreen(new Set([hd.f.id])), moved: false };
     cv.style.cursor = 'crosshair';
     return;
@@ -658,6 +657,7 @@ function move3d(e, sx, sy) {
     if (!p) return;
     const hit = !e.altKey && nearestEnd(d.ends, sx, sy), f = d.f;
     if (d.hd) {   // on its drawing, as on the canvas (Shift: a matrix square; Alt: a curve's handle by itself); on the grid where that lies along it
+      if (!d.o.t3) { make3(f); d.o = snapshotGeom(f); }   // (one that lay flat is placed in space only once it is dragged)
       if (hit) p = hit.e.p; else if (d.n.some(v => Math.abs(v) > 0.9999)) p = p.map((v, q) => (Math.abs(d.n[q]) > 0.5 ? v : grid(v)));
       dragHandle(f, d.o, d.hd, ...onDrawing(d.o, p).map(r3), e, v => v);
     } else {
@@ -879,7 +879,7 @@ function drawMapPreview() {
   stageLook();
   const s = sharp(mapPrev.cv);
   if (!s) return;
-  const { c, w, h: hh, px } = s, C = ui.cam3 || {}, key = [w, hh, px, geomVersion, mapVersion, project.id, z.id, z.x, z.y, z.w, z.h, C.yaw, C.pitch].join('|'), pic = mapPrev.pic;
+  const { c, w, h: hh, px } = s, C = ui.cam3 || {}, key = [w, hh, px, geomVersion, mapVersion, project.id, z.id, ...project.zones.map(q => [q.id, q.x, q.y, q.w, q.h]), C.yaw, C.pitch].join('|'), pic = mapPrev.pic;
   if (mapPrev.key !== key) {
     const P = mapPrev.plan = mapPlan(z, w, hh, px), a = Math.max(1, Math.round(P.cw / px)), b = Math.max(1, Math.round(P.ch / px));
     mapPrev.key = key;
@@ -931,7 +931,7 @@ function mapFrame(now) {
 // never meets it
 const mappingShown = () => shows3() && !!selZone() && (mapped(selZone()) || project.fixtures.some(has3));
 function mappingSection() {
-  const z = selZone(), S = spaceOf(z), m = spaceMapOf(S.map), live = () => { redrawStage(); drawMapPreview(); }, hard = () => setSpace({});
+  const z = selZone(), S = spaceOf(z), m = spaceMapOf(S.map);
   const draw = () => { renderRight(); update3dUI(); }, view = () => { const C = cam3(); return { yaw: r3(C.yaw), pitch: r3(C.pitch) }; };
   const pic1 = x => svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[x.id]}</svg>`);
   const list = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), m.id, v => { const { axis } = spaceMapOf(v); setSpace(Object.assign({ map: v }, axis && { axis })); draw(); }, { id: 'mapping', aria: 'Mapping onto the rig' });
@@ -950,16 +950,23 @@ function mappingSection() {
     from.lastChild.dataset.tip = 'View|From where the 3D view looks now. Turning it afterwards changes nothing: press View again for a new one.';
     rows.push(row('From', from));
   } else if (m.axes) {
-    const axis = seg(sides, S.axis, v => { setSpace({ axis: v }); drawMapPreview(); });
+    const axis = seg(sides, S.axis, v => { setSpace({ axis: v }); draw(); });
     axis.dataset.tip = m.id === 'sphere' ? 'Axis|Where its poles are. Top: above and below, as a globe’s.' : 'Axis|Where its ends are. Top: it stands upright. Side or Front: it lies down.';
     rows.push(row('Axis', axis));
   }
-  if (m.axes && S.axis !== 'view') rows.push(sliderRow(m.id === 'flat' ? 'Turn' : 'Seam', S, 'turn', { min: -180, max: 180, step: 1, wrap: true, fmt: v => Math.round(v) + '°', onInput: live, onCommit: hard }));
-  if (m.axes) rows.push(sliderRow('Scale', S, 'scale', { min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2) + '×', onInput: live, onCommit: hard }));
+  // how it is set: the zone's mapping of the moment, whichever scene brings another meanwhile
+  const now3 = { get turn() { return spaceOf(z).turn; }, set turn(v) { if (z.space) z.space.turn = v; }, get scale() { return spaceOf(z).scale; }, set scale(v) { if (z.space) z.space.scale = v; } };
+  const knob = (name, key, about, o) => {
+    const r = sliderRow(name, now3, key, Object.assign(o, { onInput: () => { redrawStage(); drawMapPreview(); }, onCommit: () => setSpace({}) }));
+    $('.lbl', r).dataset.tip = `${name}|${about} The same in every scene with this mapping.`;
+    rows.push(r);
+  };
+  if (m.axes && S.axis !== 'view') knob(...(m.id === 'flat' ? ['Turn', 'turn', 'Turns the rig in front of the picture.'] : ['Seam', 'turn', 'Turns the picture round the rig: where its two edges meet.']), { min: -180, max: 180, step: 1, wrap: true, fmt: v => Math.round(v) + '°' });
+  if (m.axes) knob('Scale', 'scale', 'How large the picture is on the rig.', { min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2) + '×' });
   if (m.axes) rows.push(row('', h('button', { class: 'btn', type: 'button', id: 'mapKeep', 'data-tip': 'Keep as 2D layout|Draws the fixtures in 2D where this mapping shows them, and goes on with No mapping: from there you move each one by hand. The drawing you had goes (undo brings it back).', onclick: () => drawAsMapped(z) }, 'Keep as 2D layout')));
   // each scene keeps its own: where to save this one, until the scene playing has it
-  const now = z.scenes.find(sc => sc.id === z.scene), keep = (id, name, sc, about) => h('button', { class: 'btn', type: 'button', id, 'data-tip': `Save in ${name}|${about} Each scene keeps its own mapping, and the fixtures travel from one to the next over its fade.`, onclick: () => saveSpace(z, sc) }, h('span', null, name));
-  if (!now || !sameMap(now.space, z.space)) {
+  const now = z.scenes.find(sc => sc.id === z.scene), keep = (id, name, sc, about) => h('button', { class: 'btn', type: 'button', id, 'data-tip': `Save in ${name}|${about} Each scene keeps which mapping it has, and the fixtures travel from one to the next over its fade. How it is set is the same in all of them.`, onclick: () => saveSpace(z, sc) }, h('span', null, name));
+  if (!now || !sameSpace(now.space, z.space)) {
     const to = [now && keep('mapScene', now.name, now, 'The scene playing takes this mapping.'), z.scenes.some(sc => sc !== now && !sameSpace(sc.space, z.space)) && keep('mapAll', 'All scenes', null, `Every scene of ${z.name} takes this mapping.`)].filter(Boolean);
     if (to.length) rows.push(row('Save in', h('div', { class: 'savein' }, to)));
   }

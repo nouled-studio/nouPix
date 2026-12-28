@@ -2,53 +2,69 @@
 // The left column: the fixture list (groups, badges, drag and drop) and the source list with its categories.
 
 /* ---------- fixture list ---------- */
+// Where a fixture is patched, as its badge: a class, what it says and its title
+const UNPATCHED = ['badge warn', '—', 'Not patched to a controller output'];
 function patchBadge(f) {
   const p = f._patch;
-  if (!p) return h('span', { class: 'badge warn', title: 'Not patched to a controller output' }, '—');
+  if (!p) return UNPATCHED;
   // on a manual controller its address, else the output it is on
   const man = p.ctrl.mode === 'manual', lbl = outLabel(p), pre = man ? '' : 'OUT ';
   const title = `${p.ctrl.name} · ${man ? 'manual' : 'OUT ' + (p.out + 1)}${p.first >= 0 ? ' · ' + addrText(p) : ''}${f._clash ? ' · shares channels with ' + f._clash.name : ''}`;
-  if (p.overflow) return h('span', { class: 'badge err', title: title + ` · ${p.overflow} pixels do not fit` }, lbl + '!');
-  if (p.overlap || p.outside || f._clash) return h('span', { class: 'badge warn', title: title + (p.overlap ? ' · its set start address overlaps the fixture before it' : p.outside ? ' · its set start address is outside this output, so it is not used' : '') }, pre + lbl + '!');
-  return h('span', { class: 'badge', title }, pre + lbl);
+  if (p.overflow) return ['badge err', lbl + '!', title + ` · ${p.overflow} pixels do not fit`];
+  if (p.overlap || p.outside || f._clash) return ['badge warn', pre + lbl + '!', title + (p.overlap ? ' · its set start address overlaps the fixture before it' : p.outside ? ' · its set start address is outside this output, so it is not used' : '')];
+  return ['badge', pre + lbl, title];
 }
 // The outputs a group's fixtures are patched to, in one badge
 function groupBadge(m) {
   // a manual controller's fixtures count as one place: its letter and "manual"
   const outs = [...new Set(m.filter(f => f._patch).map(f => (f._patch.ctrl.mode === 'manual' ? (project.controllers.length > 1 ? ctrlLetter(f._patch.ctrl) + ' ' : '') + 'manual' : outLabel(f._patch))))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const un = m.filter(f => !f._patch).length, ovf = m.some(f => f._patch && f._patch.overflow);
-  if (!outs.length) return h('span', { class: 'badge warn', title: 'Not patched to a controller output' }, '—');
+  if (!outs.length) return UNPATCHED;
   const title = `OUT ${outs.join(', ')}` + (un ? ` · ${un} not patched` : '') + (ovf ? ' · some pixels do not fit' : '');
   const txt = outs.length > 2 ? outs[0] + '…' + outs[outs.length - 1] : outs.join('+');
-  return h('span', { class: 'badge' + (ovf ? ' err' : un ? ' warn' : ''), title }, (/manual/.test(txt) ? '' : 'OUT ') + txt);
+  return ['badge' + (ovf ? ' err' : un ? ' warn' : ''), (/manual/.test(txt) ? '' : 'OUT ') + txt, title];
 }
+// The list's rows, by what each is of (a fixture's or a group's id): kept, laid out as they are, while what they show (key) stays
+// the same. With hundreds of fixtures, one picked changes a row or two, not the whole list. What a row does looks its
+// fixture up, as an undo makes them anew
+const fxRows = new Map();
+function keptRow(id, key, cls, make) {
+  let r = fxRows.get(id);
+  if (!r || r.key !== key) fxRows.set(id, r = { key, cls: '', li: make() });
+  if (r.cls !== cls) r.li.className = r.cls = cls;
+  return r.li;
+}
+const badgeEl = ([cls, text, title]) => h('span', { class: cls, title }, text);
 function groupRow(g, m, whole) {
-  const px = m.reduce((a, f) => a + pixelCount(f), 0);
-  const chev = h('button', { class: 'chev', type: 'button', title: g.open ? 'Fold' : 'Unfold', 'aria-label': (g.open ? 'Fold ' : 'Unfold ') + groupName(g), 'aria-expanded': String(g.open), onclick: e => { e.stopPropagation(); g.open = !g.open; renderFxList(); saveSoon(); } }, icon('chev'));
-  const li = h('li', { class: 'grp' + (whole ? ' sel' : '') + (g.open ? '' : ' shut'), draggable: true, 'data-group': g.id,
-    title: `${groupName(g)} · group of ${m.length} · ${fmtN(px)} px\nClick to select all of it. Drag it to move it, or onto a patch output. Drop fixtures on it to add them.` },
-    chev, h('span', { class: 'ty' }, icon('group')),
-    h('span', { class: 'nm' }, groupName(g), h('span', { class: 'cnt' }, m.length), m.every(f => f.locked) ? h('span', { class: 'muted glock', title: 'Locked' }, icon('lock')) : null,
-      h('span', { class: 'gdim', 'data-group-pct': g.id, hidden: groupLevel(g) >= 1, title: 'Its dimmer (in the Inspector)' }, pct(groupLevel(g)))),   // dimmed: how far
-    h('span', { class: 'meta' }, fmtN(px) + 'px'), groupBadge(m));
-  li.style.setProperty('--gtag', g.tag || 'var(--muted)');
-  li.addEventListener('click', e => {
-    const ids = m.map(f => f.id);
-    if (e.metaKey || e.ctrlKey || e.shiftKey) { if (whole) ids.forEach(id => ui.sel.delete(id)); else ids.forEach(id => ui.sel.add(id)); }
-    else ui.sel = new Set(ids);
-    onSelection();
+  const id = g.id, now = () => groupById(id), name = groupName(g), px = m.reduce((a, f) => a + pixelCount(f), 0), badge = groupBadge(m), locked = m.every(f => f.locked), level = groupLevel(g);
+  return keptRow('group ' + id, [name, m.length, px, ...badge, locked, level, g.open, g.tag].join('|'), 'grp' + (whole ? ' sel' : '') + (g.open ? '' : ' shut'), () => {
+    const chev = h('button', { class: 'chev', type: 'button', title: g.open ? 'Fold' : 'Unfold', 'aria-label': (g.open ? 'Fold ' : 'Unfold ') + name, 'aria-expanded': String(g.open), onclick: e => { e.stopPropagation(); now().open = !now().open; renderFxList(); saveSoon(); } }, icon('chev'));
+    const li = h('li', { draggable: true, 'data-group': id,
+      title: `${name} · group of ${m.length} · ${fmtN(px)} px\nClick to select all of it. Drag it to move it, or onto a patch output. Drop fixtures on it to add them.` },
+      chev, h('span', { class: 'ty' }, icon('group')),
+      h('span', { class: 'nm' }, name, h('span', { class: 'cnt' }, m.length), locked ? h('span', { class: 'muted glock', title: 'Locked' }, icon('lock')) : null,
+        h('span', { class: 'gdim', 'data-group-pct': id, hidden: level >= 1, title: 'Its dimmer (in the Inspector)' }, pct(level))),   // dimmed: how far
+      h('span', { class: 'meta' }, fmtN(px) + 'px'), badgeEl(badge));
+    li.style.setProperty('--gtag', g.tag || 'var(--muted)');
+    li.addEventListener('click', e => {
+      const ids = membersOf(now()).map(f => f.id);
+      if (!(e.metaKey || e.ctrlKey || e.shiftKey)) ui.sel = new Set(ids);
+      else if (ids.every(id => ui.sel.has(id))) ids.forEach(id => ui.sel.delete(id));
+      else ids.forEach(id => ui.sel.add(id));
+      onSelection();
+    });
+    li.addEventListener('dblclick', e => { if (e.target.closest('.chev')) return; focusName('grpName'); });
+    onRightClick(li, e => groupMenu(e, now(), membersOf(now())));
+    li.addEventListener('mouseenter', () => { ui.hoverGroup = id; });
+    li.addEventListener('mouseleave', () => { if (ui.hoverGroup === id) ui.hoverGroup = null; });
+    listDraggable(li, () => membersOf(now()).map(f => f.id), id);
+    return li;
   });
-  li.addEventListener('dblclick', e => { if (e.target.closest('.chev')) return; focusName('grpName'); });
-  onRightClick(li, e => groupMenu(e, g, m));
-  li.addEventListener('mouseenter', () => { ui.hoverGroup = g.id; });
-  li.addEventListener('mouseleave', () => { if (ui.hoverGroup === g.id) ui.hoverGroup = null; });
-  listDraggable(li, () => membersOf(g).map(f => f.id), g.id);
-  return li;
 }
 function renderFxList() {
   const ul = $('#fxList');
   if (!project.fixtures.length) {
-    ul.replaceChildren(emptyRow(shows3() ? 'No fixtures yet: pick a tool on the stage and draw, add a shape with + Add 3D, or import a 3D model or a list of pixels.' : 'No fixtures yet: pick a tool on the stage and drag.'));
+    fxRows.clear(); ul.replaceChildren(emptyRow(shows3() ? 'No fixtures yet: pick a tool on the stage and draw, add a shape with + Add 3D, or import a 3D model or a list of pixels.' : 'No fixtures yet: pick a tool on the stage and drag.'));
     return;
   }
   const groups = new Map(project.groups.map(g => [g.id, { g, m: [], whole: false }]));
@@ -59,17 +75,14 @@ function renderFxList() {
     const x = f.group != null ? groups.get(f.group) : null;
     if (x && (i === 0 || F[i - 1].group !== f.group)) rows.push(groupRow(x.g, x.m, x.whole));
     if (x && !x.g.open) return;
-    const li = fixtureRow(f);
-    if (x) {
-      li.classList.add('in'); li.style.setProperty('--gtag', x.g.tag || 'var(--line3)');
-      if (!F[i + 1] || F[i + 1].group !== f.group) li.classList.add('end');
-      if (x.whole) { li.classList.remove('sel'); li.classList.add('insel'); }   // the group is selected: its header shows it
-    }
-    rows.push(li);
+    rows.push(fixtureRow(f, x, !!x && (!F[i + 1] || F[i + 1].group !== f.group)));
     if (pxShown(f)) rows.push(pixelList(f, !!x));
   });
-  ul.replaceChildren(...rows);
+  setKids(ul, rows);
+  const on = new Set(rows);
+  for (const [id, r] of fxRows) if (!on.has(r.li)) fxRows.delete(id);
   for (const box of $$('.pxbox', ul)) box._place();
+  listPatch = patchDirty ? -1 : patchVersion;
   updateGroupButton();
   updateLockButton();
 }
@@ -89,37 +102,43 @@ function updateLockButton() {
   b.setAttribute('aria-label', a === 'unlock' ? 'Unlock' : 'Lock');
   b.setAttribute('aria-pressed', String(a === 'unlock'));
 }
-function fixtureRow(f) {
-  const li = h('li', { class: (ui.sel.has(f.id) ? 'sel ' : '') + (f.enabled ? '' : 'off'), draggable: true, 'data-id': f.id, title: `${f.name} · ${TYPE_LABEL[f.type]} · ${pixelCount(f)} px · ${f.order}\nDrag to change the order, into or out of a group, or onto a patch output` },
-    f.each || pxShown(f) ? pixelFold(f) : h('span', { class: 'tag', style: { background: fxTag(f) || 'transparent' } }),
-    h('span', { class: 'ty' }, icon(f.type)),
-    h('span', { class: 'nm' }, f.name, f.locked ? h('span', { class: 'muted', style: { marginLeft: '6px' } }, icon('lock')) : null),
-    h('span', { class: 'meta' }, pixelCount(f) + 'px'),
-    patchBadge(f));
-  const lk = li.querySelector('.nm svg'); if (lk) { lk.style.width = '10px'; lk.style.height = '10px'; }
-  li.addEventListener('click', e => {
-    if (e.shiftKey && ui.lastClicked) {
-      const ids = project.fixtures.map(x => x.id), a = ids.indexOf(ui.lastClicked), b = ids.indexOf(f.id);
-      if (a >= 0) { ui.sel = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1)); onSelection(); return; }
-    }
-    if (e.metaKey || e.ctrlKey) { ui.sel.has(f.id) ? ui.sel.delete(f.id) : ui.sel.add(f.id); }
-    else ui.sel = new Set([f.id]);
-    if (ui.outputMode !== 'pixel') ui.pickPx = null;   // the fixture as a whole
-    ui.lastClicked = f.id;
-    onSelection();
+// x: the group it is in, { g, m, whole }; end: the last of it. With the whole group selected, its header shows it
+function fixtureRow(f, x, end) {
+  const id = f.id, n = pixelCount(f), fold = f.each || pxShown(f), badge = patchBadge(f), tag = fxTag(f);
+  const cls = [ui.sel.has(id) && (x && x.whole ? 'insel' : 'sel'), !f.enabled && 'off', x && 'in', end && 'end'].filter(Boolean).join(' ');
+  return keptRow(id, [f.name, f.type, n, f.order, f.locked, fold && 1 + pxShown(f), tag, x && 'in', ...badge].join('|'), cls, () => {
+    const li = h('li', { draggable: true, 'data-id': id, title: `${f.name} · ${TYPE_LABEL[f.type]} · ${n} px · ${f.order}\nDrag to change the order, into or out of a group, or onto a patch output` },
+      fold ? pixelFold(f) : h('span', { class: 'tag', style: { background: tag || 'transparent' } }),
+      h('span', { class: 'ty' }, icon(f.type)),
+      h('span', { class: 'nm' }, f.name, f.locked ? h('span', { class: 'muted', style: { marginLeft: '6px' } }, icon('lock')) : null),
+      h('span', { class: 'meta' }, n + 'px'),
+      badgeEl(badge));
+    if (x) li.style.setProperty('--gtag', x.g.tag || 'var(--line3)');
+    const lk = li.querySelector('.nm svg'); if (lk) { lk.style.width = '10px'; lk.style.height = '10px'; }
+    li.addEventListener('click', e => {
+      if (e.shiftKey && ui.lastClicked) {
+        const ids = project.fixtures.map(x => x.id), a = ids.indexOf(ui.lastClicked), b = ids.indexOf(id);
+        if (a >= 0) { ui.sel = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1)); onSelection(); return; }
+      }
+      if (e.metaKey || e.ctrlKey) { ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id); }
+      else ui.sel = new Set([id]);
+      if (ui.outputMode !== 'pixel') ui.pickPx = null;   // the fixture as a whole
+      ui.lastClicked = id;
+      onSelection();
+    });
+    li.addEventListener('dblclick', () => focusName('fxName'));
+    onRightClick(li, e => fixtureMenu(e, fxById(id), [id]));
+    li.addEventListener('mouseenter', () => { ui.hoverFx = id; });
+    li.addEventListener('mouseleave', () => { if (ui.hoverFx === id) ui.hoverFx = null; });
+    // the selection moves together; but with its whole group selected, a fixture's row takes just that fixture (out of the group)
+    listDraggable(li, () => {
+      if (!ui.sel.has(id) || ui.sel.size < 2) return [id];
+      const g = wholeGroup();
+      if (g && fxById(id).group === g.id) return [id];
+      return project.fixtures.filter(x => ui.sel.has(x.id)).map(x => x.id);
+    }, null);
+    return li;
   });
-  li.addEventListener('dblclick', () => focusName('fxName'));
-  onRightClick(li, e => fixtureMenu(e, f, [f.id]));
-  li.addEventListener('mouseenter', () => { ui.hoverFx = f.id; });
-  li.addEventListener('mouseleave', () => { if (ui.hoverFx === f.id) ui.hoverFx = null; });
-  // the selection moves together; but with its whole group selected, a fixture's row takes just that fixture (out of the group)
-  listDraggable(li, () => {
-    if (!ui.sel.has(f.id) || ui.sel.size < 2) return [f.id];
-    const g = wholeGroup();
-    if (g && f.group === g.id) return [f.id];
-    return project.fixtures.filter(x => ui.sel.has(x.id)).map(x => x.id);
-  }, null);
-  return li;
 }
 
 /* ---------- a fixture's pixels in the list ---------- */
@@ -138,7 +157,7 @@ function showPixels(f, on) {
 function pixelFold(f) {
   const on = pxShown(f);
   return h('button', { class: 'chev' + (on ? '' : ' shut'), type: 'button', title: on ? 'Hide its pixels' : 'Show its pixels', 'aria-label': `${on ? 'Hide' : 'Show'} the pixels of ${f.name}`, 'aria-expanded': String(on),
-    onclick: e => { e.stopPropagation(); showPixels(f, !on); }, ondblclick: e => e.stopPropagation() }, icon('chev'));
+    onclick: e => { e.stopPropagation(); showPixels(fxById(f.id), !on); }, ondblclick: e => e.stopPropagation() }, icon('chev'));
 }
 function pixelList(f, inGroup) {
   const n = pixelCount(f), inner = h('div', { class: 'pxin', style: { height: n * PX_ROW + 'px' } });
@@ -363,6 +382,14 @@ function inputTile(t, where) {
   tile.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   return tile;
 }
+// Each source's tile is kept while what it shows stays the same (key, and its thumbnail's canvas, pic): another scene playing marks
+// one or two of them
+const srcTiles = new WeakMap();
+function keptTile(s, key, pic, make) {
+  let t = srcTiles.get(s);
+  if (!t || t.key !== key || t.pic !== pic) srcTiles.set(s, t = { key, pic, el: make() });
+  return t.el;
+}
 function renderSrcList() {
   renderSrcFacets();
   const grid = $('#srcList');
@@ -373,8 +400,8 @@ function renderSrcList() {
   const q = (ui.srcFilter || '').trim().toLowerCase();
   const shown = project.sources.concat(ADD_TILES.filter(t => !REMOTE_CLIENT || t.type === 'shader')).filter(s => srcMatches(s, q));
   if (!shown.length) { grid.replaceChildren(h('div', { class: 'none' }, q ? `Nothing matches “${q}” with these filters.` : 'No source matches these filters.')); return; }
-  grid.replaceChildren(...shown.map(s => {
-    if (s.kind === 'newinput') return inputTile(s, where);
+  setKids(grid, shown.map(s => {
+    if (s.kind === 'newinput') return keptTile(s, where, null, () => inputTile(s, where));
     const kind = s.kind === 'isf' ? 'ISF' : s.kind === 'screen' ? 'CAP' : s.kind === 'video' ? 'VID' : s.kind === 'camera' ? 'CAM' : s.kind === 'capture' ? 'IN' : s.kind === 'stream' ? STREAM_PROTOS[s.proto] : 'IMG';
     const missing = ['image', 'video', 'screen', 'camera', 'capture'].includes(s.kind) && !mediaEls.get(s.id) || isStream(s) && streamState(s) !== 'ok';
     const rt = s.kind === 'isf' && runtimes.get(s.id);
@@ -383,18 +410,21 @@ function renderSrcList() {
     const tag = missing ? [s.kind === 'screen' || isDeviceSource(s) || isStream(s) && streamState(s) !== 'connecting' ? 'OFF' : isStream(s) || loading ? '…' : 'RELINK', 'warn'] : rt && rt.error ? ['ERROR', 'err'] : s.builtin ? null : [kind, ''];
     const fs = srcFacets(s), kw = srcTags(s).filter(t => !SRC_FACET_OF.has(t));
     const tags = [SRC_FACETS.filter(f => f.key !== 'type' && fs[f.key]).map(f => srcLabel(f.key, fs[f.key])).join(' · '), kw.join(', ')].filter(Boolean).join('\n');
-    const tile = h('div', { class: 'tile' + (live ? ' live' : used ? ' used' : '') + (missing && LIVE_KINDS.includes(s.kind) ? ' ph' : ''), role: 'button', tabindex: 0,
-      title: (live ? `${s.name}: playing in ${where}` : `${s.name}${used ? ': playing in ' + used : ''}. Click to play it in ${where}`) + (tags ? `\n${tags}` : '') },
-      h('div', { class: 'tb' }, h('span', { class: 'ic' }, icon(s.kind === 'isf' || s.kind === 'chase' || s.kind === 'ambilight' || s.kind === 'paint' || s.kind === 'fxcolor' ? 'isf' : s.kind)), thumbOf(s),
-        tag ? h('span', { class: 'tag ' + tag[1] }, tag[0]) : null,
-        s.builtin ? null : h('button', { class: 'x', type: 'button', title: 'Remove source', 'aria-label': 'Remove ' + s.name, onclick: e => { e.stopPropagation(); removeSource(s); } }, icon('x'))),
-      h('span', { class: 'nm' }, s.name));
-    const go = () => { loadSource(s.id); renderSrcList(); ui.rightTab = 'content'; renderRight(); commitSoft(); };
-    tile.addEventListener('click', go);
-    tile.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-    onRightClick(tile, e => sourceMenu(e, s, go));
-    tile.addEventListener('mouseenter', () => { ui.hoverSrc = s.id; });
-    tile.addEventListener('mouseleave', () => { if (ui.hoverSrc === s.id) ui.hoverSrc = null; markThumb(s); });
-    return tile;
+    const cls = 'tile' + (live ? ' live' : used ? ' used' : '') + (missing && LIVE_KINDS.includes(s.kind) ? ' ph' : '');
+    const title = (live ? `${s.name}: playing in ${where}` : `${s.name}${used ? ': playing in ' + used : ''}. Click to play it in ${where}`) + (tags ? `\n${tags}` : '');
+    return keptTile(s, [cls, title, tag].join('|'), thumbOf(s), () => {
+      const tile = h('div', { class: cls, role: 'button', tabindex: 0, title },
+        h('div', { class: 'tb' }, h('span', { class: 'ic' }, icon(s.kind === 'isf' || s.kind === 'chase' || s.kind === 'ambilight' || s.kind === 'paint' || s.kind === 'fxcolor' ? 'isf' : s.kind)), thumbOf(s),
+          tag ? h('span', { class: 'tag ' + tag[1] }, tag[0]) : null,
+          s.builtin ? null : h('button', { class: 'x', type: 'button', title: 'Remove source', 'aria-label': 'Remove ' + s.name, onclick: e => { e.stopPropagation(); removeSource(s); } }, icon('x'))),
+        h('span', { class: 'nm' }, s.name));
+      const go = () => { loadSource(s.id); renderSrcList(); ui.rightTab = 'content'; renderRight(); commitSoft(); };
+      tile.addEventListener('click', go);
+      tile.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      onRightClick(tile, e => sourceMenu(e, s, go));
+      tile.addEventListener('mouseenter', () => { ui.hoverSrc = s.id; });
+      tile.addEventListener('mouseleave', () => { if (ui.hoverSrc === s.id) ui.hoverSrc = null; markThumb(s); });
+      return tile;
+    });
   }));
 }

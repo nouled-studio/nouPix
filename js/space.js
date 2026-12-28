@@ -35,18 +35,19 @@ function fixSpace(s) {
   if (['x', 'y', 'z'].includes(s.axis) || (s.axis === 'view' && d.map === 'flat')) d.axis = s.axis;
   d.turn = clamp(numOr(s.turn, 0), -360, 360);
   d.scale = clamp(numOr(s.scale, 1), 0.05, 20);
-  d.ox = clamp(numOr(s.ox, 0), -2, 2); d.oy = clamp(numOr(s.oy, 0), -2, 2);
-  if (isObj(s.cam)) d.cam = { yaw: wrap180(numOr(s.cam.yaw, d.cam.yaw)), pitch: clamp(numOr(s.cam.pitch, d.cam.pitch), -90, 90) };
+  if (isObj(s.cam)) d.cam = { yaw: halfTurn(numOr(s.cam.yaw, d.cam.yaw)), pitch: clamp(numOr(s.cam.pitch, d.cam.pitch), -90, 90) };
   return d;
 }
-const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(x => typeof x === 'number' && isFinite(x));
+// An angle as -180 to 180, both as they are: what a turn or a hand wrote is what comes back from a file
+const halfTurn = v => r3(Math.abs(v) <= 180 ? v : wrap180(v));
+const ok3 = v => Array.isArray(v) && v.length === 3 && v.every(isPlace);
 // A fixture's place in space as read from a file: kept only where it makes sense, rounded, never half there
 function fixFixture3(f) {
   if (f.type === 'line' && ok3(f.a3) && ok3(f.b3)) { f.a3 = f.a3.map(r3); f.b3 = f.b3.map(r3); } else { delete f.a3; delete f.b3; }
-  if (f.type === 'path' && Array.isArray(f.p3) && f.p3.length >= 6 && f.p3.length % 3 === 0 && f.p3.every(v => typeof v === 'number' && isFinite(v)) && (!f.each || f.p3.length / 3 === f.pts.length / 2)) f.p3 = f.p3.map(r3);
+  if (f.type === 'path' && Array.isArray(f.p3) && f.p3.length >= 6 && f.p3.length % 3 === 0 && f.p3.every(isPlace) && (!f.each || f.p3.length / 3 === f.pts.length / 2)) f.p3 = f.p3.map(r3);
   else delete f.p3;
-  if (f.type !== 'line' && !f.p3 && isObj(f.t3) && ['x', 'y', 'z', 'rx', 'ry', 'rz'].every(k => typeof f.t3[k] === 'number' && isFinite(f.t3[k]))) {
-    const t = f.t3; f.t3 = { x: r3(t.x), y: r3(t.y), z: r3(t.z), rx: r3(wrap180(t.rx)), ry: r3(wrap180(t.ry)), rz: r3(wrap180(t.rz)) };
+  if (f.type !== 'line' && !f.p3 && isObj(f.t3) && ['x', 'y', 'z', 'rx', 'ry', 'rz'].every(k => isPlace(f.t3[k]))) {
+    const t = f.t3; f.t3 = { x: r3(t.x), y: r3(t.y), z: r3(t.z), rx: halfTurn(t.rx), ry: halfTurn(t.ry), rz: halfTurn(t.rz) };
   } else delete f.t3;
 }
 const has3 = f => (f.type === 'line' ? !!f.a3 : !!f.t3 || !!f.p3);
@@ -113,9 +114,9 @@ function resample3(P, closed, n, rev) {
   const Q = closed ? P.concat(P.slice(0, 3)) : P, m = Q.length / 3, cum = [0], out = new Float32Array(n * 3);
   for (let k = 1; k < m; k++) cum.push(cum[k - 1] + stepOf3(Q, k));
   const L = cum[m - 1];
-  for (let i = 0, k = 0; i < n; i++) {
-    const j = rev ? n - 1 - i : i, d = closed ? j * L / n : (n > 1 ? j * L / (n - 1) : L / 2);
-    k = 0; while (k < m - 2 && cum[k + 1] < d) k++;
+  for (let j = 0, k = 0; j < n; j++) {
+    const i = rev ? n - 1 - j : j, d = closed ? j * L / n : (n > 1 ? j * L / (n - 1) : L / 2);
+    while (k < m - 2 && cum[k + 1] < d) k++;
     const t = clamp((d - cum[k]) / (cum[k + 1] - cum[k] || 1), 0, 1);
     for (let q = 0; q < 3; q++) out[3 * i + q] = Q[3 * k + q] + (Q[3 * k + 3 + q] - Q[3 * k + q]) * t;
   }
@@ -207,12 +208,24 @@ function mapZones() {
     zoneMaps.set(z.id, map);
   }
 }
-// A scene keeps its zone's mapping (sc.space; null: none). Recalled over a fade (takeSpace), each LED's place in the zone's
-// picture travels from where it was to where that mapping puts it, starting and ending gently: the light glides over the picture,
-// and the fixtures over the 2D. Meanwhile z._go says from where (by fixture), since when on the output's clock and for how long
-const mapKey = (s, patch) => { const q = Object.assign(fixSpace(s), patch); if (q.axis !== 'view') delete q.cam; return mapped({ space: q }) ? JSON.stringify(q) : ''; };
+// A scene keeps which mapping its zone has (sc.space: its map and axis; null: none). How it is set, its turn, scale and point of view,
+// is the zone's, the same for every scene that uses it: one corrected is right in all of them. z.space is the zone's mapping now, with
+// its settings; z.spaces, the others it has had whose settings aren't the usual ones
+const whichSpace = s => (s && mapped({ space: s }) ? { map: s.map, axis: s.axis } : null);
+const mapKey = s => { const q = whichSpace(s); return q ? q.map + ' ' + q.axis : ''; };
 const sameSpace = (a, b) => mapKey(a) === mapKey(b);
-const sameMap = (a, b) => mapKey(a, { turn: 0, scale: 1 }) === mapKey(b, { turn: 0, scale: 1 });   // (whatever its sliders)
+// Another mapping, or none, in a zone, set as it was there last; the one before keeps its own settings for the next time
+function setSpaceOf(z, space) {
+  space = whichSpace(isObj(space) ? fixSpace(space) : null);
+  if (sameSpace(z.space, space)) return;
+  const had = [...(z.spaces || []), ...(z.space ? [z.space] : [])], own = had.find(s => sameSpace(s, space)), rest = had.filter(s => s !== own && isTuned(s));
+  if (space) z.space = own || fixSpace(space); else delete z.space;
+  if (rest.length) z.spaces = rest; else delete z.spaces;
+}
+const isTuned = s => !!mapKey(s) && (s.turn !== 0 || s.scale !== 1 || s.axis === 'view');
+// Recalled over a fade (takeSpace), each LED's place in the zone's picture travels from where it was to where that mapping puts it,
+// starting and ending gently: the light glides over the picture, and the fixtures over the 2D. Meanwhile z._go says from where (by
+// fixture), since when on the output's clock and for how long
 const gliding = () => project.zones.some(z => z._go);
 function takeSpace(z, space, dur) {
   if (sameSpace(z.space, space)) return;
@@ -220,7 +233,6 @@ function takeSpace(z, space, dur) {
   z._go = dur > 0.01 ? { from: new Map(project.fixtures.map(f => [f.id, placesIn(z, f)])), start: clockT, dur } : null;
   setSpaceOf(z, space);
 }
-function setSpaceOf(z, space) { if (mapped({ space })) z.space = fixSpace(space); else delete z.space; }
 // Where they are now, on the way; null when they have arrived
 function wayOf(z) {
   const G = z._go, t = G ? Math.max(0, (clockT - G.start) / G.dur) : 1;
@@ -228,19 +240,27 @@ function wayOf(z) {
   const key = [geomVersion, z.x, z.y, z.w, z.h, JSON.stringify(z.space)].join('|');
   if (G.key !== key) { G.key = key; G.to = mapped(z) ? spaceMap(z) : drawnMap(z); }   // (where to: again only when the rig changes)
   const e = t * t * (3 - 2 * t), now = new Map();
-  for (const [f, B] of G.to) { const A = G.from.get(f.id); now.set(f, A && A.length === B.length ? B.map((v, i) => (A[i] > -Infinity ? A[i] + (v - A[i]) * e : v)) : B); }
+  for (const [f, B] of G.to) { const A = G.from.get(f.id); now.set(f, A && A.length === B.length ? partWay(A, B, e) : B); }
   return now;
+}
+// Places that share of the way from A to B (where there is no A, at B)
+function partWay(A, B, e) {
+  const at = new Float32Array(B.length);
+  for (let i = 0; i < at.length; i++) at[i] = A[i] > -Infinity ? A[i] + (B[i] - A[i]) * e : B[i];
+  return at;
 }
 // Where the 2D shows each of a fixture's pixels (f._at): where it is drawn (f._pts itself), or, one of a zone mapped from
 // space, where in that zone's picture it takes its colour. In several zones, the one on top (they are given from the bottom up)
 function showAt(z, map) {
   for (const f of project.fixtures) {
     const D = f._pts, P = map && map.get(f);
-    if (!D || (map ? !P : f._at === D)) continue;
+    let A = f._at;
+    if (!D || (map ? !P : A === D)) continue;
     for (let i = 0; i < D.length; i += 2) {
       if (P ? !(P[i] > -Infinity) : !(D[i] >= z.x && D[i + 1] >= z.y && D[i] < z.x + z.w && D[i + 1] < z.y + z.h)) continue;
-      if (f._at === D) f._at = D.slice();
-      f._at[i] = (P || D)[i]; f._at[i + 1] = (P || D)[i + 1];
+      if (A === D) A = f._at = D.slice();
+      const from = P || D;
+      A[i] = from[i]; A[i + 1] = from[i + 1];
     }
   }
 }
@@ -333,7 +353,7 @@ function eachIn(z, f, fn) {
 // fixture drawn mostly elsewhere, the end of a strip over the zone's edge, don't count for that (strays): they take their
 // colour at the picture's edge
 function spaceMap(z) {
-  const S = spaceOf(z), W = project.settings.compW, H = project.settings.compH, map = new Map(), strays = new Set(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const S = spaceOf(z), W = project.settings.compW, H = project.settings.compH, map = new Map(), strays = new Set();
   let total = 0, few = 0;
   for (const f of project.fixtures) {
     if (!f._pts) continue;
@@ -351,50 +371,40 @@ function spaceMap(z) {
   }
   if (!map.size) return map;
   if (4 * few > total) strays.clear();   // they are what the zone has: they count
-  // each of the zone's pixels (all: the strays too)
-  const each = (fn, all) => { for (const [f, at] of map) { const s = strays.has(f); if (all || !s) for (let i = 0; i < f._n; i++) if (at[2 * i] > -Infinity) fn(f._p3, 3 * i, at, 2 * i, s); } };
-  each((P, i) => { for (let q = 0; q < 3; q++) { const v = P[i + q]; if (v < lo[q]) lo[q] = v; if (v > hi[q]) hi[q] = v; } });
-  const B = { lo, c: lo.map((v, q) => (v + hi[q]) / 2), size: hi.map((v, q) => v - lo[q]) };
-  const ax = S.axis, k = { x: 0, y: 1, z: 2 }, turnY = axisM('y', S.turn);
-  const cam = mulM(axisM('x', S.cam.pitch), axisM('y', -S.cam.yaw));
-  // raw: each pixel's u, v; planar maps are then fitted into the zone keeping their proportions, the wrapped ones fill it
-  let raw;
-  const wrapped = S.map === 'cylinder' || S.map === 'sphere';
-  const rel = (P, i) => [P[i] - B.c[0], P[i + 1] - B.c[1], P[i + 2] - B.c[2]];
-  if (S.map === 'flat') raw = (P, i) => {
-    const p = mulV(ax === 'view' ? cam : turnY, rel(P, i));
-    return ax === 'x' ? [-p[2], -p[1]] : ax === 'y' ? [p[0], p[2]] : [p[0], -p[1]];
-  };
-  else if (wrapped) {
+  // each of the zone's pixels (all: the strays too): where it is in space, P[j], and its place in the map, at[i]
+  const each = (all, fn) => { for (const [f, at] of map) { const P = f._p3, s = strays.has(f); if (all || !s) for (let i = 0, j = 0; i < at.length; i += 2, j += 3) if (at[i] > -Infinity) fn(P, j, at, i, s); } };
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  each(false, (P, j) => { for (let q = 0; q < 3; q++) { const v = P[j + q]; if (v < lo[q]) lo[q] = v; if (v > hi[q]) hi[q] = v; } });
+  const c = lo.map((v, q) => (v + hi[q]) / 2), ax = S.axis, flat = S.map === 'flat';
+  // spot: where one falls in the picture, u across and v down (set, not given back: thousands of them on each frame of a drag). Flat's
+  // are then fitted into the zone keeping their proportions, the wrapped ones fill it
+  let u = 0, v = 0, spot;
+  if (flat) {
+    const M = ax === 'view' ? mulM(axisM('x', S.cam.pitch), axisM('y', -S.cam.yaw)) : axisM('y', S.turn), row = (q, s) => [s * M[3 * q], s * M[3 * q + 1], s * M[3 * q + 2]];
+    const [a, b] = ax === 'x' ? [row(2, -1), row(1, -1)] : [row(0, 1), ax === 'y' ? row(2, 1) : row(1, -1)];
+    spot = (P, j) => { const x = P[j] - c[0], y = P[j + 1] - c[1], z = P[j + 2] - c[2]; u = a[0] * x + a[1] * y + a[2] * z; v = b[0] * x + b[1] * y + b[2] * z; };
+  } else {
     // the axis's two others, so that across goes round with the picture the right way up from outside
-    const [i1, i2] = ax === 'y' ? [0, 2] : ax === 'x' ? [2, 1] : [0, 1], ia = k[ax];
-    const lo = B.lo[ia], span = B.size[ia] || 1;
-    raw = (P, i) => {
-      const p = rel(P, i), u = Math.atan2(p[i1], p[i2]) / (2 * Math.PI) + 0.5 + S.turn / 360;
-      if (S.map === 'cylinder') return [u, ax === 'y' ? 1 - (P[i + ia] - lo) / span : (P[i + ia] - lo) / span];
-      const r = Math.hypot(p[0], p[1], p[2]) || 1, a = clamp(p[ia] / r, -1, 1);
-      return [u, ax === 'y' ? Math.acos(a) / Math.PI : 1 - Math.acos(a) / Math.PI];
+    const [i1, i2, ia] = ax === 'y' ? [0, 2, 1] : ax === 'x' ? [2, 1, 0] : [0, 1, 2], span = hi[ia] - lo[ia] || 1, up = ax === 'y';
+    spot = (P, j) => {
+      u = Math.atan2(P[j + i1] - c[i1], P[j + i2] - c[i2]) / (2 * Math.PI) + 0.5 + S.turn / 360;
+      v = S.map === 'cylinder' ? (P[j + ia] - lo[ia]) / span : Math.acos(clamp((P[j + ia] - c[ia]) / (Math.hypot(P[j] - c[0], P[j + 1] - c[1], P[j + 2] - c[2]) || 1), -1, 1)) / Math.PI;
+      if ((S.map === 'cylinder') === up) v = 1 - v;
     };
-  } else return map;
-  // a first pass for the planar maps' extent
-  let u0 = 0, u1 = 1, v0 = 0, v1 = 1;
-  if (!wrapped) {
-    u0 = v0 = Infinity; u1 = v1 = -Infinity;
-    each((P, i) => { const [u, v] = raw(P, i); if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; });
   }
+  let u0 = 0, u1 = 1, v0 = 0, v1 = 1;
+  if (flat) { u0 = v0 = Infinity; u1 = v1 = -Infinity; each(false, (P, j) => { spot(P, j); if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }); }
   // one canvas pixel of margin, so no pixel lands outside the zone
-  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), du = u1 - u0 || 1, dv = v1 - v0 || 1, X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2);
-  let fx, fy, mx, my;
-  if (wrapped) { fx = 1 / du; fy = 1 / dv; mx = 0; my = 0; }
-  else { const s = Math.min(IW / du, IH / dv); fx = s / IW; fy = s / IH; mx = (1 - du * fx) / 2; my = (1 - dv * fy) / 2; }
-  const sc = 1 / S.scale;
-  each((P, i, at, j, stray) => {
-    const [u, v] = raw(P, i);
-    let U = 0.5 + ((u - u0) * fx + mx - 0.5) * sc - S.ox, V = 0.5 + ((v - v0) * fy + my - 0.5) * sc - S.oy;
-    if (wrapped) U -= Math.floor(U);
+  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), du = u1 - u0 || 1, dv = v1 - v0 || 1, X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2), sc = 1 / S.scale;
+  let fx = 1 / du, fy = 1 / dv, mx = 0, my = 0;
+  if (flat) { const s = Math.min(IW / du, IH / dv); fx = s / IW; fy = s / IH; mx = (1 - du * fx) / 2; my = (1 - dv * fy) / 2; }
+  each(true, (P, j, at, i, stray) => {
+    spot(P, j);
+    let U = 0.5 + ((u - u0) * fx + mx - 0.5) * sc, V = 0.5 + ((v - v0) * fy + my - 0.5) * sc;
+    if (!flat) U -= Math.floor(U);
     if (stray) { U = clamp(U, 0, 1); V = clamp(V, 0, 1); }
-    at[j] = X + U * IW; at[j + 1] = Y + V * IH;
-  }, true);
+    at[i] = X + U * IW; at[i + 1] = Y + V * IH;
+  });
   return map;
 }
 
@@ -403,7 +413,9 @@ function spaceMap(z) {
 // where they meet, on as few outputs as their pixels need (cap: the pixels an output takes) and as even as can be.
 // Walks are tried at random from corner to corner, a run growing while it stays within its share; with that many
 // outputs the first walk that covers everything continuously wins, else one more output is tried, else the one with
-// the fewest jumps. Each step: { f, flip } (flip: the data comes in at its other end). Ends closer than tol are one corner.
+// the fewest jumps. Each step: { f, flip } (flip: the data comes in at its other end). Ends closer than tol are one corner. No
+// fewer runs are looked for than there can be (least): each part joined together takes one, or one for every two of its
+// corners where an odd number of ends meet
 function suggestRuns(list, outs, cap = Infinity, tries = 3000) {
   const P3 = list.map(f => f._p3 || fx3(f, f._pts));
   const ends = P3.map(P => { const n = P.length / 3; return [[P[0], P[1], P[2]], [P[3 * n - 3], P[3 * n - 2], P[3 * n - 1]]]; });
@@ -416,6 +428,10 @@ function suggestRuns(list, outs, cap = Infinity, tries = 3000) {
   };
   const E = ends.map(([a, b]) => [cornerOf(a), cornerOf(b)]), adj = corners.map(() => []);
   E.forEach(([a, b], i) => { adj[a].push(i); if (b !== a) adj[b].push(i); });
+  const part = corners.map((_, c) => c), root = c => { while (part[c] !== c) c = part[c] = part[part[c]]; return c; }, ends2 = corners.map(() => 0), odd = new Map();
+  for (const [a, b] of E) { ends2[a]++; ends2[b]++; part[root(a)] = root(b); }
+  corners.forEach((_, c) => odd.set(root(c), (odd.get(root(c)) || 0) + ends2[c] % 2));
+  const least = [...odd.values()].reduce((n, o) => n + Math.max(1, o / 2), 0);
   const m = list.length, px = list.map(f => Math.min(f._n || pixelCount(f), cap)), total = px.reduce((a, v) => a + v, 0);
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const walk = limit => {
@@ -437,7 +453,7 @@ function suggestRuns(list, outs, cap = Infinity, tries = 3000) {
     return runs;
   };
   let best = null;
-  const first = clamp(Math.ceil(total / cap), 1, Math.max(1, outs)), per = Math.max(200, Math.floor(tries / Math.max(1, outs - first + 1)));
+  const first = clamp(Math.max(Math.ceil(total / cap), least), 1, Math.max(1, outs)), per = Math.max(200, Math.floor(tries / Math.max(1, outs - first + 1)));
   for (let k = first; k <= Math.max(1, outs) && m; k++) {
     // a run's share: as even as the pixels allow, a little over so the walk can find it, never past what an output takes
     // (a fixture longer than that is a run of its own)
@@ -445,7 +461,7 @@ function suggestRuns(list, outs, cap = Infinity, tries = 3000) {
     for (let n = 0; n < per; n++) {
       const runs = walk(limit), score = Math.max(0, runs.length - outs) * 1e6 + Math.max(0, runs.length - k) * 1e3 + k;
       if (!best || score < best.score) best = { runs, score };
-      if (runs.length <= k) return finish(runs);
+      if (runs.length <= Math.max(k, least)) return finish(runs);
     }
   }
   if (!best) return [];

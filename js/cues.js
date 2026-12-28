@@ -39,7 +39,7 @@ function cueGo(L, c) {
 }
 // Its actions: scenes fade in over their action's fade, levels move there over it
 function playCue(c) {
-  let scenes = false;
+  const came = [];   // (the zones another scene came to)
   // scenes first, so a control set by the same cue lands on the layers they bring
   const acts = c.actions.filter(a => a.kind !== 'param').concat(c.actions.filter(a => a.kind === 'param'));
   for (const a of acts) {
@@ -50,13 +50,13 @@ function playCue(c) {
     tlRelease(z); z._by = 'cues';
     if (a.kind === 'stop') { zoneFadeStop(z, a.fade, a.level); continue; }
     const sc = a.scene && z.scenes.find(s => s.id === a.scene);
-    if (sc) { playlistManual(z, sc.id); autoScene(z, sc, a.fade); scenes = true; }
+    if (sc) { playlistManual(z, sc.id); autoScene(z, sc, a.fade); came.push(z); }
     if (a.level != null) {
       if (a.fade > 0.01) { z._lvl = { from: z.opacity, to: a.level, start: clockT, dur: a.fade, set: z.opacity }; autoLevel(z, z.opacity); }
       else { z._lvl = null; autoLevel(z, a.level); }
     }
   }
-  if (scenes) { syncMedia(); refreshScenes(); renderSrcList(); }
+  if (came.length) { syncMedia(); renderSrcList(); refreshContent(...came); }   // (the scenes: cueGo)
   remoteLiveChanged();
 }
 // A control of an effect, in a zone's layers that play it: where it is now, and set
@@ -76,6 +76,7 @@ function autoControl(z, src, ctl, v) {
   cueParamSet(z, src, ctl, v);
   if (!A.moved || A.on !== z.scene) Object.assign(A, { moved: new Map(), on: z.scene });
   A.moved.set(src + '|' + ctl, [src, ctl, v, ++moment]);
+  syncContentSoon();   // (the Content tab's controls follow)
 }
 // Controls on their way to a cue's value: { zone, src, ctl, from, to, start, dur, set }
 let cueFades = [];
@@ -131,9 +132,7 @@ function zoneFadeStop(z, dur, level = null) {
 function zoneStopNow(z, level = z._stopping ? z._stopping.level : null) {
   z._stopping = null; z._fade = null; z._by = null;
   z.layers = []; z.scene = null; Object.assign(autoOf(z), { scene: null, sceneAt: ++moment, by: null, moved: null });
-  if (ui.zone === z.id) ui.layer = null;
-  syncMedia(); refreshScenes(); renderSrcList();
-  if (ui.rightTab === 'content' && ui.zone === z.id) renderRight();
+  syncMedia(); refreshScenes(); renderSrcList(); refreshContent(z);
   if (level != null) autoLevel(z, level);
   remoteLiveChanged();
 }

@@ -190,7 +190,7 @@ try:
     E("(() => { const z = Z(), pl = PL('Evening'); removeStep(z, pl, pl.steps[0]); })()")
     check("removing another step: still the one playing", E("PL('Evening').steps[Z()._play.i].id") == cur)
     r = E("""(() => { const z = Z(), sc = z.scenes[3]; const n = z.playlists.map(p => p.steps.filter(s => s.scene === sc.id).length);
-      z.scenes = z.scenes.filter(x => x !== sc); dropSceneSteps(z, sc.id); commit();
+      deleteScene(z, sc);
       return { n, after: z.playlists.map(p => p.steps.filter(s => s.scene === sc.id).length) }; })()""")
     check("deleting a scene takes its steps out of every playlist", sum(r["n"]) >= 2 and r["after"] == [0, 0], r)
     E("(() => { const z = Z(); PL('Party').end = PL('Evening').id; deletePlaylist(z, PL('Evening')); })()"); wait(0.2)

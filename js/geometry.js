@@ -179,6 +179,8 @@ const onTheWay = (a, b, L) => { const d = v3.far(a, b); return d ? v3.to(a, b, L
 // The space between a fixture's pixels as its lock keeps it: a strip's in space, once it is placed there
 const pitchOf = f => (f.type === 'line' && f.a3 && pixelCount(f) > 1 ? v3.far(f.a3, f.b3) / (pixelCount(f) - 1) : fixturePitch(f));
 const MAX_FX_PIXELS = 20000;
+// How far off anything can be, and how large: a file, or a field, that says more is a slip, and drawing it would stop the page
+const MAX_FAR = 1e6, isPlace = v => typeof v === 'number' && Math.abs(v) <= MAX_FAR;
 // As many pixels as something this long is drawn with: one every 10, no more than a fixture may have, however far out one draws
 const drawnPixels = (length, least, more = 0) => clamp(Math.round(length / 10) + more, least, MAX_FX_PIXELS);
 // A fixture with its pitch locked keeps the spacing between its pixels (f.pitchLock): its pixel count follows its
@@ -265,7 +267,8 @@ function rebuildGeometry() {
     if (f._n !== n) patchDirty = true;
     f._n = n;
     f._pitch = fixturePitch(f);
-    if (!f._col || f._col.length !== n * 3) { f._col = new Uint8ClampedArray(n * 3); f._disp = new Uint8ClampedArray(n * 3); }
+    // its colours: until the next frame gives new ones, those it had stay, so nothing that shows them goes dark meanwhile
+    if (!f._col || f._col.length !== n * 3) for (const k of ['_col', '_disp']) { const was = f[k]; f[k] = new Uint8ClampedArray(n * 3); if (was instanceof Uint8ClampedArray) f[k].set(was.subarray(0, n * 3)); }
   }
   computeBB();
   mapZones();   // (after it: what is worked out for a layout goes by its version)

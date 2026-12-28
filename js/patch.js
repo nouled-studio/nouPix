@@ -184,8 +184,9 @@ function computePatch() {
   patchDirty = false;
   patchVersion++;
 }
-// The patch is worked out again when something changed it; the list and panels then show the new addresses
-function ensurePatch() { if (patchDirty) { computePatch(); onPatchChanged(); } }
+// The patch is worked out again when something changed it, its channels as they are now (output.js), and the list and panels then
+// show the new addresses
+function ensurePatch() { if (patchDirty) { computePatch(); buildOutput(); onPatchChanged(); } }
 // A channel of an output as a universe and channel: base, or the output's (or patch's) layout with its typed list
 const addrOf = (base, lin) => (typeof base === 'object' && base
   ? { u: base.list ? base.list[lin >> 9] : base.base + (lin >> 9), ch: (lin & 511) + 1 }

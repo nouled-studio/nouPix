@@ -26,7 +26,7 @@ function renderDock() {
   dp.replaceChildren(...(PANELS[ui.dockTab] ? [panelPlaces(ui.dockTab)] : []));
   const body = $('#dockBody');
   const keep = body.firstElementChild && body.querySelector('.ctrl-edit') ? body.querySelector('.ctrl-edit').scrollTop : 0;
-  keepScroll(body, () => {
+  [, dockBinders] = ownBinders(() => keepScroll(body, () => {
     body.replaceChildren();
     if (ui.dockCollapsed) return;
     if (ui.dockTab === 'scenes' && scenesWinOpen()) renderScenesAway(body);
@@ -38,16 +38,19 @@ function renderDock() {
       renderPatch(body);
       if (mappingLocked()) { const ce = body.querySelector('.ctrl-edit'); if (ce) lockPanel(ce, 'Operator: you can see the patch but not change it.'); body.querySelectorAll('.ctrl-list .foot button, .ctrl .cdel').forEach(b => { b.disabled = true; }); }
     }
-  });
+  }));
+  dockPatch = patchDirty ? -1 : patchVersion;
   if (ui.dockCollapsed) { drawScenesWindow(); return; }
   replayFlip();
-  const ce = body.querySelector('.ctrl-edit'); if (ce) ce.scrollTop = keep;
+  const ce = body.querySelector('.ctrl-edit'); if (ce && keep) ce.scrollTop = keep;
   drawScenesWindow();
   syncPanelWindows();
   updateMidiUI();
 }
+// The patch changed: on the next frame the fixture list and the bottom panel show it, whichever hasn't been drawn with it meanwhile
+// (listPatch, dockPatch: the patch each was last drawn with)
 function onPatchChanged() { schedulePanels(); }
-let panelsQueued = false;
+let panelsQueued = false, listPatch = -1, dockPatch = -1;
 function schedulePanels() {
   if (panelsQueued) return;
   panelsQueued = true;
@@ -55,8 +58,8 @@ function schedulePanels() {
     // while a fixture is resized its pixel count can change on every step: the lists wait for the end of the drag
     if (dragging()) { setTimeout(draw, 150); return; }
     panelsQueued = false;
-    renderFxList();
-    if (!document.activeElement.closest?.('#dockBody')) renderDock();
+    if (listPatch !== patchVersion) renderFxList();
+    if (dockPatch !== patchVersion && !document.activeElement.closest?.('#dockBody')) renderDock();
     updateMonitorUI();
     syncInspector();
   });
@@ -381,7 +384,7 @@ function sceneMenu(anchor, z, sc) {
     [(sc.onOpen ? '✓ ' : '') + 'Play when the project opens', () => setSceneOnOpen(z, sc, !sc.onOpen), { title: 'One scene per zone; a playlist set to play on open goes first' }],
     ['Duplicate', () => { const c = Object.assign(JSON.parse(JSON.stringify(sc)), { id: uid(), name: nextCopyName(sc.name, new Set(z.scenes.map(x => x.name))) }); z.scenes.splice(z.scenes.indexOf(sc) + 1, 0, c); commit(); }],
     '-',
-    ['Delete', () => { z.scenes = z.scenes.filter(x => x !== sc); if (z.scene === sc.id) z.scene = null; dropSceneSteps(z, sc.id); commit(); mappingAgain(); toast(`${sc.name} deleted. Ctrl Z brings it back.`); }, { danger: true }],
+    ['Delete', () => deleteScene(z, sc), { danger: true }],
   ]);
 }
 function editScene(sc) {
@@ -1061,6 +1064,11 @@ function moveToOutputEdgeNow(ids, end) {
     c.chains[o] = end ? rest.concat(mine) : mine.concat(rest);
   });
   markPatch(); commit(); renderRight(); revealInPatch();
+}
+// The fixtures selected, marked on their rows in the Patch tab (drawn with the patch of now, nothing else there changes)
+function pickedInPatch() {
+  if (dockPatch !== patchVersion || patchDirty) renderDock();
+  else for (const r of $$('#dockBody .prow')) r.classList.toggle('sel', ui.sel.has(r.dataset.id));
 }
 // The Patch panel follows the selection: the controller of a selected fixture, its output unfolded, its row in view
 function revealInPatch() {

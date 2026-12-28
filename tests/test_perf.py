@@ -1,6 +1,6 @@
 # Performance: the LEDs written into one picture (the 3D view, the canvas with a mapping) in the colours they send, their
 # glow, what is kept while the view stays still; performance mode; told when the frame rate can't be kept; half the canvas
-# with the layout on it.
+# with the layout on it; the lists and panels drawn again only where something changed, and once.
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
@@ -100,6 +100,25 @@ try:
     ev("undo()"); frame(); c = ev(snap)
     check("one step of undo gives it all back", c['z'] == a['z'] and c['s'] == a['s'] and c['pts'] == a['pts'], c['s'])
     check("not offered where LEDs would share a point of the canvas", ev("() => { addFixture(newFixture('line', { x1: 0, y1: 5, x2: 150, y2: 5, pixels: 101 })); rebuildGeometry(); return halfCanvas() === null; }"))
+    # ---- 6. the panels: only what changed is drawn again, and once
+    ev("""() => { const p = blankProject('L'), c = newController({ id: 'C', mode: 'universes', outputs: 4 }); p.controllers = [c]; p.groups = [{ id: 'G', name: 'Group', open: true, tag: '' }];
+      for (let i = 0; i < 40; i++) { p.fixtures.push(newFixture('line', { id: 'F' + i, name: 'Strip ' + i, x1: 20 * i, y1: 20, x2: 20 * i, y2: 300, pixels: 10, ...(i < 10 ? { group: 'G' } : {}) })); c.chains[i % 4].push('F' + i); }
+      olm.loadProject(JSON.parse(JSON.stringify(p, replacer))); const z = project.zones[0]; z.layers = [newLayer('b-solid')]; storeScene(z); storeScene(z); ui.dockTab = 'patch'; ui.dockCollapsed = false; renderDock(); ui.sel.clear(); onSelection();
+      window.rows = () => $$('#fxList > li'); window.again = async (fn, sel = '#fxList > li') => { const a = $$(sel); fn(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const b = $$(sel); return [a.length, b.length, b.filter(x => !a.includes(x)).map(x => x.dataset.id || x.dataset.group)]; };
+      window.draws = async fn => { const n = [0, 0], a = renderFxList, b = renderDock; renderFxList = (...x) => { n[0]++; a(...x); }; renderDock = (...x) => { n[1]++; b(...x); }; fn(); await new Promise(r => setTimeout(r, 200)); renderFxList = a; renderDock = b; return n; }; }"""); frame()
+    check("the list: 40 fixtures and their group", ev("rows().length") == 41)
+    r = [ev("again(() => { ui.sel = new Set(['F12']); onSelection(); })"), ev("$$('#fxList li.sel, #dockBody .prow.sel').map(e => e.dataset.id)")]
+    check("one picked: marked in the list and in the Patch tab, every row the same one as before", r == [[41, 41, []], ['F12', 'F12']], r)
+    r = [ev("again(() => { ui.sel = new Set(['F20']); onSelection(); }, '#dockBody .prow')"), ev("$$('#dockBody .prow.sel').map(e => e.dataset.id)")]; check("…and the Patch tab's rows too", r == [[40, 40, []], ['F20']], r)
+    r = ev("again(() => { fxById('F3').name = 'Other'; commit(); })"); check("one renamed: its row alone made again", r == [41, 41, ['F3']] and 'Other' in pg.locator('#fxList li[data-id=F3]').inner_text(), r)
+    r = ev("again(() => { ui.sel = new Set(['F30']); deleteSel(); })"); left = ev("rows().map(e => e.dataset.id).filter(Boolean)"); check("one deleted: its row goes, the others stay in their order (those after it on its output with their new address)", r[:2] == [41, 40] and set(r[2]) <= {'F34', 'F38'} and left == [f'F{i}' for i in range(40) if i != 30], r)
+    n = ev("draws(() => undo())"); check("an undo, which patches it again, draws the list once and the bottom panel once", n == [1, 1] and ev("rows().length") == 41 and 'OUT 3' in pg.locator('#fxList li[data-id=F30]').inner_text(), n)
+    n = ev("draws(() => { assign('F0', project.controllers[0], 1); markPatch(); commit(); })"); check("a fixture patched elsewhere: once too, its new output said", n == [1, 1] and 'OUT 2' in pg.locator('#fxList li[data-id=F0]').inner_text(), n)
+    r = ev("() => { const lit = () => project.fixtures.reduce((n, f) => n + f._disp.reduce((a, v) => a + (v > 0), 0), 0), a = lit(); undo(); const b = lit(); redo(); return [a, b, lit()]; }"); check("an undo leaves the LEDs lit until the next frame gives them their colours", r[0] > 0 and r == [r[0]] * 3, r)
+    pg.locator('#fxList li[data-id=F0]').click(); pg.keyboard.down('Shift'); pg.locator('#fxList li[data-id=F4]').click(); pg.keyboard.up('Shift'); a = ev("[...ui.sel].sort()"); pg.locator('#fxList li[data-group=G]').click(); b = ev("[ui.sel.size, wholeGroup() && wholeGroup().id, $$('#fxList li.insel').length]")
+    check("the rows kept answer as ever after an undo: a range with Shift, the whole group by its name", a == ['F0', 'F1', 'F2', 'F3', 'F4'] and b == [10, 'G', 10], [a, b])
+    n = ev("""async () => { ui.dockTab = 'scenes'; renderDock(); addCueList(); const L = project.cueLists[0], z = project.zones[0]; L.cues = z.scenes.map((s, i) => newCue({ id: 'q' + i, num: String(i + 1), actions: [newCueAction(z.id, { scene: s.id, fade: 0 })] })); commit(); await new Promise(r => setTimeout(r, 200)); return draws(() => cueGo(L, L.cues[1])); }""")
+    check("a cue draws the Scenes panel once", n[1] == 1 and ev("$$('#dockBody .scene.live').length") == 1, n)
     ev("() => slowWatch(90000, project.settings.fps)"); frame()
     check("back at the frame rate: the button gone", ev("$('#slowBtn').hidden"))
     check("no errors on the page", not errs, errs[:3])

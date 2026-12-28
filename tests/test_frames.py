@@ -34,6 +34,8 @@ try:
 
     # ---------- the clock: a frame of 6 ms at 100 a second still leaves the next on time
     ev("(() => { renderContent = () => { const t = performance.now(); while (performance.now() - t < 6); }; })()"); time.sleep(1)   # past the last real frame
+    end = time.time() + 12
+    while time.time() < end and rate(0.5)[0] < 90: pass   # (the sources' thumbnails are still being drawn)
     fps, _ = rate(3)
     check("frames of 6 ms keep 100 a second (the old clock dropped every other one)", fps > 75, (round(fps, 1), round(ev("olm.tickCost"), 1)))
     ev("renderContent = () => {}")

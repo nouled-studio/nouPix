@@ -30,7 +30,7 @@ try:
     load = lambda p: (ev("p => olm.loadProject(p)", p), time.sleep(0.4))
     px = lambda i: ev(f"Array.from(olm.project.fixtures[0]._col.slice({3 * i}, {3 * i + 3}))")
     near = lambda a, b, t=2: all(abs(x - y) <= t for x, y in zip(a, b))
-    def at(x): ev(f"setXfade({x})"); time.sleep(0.25)
+    def at(x): n = ev(f"setXfade({x}), frameIndex"); time.sleep(0.25); pg.wait_for_function(f"frameIndex > {n} + 3", timeout=9000)   # (the lights are a frame behind the picture)
     levels = lambda: ev("project.zones.map(z => Math.round(zoneLevel(z) * 1000) / 1000)")
 
     # ---------- the mix: two zones in the same place, red below and blue above
@@ -272,11 +272,19 @@ try:
     try: pg.wait_for_function("Math.abs(project.xfade.x - 0.8) < 0.03", timeout=5000)
     except Exception: ok = False
     check("moving it on the phone moves it on the computer, and both levels", ok and abs(levels()[1] - ev("project.xfade.x")) < 1e-9, (ev("project.xfade.x"), levels()))
+    time.sleep(0.6)   # (the phone has let go: its last word on the way would put it back)
     ev("setXfade(0.1); remoteChanged()")
     ok = True
     try: ph.wait_for_function("document.querySelector('#xfade input').value === '100'", timeout=5000)
     except Exception: ok = False
     check("and the phone follows the computer", ok, ph.locator("#xfade input").input_value())
+    # let go and taken again at once, held still while the first letting go is over: it stays with the finger, and the light doesn't jump
+    ev("window._xs = []; window._setX = setXfade; setXfade = (x, from) => { _xs.push(x); return _setX(x, from); }; 0")
+    r = ph.evaluate("""async () => { const r = document.querySelector('#xfade input'), wait = ms => new Promise(f => setTimeout(f, ms)), up = () => { r.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); };
+      const to = v => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); };
+      to(700); await wait(100); up(); await wait(330); to(760); await wait(40); to(780); await wait(200); const held = r.value; to(800); await wait(100); up(); await wait(700); return [held, r.value]; }""")
+    xs = ev("_xs"); ev("setXfade = _setX; 0")
+    check("let go and taken again at once: it stays under the finger, and the computer only gets where it was", r == ["780", "800"] and xs == [0.7, 0.7, 0.76, 0.78, 0.8, 0.8], [r, xs])
     sw = ph.locator("#xfade .xsw")
     check("it says it is on, and isn't a button", sw.inner_text().strip().upper() == "ON" and ph.locator("#xfade button").count() == 0)
     ev("setXfadeOn(false)")

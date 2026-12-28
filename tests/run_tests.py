@@ -119,6 +119,8 @@ SUITES = [   # name, function, part of --quick
     ("scenemap", simple("test_scenemap.py", 8343, 200), True),
     ("models", simple("test_models.py", 8327, 150), True),
     ("perf", simple("test_perf.py", 8303, 120), True),
+    ("invariants", simple("test_invariants.py", 8351, 200), True),
+    ("broken", simple("test_broken_files.py", 8353, 300), True),
     ("pixelcsv", simple("test_pixelcsv.py", 8321, 150), True),
     ("patchmodes", simple("test_patchmodes.py", 8270, 300), True),
     ("madmapper", simple("test_madmapper.py", 8272, 200), True),

@@ -90,6 +90,8 @@ check("DDP: no universes, its DMX mode doesn't matter, and it says DDP", n["wled
       and "Multi RGB" not in n["report"] and n["wled"]["pixels"] and n["wled"]["chPx"] == 3, n["report"])
 n = noupix.wled_node("x", {"leds": {"count": 10, "rgbw": True}}, cfg(port=4048))
 check("DDP with RGBW LEDs: 4 channels each", n["wled"]["chPx"] == 4)
+n = noupix.wled_node("x", {"leds": {"count": 1e30}}, cfg(dmx={"uni": -5, "addr": 1e9, "mode": [4]})); m = [noupix.wled_node("x", i, c) for i, c in (({"leds": [1]}, {"if": [2]}), ({"leds": None, "name": 7}, {"if": {"live": {"port": {}, "dmx": "x"}}}))]
+check("settings no WLED can have are kept to what they can be", len(n["outUniverses"]) == 387 and n["wled"]["leds"] == 65535 and n["wled"]["address"] == 512 and [x["wled"]["leds"] for x in m] == [0, 0], [len(n["outUniverses"]), n["wled"], m])
 n = noupix.wled_node("x", {"leds": {"count": 10}}, cfg(en=False, dmx={"uni": 1, "addr": 1, "mode": 1}))
 check("receiving off, or one colour for all: it says so", "Receiving is off" in n["report"] and "Multi RGB" in n["report"] and not n["wled"]["pixels"], n["report"])
 

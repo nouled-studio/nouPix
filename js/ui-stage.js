@@ -191,7 +191,7 @@ function fly2(was) {
   const step = () => {
     if (t0 !== flight2) return;
     const k = go.length ? Math.min(1, (performance.now() - t0) / 400) : 1, e = k * k * (3 - 2 * k);
-    for (const { f, a, b } of go) f._fly = k < 1 ? b.map((v, i) => a[i] + (v - a[i]) * e) : null;
+    for (const { f, a, b } of go) f._fly = k < 1 ? partWay(a, b, e) : null;
     if (k < 1) requestAnimationFrame(step); else flight2 = 0;
     redrawStage();
   };

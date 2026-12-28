@@ -77,16 +77,17 @@ function macroColor(id, S = '') {
 // a fader moving a macro moves its slider there.
 let macroBinders = [];
 function macrosPanel() {
-  const shared = macroOpen().has('shared'), abs = MACROS.filter(d => d.kind === 'abs'), keep = binders, S = macroScope();
-  binders = [];
-  const nOn = h('span', { class: 'msum' });
-  bind(() => { const n = abs.filter(d => macroScopeSet(S)[d.id].on).length; nOn.textContent = n ? `${n} on` : ''; });
-  const el = h('div', { class: 'mmacros' }, macroScopeTabs(),
-    macroSlider('speed', S), macroSlider('intensity', S), macroSlider('saturation', S),
-    ...macroColor('color1', S), ...macroColor('color2', S),
-    h('div', { class: 'row mshared' }, foldBtn(shared, 'Shared controls', () => toggleMacroOpen('shared'), shared ? 'Fold them' : 'Angle, Softness, Scale, Count, Size, Width, Density, Fade'), nOn),
-    shared ? h('div', { class: 'msub' }, abs.map(d => macroSlider(d.id, S))) : null);
-  macroBinders = binders; binders = keep;
+  const shared = macroOpen().has('shared'), abs = MACROS.filter(d => d.kind === 'abs'), S = macroScope();
+  const [el, own] = ownBinders(() => {
+    const nOn = h('span', { class: 'msum' });
+    bind(() => { const n = abs.filter(d => macroScopeSet(S)[d.id].on).length; nOn.textContent = n ? `${n} on` : ''; });
+    return h('div', { class: 'mmacros' }, macroScopeTabs(),
+      macroSlider('speed', S), macroSlider('intensity', S), macroSlider('saturation', S),
+      ...macroColor('color1', S), ...macroColor('color2', S),
+      h('div', { class: 'row mshared' }, foldBtn(shared, 'Shared controls', () => toggleMacroOpen('shared'), shared ? 'Fold them' : 'Angle, Softness, Scale, Count, Size, Width, Density, Fade'), nOn),
+      shared ? h('div', { class: 'msub' }, abs.map(d => macroSlider(d.id, S))) : null);
+  });
+  macroBinders = own;
   return el;
 }
 // In an effect's Parameters, folded to one line: which macro each of its controls follows, for that effect wherever it

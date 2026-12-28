@@ -4,7 +4,7 @@
 
 /* ---------- right panel ---------- */
 function renderRight() {
-  binders = []; preview = null;
+  binders = []; preview = null; rightPending = false;
   update3dUI();
   // (none of its own lit while a tab moved there is open)
   $$('#rightTabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.rightTab && !sideOpen('right')));
@@ -15,10 +15,25 @@ function renderRight() {
   else if (ui.rightTab === 'content') renderContentTab(body);
   else renderSettings(body);
   if (mappingLocked() && ui.rightTab !== 'content') lockPanel(body);
-  body.scrollTop = keep;
+  if (keep) body.scrollTop = keep;   // (asked for, it lays the panel out at once)
   replayFlip();
   updateMidiUI();
 }
+// What plays in some zones changed by itself (a playlist's step, a cue, the timeline, a stop): the Content tab shows it. While a
+// slider is dragged, a list is open or a field is typed in there, once that is over
+let rightHeld = false, rightPending = false;
+const rightBusy = () => rightHeld || (typingIn(document.activeElement) && document.activeElement.matches(':is(input, textarea)') && !!document.activeElement.closest('#rightBody'));
+function refreshContent(...zones) {
+  const z = zones.find(z => z.id === ui.zone);
+  if (!z) return;
+  if (!z.layers.some(L => L.id === ui.layer)) ui.layer = null;
+  if (ui.rightTab !== 'content' && ui.tool !== 'zone') return;
+  if (rightBusy()) rightPending = true; else renderRight();
+}
+const rightLetGo = () => { rightHeld = false; if (rightPending) setTimeout(() => { if (rightPending && !rightBusy()) renderRight(); }); };
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('#rightBody :is(input[type=range], select)')) rightHeld = true; }, true);
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (rightHeld && !(e.target.matches && e.target.matches('select'))) rightLetGo(); }, true);
+for (const t of ['change', 'focusout']) document.addEventListener(t, e => { if (e.target.closest && e.target.closest('#rightBody')) rightLetGo(); }, true);
 const geoIn = () => markGeom();
 const geo = (extra = {}) => Object.assign({ onInput: geoIn, onCommit: commit }, extra);
 function renderInspector(body) {
@@ -846,7 +861,7 @@ function onSelection() {
   renderFxList();
   if (ui.sel.size && ui.rightTab !== 'inspector' && !coloring()) ui.rightTab = 'inspector';
   renderRight();
-  if (ui.dockTab === 'patch') { renderDock(); revealInPatch(); }
+  if (ui.dockTab === 'patch') { pickedInPatch(); revealInPatch(); }
 }
 // A fixture selected on its own inside a folded group: unfold the group, so that its row shows
 function unfoldForSelection() {
