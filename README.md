@@ -1,4 +1,4 @@
-# nouPix 1.7.2
+# nouPix 1.8.0
 
 <img src="icons/noupix-256.png" alt="" width="96" align="right">
 
@@ -8,9 +8,13 @@ Free, open-source LED pixel mapping software for LED installations, by nouled.st
 
 ## What it does
 
-**Map your LEDs.** Strips, matrices, rings, ovals, curved paths and big single lights (Dot), drawn on the stage or imported from SVG or a .mad file (beta). Lock a strip's pitch and its length sets its pixels, as on a real strip.
+**Map your LEDs.** Strips, matrices, rings, ovals, curved paths and big single lights (Dot), drawn on the stage or imported from an SVG, a 3D model, a list of pixels (CSV) or a .mad file (beta). Lock a strip's pitch and its length sets its pixels, as on a real strip.
 
 ![The stage with rings, triangles and a diamond matrix turned 45°, one ring selected, the Inspector open](docs/images/feature-map.webp)
+
+**In space, too (beta).** Build cubes, tunnels, domes and columns in 3D from twelve ready-made shapes, draw them with the same tools, or import them: OBJ, STL, glTF, DXF, and lists of pixels from MADRIX, ENTTEC ELM or a spreadsheet. Choose how each zone's picture falls on the rig: as drawn, flat, round a cylinder or a sphere, or unrolled for tunnels and rings. Scenes keep their mapping, and the light glides from one to the next. Your 2D projects play as before.
+
+![The 2D and the 3D side by side: a tunnel of ten arches with red bars of light running through it, its scenes under it, and its mapping, Unroll, in the Content tab](docs/images/feature-3d.webp)
 
 **Play content.** 71 built-in effects, Fixture Colors (a colour for each fixture or group, as on a lighting console), your own ISF shaders, images, video, window capture and NDI or OMT streams, in zones with layers and blend modes.
 

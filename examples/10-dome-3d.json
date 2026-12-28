@@ -1,0 +1,3245 @@
+{
+ "format": "noupix-project",
+ "version": 4,
+ "name": "Dome",
+ "settings": {
+  "compW": 1000,
+  "compH": 640,
+  "fps": 40,
+  "gamma": 1,
+  "master": 1,
+  "whiteMode": "sub",
+  "artSync": false,
+  "grid": 10,
+  "bridgeUrl": "",
+  "transition": 0.5,
+  "fade": 2,
+  "sacnPriority": 100,
+  "sacnMulticast": false,
+  "sceneShots": true
+ },
+ "fixtures": [
+  {
+   "id": "amy3memd",
+   "type": "line",
+   "name": "Strut 1",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 500,
+   "y1": 85.578,
+   "x2": 425.01,
+   "y2": 187.088,
+   "pixels": 20,
+   "a3": [
+    0,
+    150,
+    0
+   ],
+   "b3": [
+    0,
+    105.195,
+    157.719
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "jdhlarhp",
+   "type": "line",
+   "name": "Strut 2",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 500,
+   "y1": 85.578,
+   "x2": 672.223,
+   "y2": 157.276,
+   "pixels": 20,
+   "a3": [
+    0,
+    150,
+    0
+   ],
+   "b3": [
+    150,
+    105.195,
+    48.738
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "gucxwci3",
+   "type": "line",
+   "name": "Strut 3",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 500,
+   "y1": 85.578,
+   "x2": 681.43,
+   "y2": 109.038,
+   "pixels": 20,
+   "a3": [
+    0,
+    150,
+    0
+   ],
+   "b3": [
+    92.705,
+    105.195,
+    -127.598
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "6v58c52l",
+   "type": "line",
+   "name": "Strut 4",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 439.907,
+   "y1": 109.038,
+   "x2": 500,
+   "y2": 85.578,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    0,
+    150,
+    0
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "ipftjbxv",
+   "type": "line",
+   "name": "Strut 5",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 281.43,
+   "y1": 157.276,
+   "x2": 500,
+   "y2": 85.578,
+   "pixels": 20,
+   "a3": [
+    -150,
+    105.195,
+    48.738
+   ],
+   "b3": [
+    0,
+    150,
+    0
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "yxpbgz3f",
+   "type": "line",
+   "name": "Strut 6",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 425.01,
+   "y1": 187.088,
+   "x2": 672.223,
+   "y2": 157.276,
+   "pixels": 20,
+   "a3": [
+    0,
+    105.195,
+    157.719
+   ],
+   "b3": [
+    150,
+    105.195,
+    48.738
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "ouna0en9",
+   "type": "line",
+   "name": "Strut 7",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 681.43,
+   "y1": 109.038,
+   "x2": 672.223,
+   "y2": 157.276,
+   "pixels": 20,
+   "a3": [
+    92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    150,
+    105.195,
+    48.738
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "z17y7gc7",
+   "type": "line",
+   "name": "Strut 8",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 439.907,
+   "y1": 109.038,
+   "x2": 681.43,
+   "y2": 109.038,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    92.705,
+    105.195,
+    -127.598
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "xfovjf4q",
+   "type": "line",
+   "name": "Strut 9",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 439.907,
+   "y1": 109.038,
+   "x2": 281.43,
+   "y2": 157.276,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    -150,
+    105.195,
+    48.738
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "3uno0h6z",
+   "type": "line",
+   "name": "Strut 10",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 281.43,
+   "y1": 157.276,
+   "x2": 425.01,
+   "y2": 187.088,
+   "pixels": 20,
+   "a3": [
+    -150,
+    105.195,
+    48.738
+   ],
+   "b3": [
+    0,
+    105.195,
+    157.719
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "2mfs12jr",
+   "type": "line",
+   "name": "Strut 11",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 597.234,
+   "y1": 327.397,
+   "x2": 672.223,
+   "y2": 157.276,
+   "pixels": 20,
+   "a3": [
+    150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    150,
+    105.195,
+    48.738
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "9crty9az",
+   "type": "line",
+   "name": "Strut 12",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 425.01,
+   "y1": 187.088,
+   "x2": 597.234,
+   "y2": 327.397,
+   "pixels": 20,
+   "a3": [
+    0,
+    105.195,
+    157.719
+   ],
+   "b3": [
+    150,
+    7.719,
+    206.457
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "4cra4s72",
+   "type": "line",
+   "name": "Strut 13",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 681.43,
+   "y1": 109.038,
+   "x2": 853.654,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "7anv0sjz",
+   "type": "line",
+   "name": "Strut 14",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 672.223,
+   "y1": 157.276,
+   "x2": 853.654,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    150,
+    105.195,
+    48.738
+   ],
+   "b3": [
+    242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "2p5uzr83",
+   "type": "line",
+   "name": "Strut 15",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 439.907,
+   "y1": 109.038,
+   "x2": 621.336,
+   "y2": 201.11,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    0,
+    7.719,
+    -255.195
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "byxbohle",
+   "type": "line",
+   "name": "Strut 16",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 621.336,
+   "y1": 201.11,
+   "x2": 681.43,
+   "y2": 109.038,
+   "pixels": 20,
+   "a3": [
+    0,
+    7.719,
+    -255.195
+   ],
+   "b3": [
+    92.705,
+    105.195,
+    -127.598
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "3uzb7tpr",
+   "type": "line",
+   "name": "Strut 17",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 281.43,
+   "y1": 157.276,
+   "x2": 221.337,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    -150,
+    105.195,
+    48.738
+   ],
+   "b3": [
+    -242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "2s74qnbz",
+   "type": "line",
+   "name": "Strut 18",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 439.907,
+   "y1": 109.038,
+   "x2": 221.337,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    -242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "oeff5j18",
+   "type": "line",
+   "name": "Strut 19",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 206.44,
+   "y1": 327.397,
+   "x2": 425.01,
+   "y2": 187.088,
+   "pixels": 20,
+   "a3": [
+    -150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    0,
+    105.195,
+    157.719
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "6ce9dsjb",
+   "type": "line",
+   "name": "Strut 20",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 206.44,
+   "y1": 327.397,
+   "x2": 281.43,
+   "y2": 157.276,
+   "pixels": 20,
+   "a3": [
+    -150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    -150,
+    105.195,
+    48.738
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "bndslrcg",
+   "type": "line",
+   "name": "Strut 21",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 672.223,
+   "y1": 157.276,
+   "x2": 793.004,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    150,
+    105.195,
+    48.738
+   ],
+   "b3": [
+    255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "suo7hbi5",
+   "type": "line",
+   "name": "Strut 22",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 372.419,
+   "y1": 375.006,
+   "x2": 425.01,
+   "y2": 187.088,
+   "pixels": 20,
+   "a3": [
+    0,
+    -15.836,
+    268.328
+   ],
+   "b3": [
+    0,
+    105.195,
+    157.719
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "jsmca5v7",
+   "type": "line",
+   "name": "Strut 23",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 681.43,
+   "y1": 109.038,
+   "x2": 808.667,
+   "y2": 242.22,
+   "pixels": 20,
+   "a3": [
+    92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    157.719,
+    -15.836,
+    -217.082
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "lp0y9chd",
+   "type": "line",
+   "name": "Strut 24",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 439.907,
+   "y1": 109.038,
+   "x2": 397.763,
+   "y2": 242.22,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    105.195,
+    -127.598
+   ],
+   "b3": [
+    -157.719,
+    -15.836,
+    -217.082
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "oc4v44x4",
+   "type": "line",
+   "name": "Strut 25",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 281.43,
+   "y1": 157.276,
+   "x2": 128.147,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    -150,
+    105.195,
+    48.738
+   ],
+   "b3": [
+    -255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "40kvia3l",
+   "type": "line",
+   "name": "Strut 26",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 597.234,
+   "y1": 327.397,
+   "x2": 793.004,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "pqmq466u",
+   "type": "line",
+   "name": "Strut 27",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 372.419,
+   "y1": 375.006,
+   "x2": 597.234,
+   "y2": 327.397,
+   "pixels": 20,
+   "a3": [
+    0,
+    -15.836,
+    268.328
+   ],
+   "b3": [
+    150,
+    7.719,
+    206.457
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "fmymf9az",
+   "type": "line",
+   "name": "Strut 28",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 808.667,
+   "y1": 242.22,
+   "x2": 853.654,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    157.719,
+    -15.836,
+    -217.082
+   ],
+   "b3": [
+    242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "fgsnyb2u",
+   "type": "line",
+   "name": "Strut 29",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 853.654,
+   "y1": 249.347,
+   "x2": 793.004,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    242.705,
+    7.719,
+    -78.86
+   ],
+   "b3": [
+    255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "4l8a3d6s",
+   "type": "line",
+   "name": "Strut 30",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 397.763,
+   "y1": 242.22,
+   "x2": 621.336,
+   "y2": 201.11,
+   "pixels": 20,
+   "a3": [
+    -157.719,
+    -15.836,
+    -217.082
+   ],
+   "b3": [
+    0,
+    7.719,
+    -255.195
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "3ouhwhd8",
+   "type": "line",
+   "name": "Strut 31",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 621.336,
+   "y1": 201.11,
+   "x2": 808.667,
+   "y2": 242.22,
+   "pixels": 20,
+   "a3": [
+    0,
+    7.719,
+    -255.195
+   ],
+   "b3": [
+    157.719,
+    -15.836,
+    -217.082
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "v2djr8nx",
+   "type": "line",
+   "name": "Strut 32",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 221.337,
+   "y1": 249.347,
+   "x2": 128.147,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    -242.705,
+    7.719,
+    -78.86
+   ],
+   "b3": [
+    -255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "u5ok0s2o",
+   "type": "line",
+   "name": "Strut 33",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 397.763,
+   "y1": 242.22,
+   "x2": 221.337,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    -157.719,
+    -15.836,
+    -217.082
+   ],
+   "b3": [
+    -242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "zt2pl60a",
+   "type": "line",
+   "name": "Strut 34",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 206.44,
+   "y1": 327.397,
+   "x2": 372.419,
+   "y2": 375.006,
+   "pixels": 20,
+   "a3": [
+    -150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    0,
+    -15.836,
+    268.328
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "wje8c34t",
+   "type": "line",
+   "name": "Strut 35",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 206.44,
+   "y1": 327.397,
+   "x2": 128.147,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    -150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    -255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "jn4k4fui",
+   "type": "line",
+   "name": "Strut 36",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 485.103,
+   "y1": 554.422,
+   "x2": 597.234,
+   "y2": 327.397,
+   "pixels": 20,
+   "a3": [
+    92.705,
+    -150,
+    285.317
+   ],
+   "b3": [
+    150,
+    7.719,
+    206.457
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "9ufzyifa",
+   "type": "line",
+   "name": "Strut 37",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 597.234,
+   "y1": 327.397,
+   "x2": 732.317,
+   "y2": 524.609,
+   "pixels": 20,
+   "a3": [
+    150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    242.705,
+    -150,
+    176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "7r3kmwmc",
+   "type": "line",
+   "name": "Strut 38",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 890.793,
+   "y1": 476.372,
+   "x2": 853.654,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    300,
+    -150,
+    0
+   ],
+   "b3": [
+    242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "3n5x66ug",
+   "type": "line",
+   "name": "Strut 39",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 900,
+   "y1": 428.134,
+   "x2": 853.654,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    242.705,
+    -150,
+    -176.336
+   ],
+   "b3": [
+    242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "8ba4kzjb",
+   "type": "line",
+   "name": "Strut 40",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 621.336,
+   "y1": 201.11,
+   "x2": 756.42,
+   "y2": 398.322,
+   "pixels": 20,
+   "a3": [
+    0,
+    7.719,
+    -255.195
+   ],
+   "b3": [
+    92.705,
+    -150,
+    -285.317
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "df4prfn8",
+   "type": "line",
+   "name": "Strut 41",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 514.897,
+   "y1": 398.322,
+   "x2": 621.336,
+   "y2": 201.11,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    -285.317
+   ],
+   "b3": [
+    0,
+    7.719,
+    -255.195
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "t5b9cj7i",
+   "type": "line",
+   "name": "Strut 42",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 267.683,
+   "y1": 428.134,
+   "x2": 221.337,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    -242.705,
+    -150,
+    -176.336
+   ],
+   "b3": [
+    -242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "5jbcxhv4",
+   "type": "line",
+   "name": "Strut 43",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 109.207,
+   "y1": 476.372,
+   "x2": 221.337,
+   "y2": 249.347,
+   "pixels": 20,
+   "a3": [
+    -300,
+    -150,
+    0
+   ],
+   "b3": [
+    -242.705,
+    7.719,
+    -78.86
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "17h80i8s",
+   "type": "line",
+   "name": "Strut 44",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 206.44,
+   "y1": 327.397,
+   "x2": 100,
+   "y2": 524.609,
+   "pixels": 20,
+   "a3": [
+    -150,
+    7.719,
+    206.457
+   ],
+   "b3": [
+    -242.705,
+    -150,
+    176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "2v4ln6y9",
+   "type": "line",
+   "name": "Strut 45",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 243.58,
+   "y1": 554.422,
+   "x2": 206.44,
+   "y2": 327.397,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    285.317
+   ],
+   "b3": [
+    -150,
+    7.719,
+    206.457
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "v8jv1a34",
+   "type": "line",
+   "name": "Strut 46",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 808.667,
+   "y1": 242.22,
+   "x2": 900,
+   "y2": 428.134,
+   "pixels": 20,
+   "a3": [
+    157.719,
+    -15.836,
+    -217.082
+   ],
+   "b3": [
+    242.705,
+    -150,
+    -176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "ah4yodn5",
+   "type": "line",
+   "name": "Strut 47",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 756.42,
+   "y1": 398.322,
+   "x2": 808.667,
+   "y2": 242.22,
+   "pixels": 20,
+   "a3": [
+    92.705,
+    -150,
+    -285.317
+   ],
+   "b3": [
+    157.719,
+    -15.836,
+    -217.082
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "or103atu",
+   "type": "line",
+   "name": "Strut 48",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 109.207,
+   "y1": 476.372,
+   "x2": 128.147,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    -300,
+    -150,
+    0
+   ],
+   "b3": [
+    -255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "i1je2fb2",
+   "type": "line",
+   "name": "Strut 49",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 100,
+   "y1": 524.609,
+   "x2": 128.147,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    -242.705,
+    -150,
+    176.336
+   ],
+   "b3": [
+    -255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "jwmr1g9k",
+   "type": "line",
+   "name": "Strut 50",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 372.419,
+   "y1": 375.006,
+   "x2": 485.103,
+   "y2": 554.422,
+   "pixels": 20,
+   "a3": [
+    0,
+    -15.836,
+    268.328
+   ],
+   "b3": [
+    92.705,
+    -150,
+    285.317
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "txzinzk4",
+   "type": "line",
+   "name": "Strut 51",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 732.317,
+   "y1": 524.609,
+   "x2": 793.004,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    242.705,
+    -150,
+    176.336
+   ],
+   "b3": [
+    255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "zya9wyjx",
+   "type": "line",
+   "name": "Strut 52",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 890.793,
+   "y1": 476.372,
+   "x2": 793.004,
+   "y2": 324.286,
+   "pixels": 20,
+   "a3": [
+    300,
+    -150,
+    0
+   ],
+   "b3": [
+    255.195,
+    -15.836,
+    82.918
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "g7qpaxoz",
+   "type": "line",
+   "name": "Strut 53",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 514.897,
+   "y1": 398.322,
+   "x2": 397.763,
+   "y2": 242.22,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    -285.317
+   ],
+   "b3": [
+    -157.719,
+    -15.836,
+    -217.082
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "k7ws3mke",
+   "type": "line",
+   "name": "Strut 54",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 397.763,
+   "y1": 242.22,
+   "x2": 267.683,
+   "y2": 428.134,
+   "pixels": 20,
+   "a3": [
+    -157.719,
+    -15.836,
+    -217.082
+   ],
+   "b3": [
+    -242.705,
+    -150,
+    -176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "2rkk296u",
+   "type": "line",
+   "name": "Strut 55",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 243.58,
+   "y1": 554.422,
+   "x2": 372.419,
+   "y2": 375.006,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    285.317
+   ],
+   "b3": [
+    0,
+    -15.836,
+    268.328
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "z8v9ox3o",
+   "type": "line",
+   "name": "Strut 56",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 485.103,
+   "y1": 554.422,
+   "x2": 732.317,
+   "y2": 524.609,
+   "pixels": 20,
+   "a3": [
+    92.705,
+    -150,
+    285.317
+   ],
+   "b3": [
+    242.705,
+    -150,
+    176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "b109pgrh",
+   "type": "line",
+   "name": "Strut 57",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 890.793,
+   "y1": 476.372,
+   "x2": 732.317,
+   "y2": 524.609,
+   "pixels": 20,
+   "a3": [
+    300,
+    -150,
+    0
+   ],
+   "b3": [
+    242.705,
+    -150,
+    176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "26kd49lk",
+   "type": "line",
+   "name": "Strut 58",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 890.793,
+   "y1": 476.372,
+   "x2": 900,
+   "y2": 428.134,
+   "pixels": 20,
+   "a3": [
+    300,
+    -150,
+    0
+   ],
+   "b3": [
+    242.705,
+    -150,
+    -176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "o9xqhlx4",
+   "type": "line",
+   "name": "Strut 59",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 756.42,
+   "y1": 398.322,
+   "x2": 900,
+   "y2": 428.134,
+   "pixels": 20,
+   "a3": [
+    92.705,
+    -150,
+    -285.317
+   ],
+   "b3": [
+    242.705,
+    -150,
+    -176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "8bzrj6d9",
+   "type": "line",
+   "name": "Strut 60",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 514.897,
+   "y1": 398.322,
+   "x2": 756.42,
+   "y2": 398.322,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    -285.317
+   ],
+   "b3": [
+    92.705,
+    -150,
+    -285.317
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "vsvfqij8",
+   "type": "line",
+   "name": "Strut 61",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 514.897,
+   "y1": 398.322,
+   "x2": 267.683,
+   "y2": 428.134,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    -285.317
+   ],
+   "b3": [
+    -242.705,
+    -150,
+    -176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "rqn1ru20",
+   "type": "line",
+   "name": "Strut 62",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 109.207,
+   "y1": 476.372,
+   "x2": 267.683,
+   "y2": 428.134,
+   "pixels": 20,
+   "a3": [
+    -300,
+    -150,
+    0
+   ],
+   "b3": [
+    -242.705,
+    -150,
+    -176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "2xo97rrw",
+   "type": "line",
+   "name": "Strut 63",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 109.207,
+   "y1": 476.372,
+   "x2": 100,
+   "y2": 524.609,
+   "pixels": 20,
+   "a3": [
+    -300,
+    -150,
+    0
+   ],
+   "b3": [
+    -242.705,
+    -150,
+    176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "lisrlrkh",
+   "type": "line",
+   "name": "Strut 64",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 243.58,
+   "y1": 554.422,
+   "x2": 100,
+   "y2": 524.609,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    285.317
+   ],
+   "b3": [
+    -242.705,
+    -150,
+    176.336
+   ],
+   "group": "uiupkxdi"
+  },
+  {
+   "id": "9yjrzv3q",
+   "type": "line",
+   "name": "Strut 65",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 243.58,
+   "y1": 554.422,
+   "x2": 485.103,
+   "y2": 554.422,
+   "pixels": 20,
+   "a3": [
+    -92.705,
+    -150,
+    285.317
+   ],
+   "b3": [
+    92.705,
+    -150,
+    285.317
+   ],
+   "group": "uiupkxdi"
+  }
+ ],
+ "groups": [
+  {
+   "id": "uiupkxdi",
+   "name": "Dome",
+   "tag": "",
+   "open": true
+  }
+ ],
+ "controllers": [
+  {
+   "id": "1mme4rwe",
+   "name": "Dome controller",
+   "ip": "10.0.0.92",
+   "enabled": true,
+   "protocol": "artnet",
+   "mode": "pixels",
+   "outputs": 8,
+   "upo": 4,
+   "pxOut": 200,
+   "chPx": 3,
+   "startUniverse": 0,
+   "startCh": 1,
+   "split": false,
+   "chains": [
+    [
+     "txzinzk4",
+     "bndslrcg",
+     "7anv0sjz",
+     "3n5x66ug",
+     "v8jv1a34",
+     "ah4yodn5",
+     "8bzrj6d9",
+     "df4prfn8",
+     "8ba4kzjb",
+     "o9xqhlx4"
+    ],
+    [
+     "2v4ln6y9",
+     "17h80i8s",
+     "2xo97rrw",
+     "or103atu",
+     "v2djr8nx",
+     "t5b9cj7i",
+     "vsvfqij8",
+     "g7qpaxoz",
+     "lp0y9chd",
+     "6v58c52l"
+    ],
+    [
+     "lisrlrkh",
+     "i1je2fb2",
+     "oc4v44x4",
+     "xfovjf4q",
+     "2s74qnbz",
+     "u5ok0s2o",
+     "k7ws3mke",
+     "rqn1ru20",
+     "5jbcxhv4",
+     "3uzb7tpr"
+    ],
+    [
+     "ipftjbxv",
+     "amy3memd",
+     "yxpbgz3f",
+     "ouna0en9",
+     "z17y7gc7",
+     "2p5uzr83",
+     "3ouhwhd8",
+     "jsmca5v7",
+     "4cra4s72",
+     "fmymf9az"
+    ],
+    [
+     "z8v9ox3o",
+     "9yjrzv3q",
+     "2rkk296u",
+     "suo7hbi5",
+     "oeff5j18",
+     "zt2pl60a",
+     "jwmr1g9k",
+     "jn4k4fui",
+     "pqmq466u"
+    ],
+    [
+     "4l8a3d6s",
+     "byxbohle",
+     "gucxwci3",
+     "jdhlarhp",
+     "2mfs12jr",
+     "9crty9az",
+     "3uno0h6z",
+     "6ce9dsjb",
+     "wje8c34t"
+    ],
+    [
+     "26kd49lk",
+     "zya9wyjx",
+     "40kvia3l",
+     "9ufzyifa",
+     "b109pgrh",
+     "7r3kmwmc",
+     "fgsnyb2u"
+    ],
+    []
+   ]
+  }
+ ],
+ "sources": [
+  {
+   "id": "b-solid",
+   "kind": "isf",
+   "builtin": "solid",
+   "name": "Solid color"
+  },
+  {
+   "id": "b-rainbow",
+   "kind": "isf",
+   "builtin": "rainbow",
+   "name": "Rainbow"
+  },
+  {
+   "id": "b-plasma",
+   "kind": "isf",
+   "builtin": "plasma",
+   "name": "Plasma"
+  },
+  {
+   "id": "b-noise",
+   "kind": "isf",
+   "builtin": "noise",
+   "name": "Noise"
+  },
+  {
+   "id": "b-aurora",
+   "kind": "isf",
+   "builtin": "aurora",
+   "name": "Aurora"
+  },
+  {
+   "id": "b-water",
+   "kind": "isf",
+   "builtin": "water",
+   "name": "Water"
+  },
+  {
+   "id": "b-fire",
+   "kind": "isf",
+   "builtin": "fire",
+   "name": "Fire"
+  },
+  {
+   "id": "b-lava",
+   "kind": "isf",
+   "builtin": "lava",
+   "name": "Lava lamp"
+  },
+  {
+   "id": "b-bars",
+   "kind": "isf",
+   "builtin": "bars",
+   "name": "Bars"
+  },
+  {
+   "id": "b-comet",
+   "kind": "isf",
+   "builtin": "comet",
+   "name": "Comet chase"
+  },
+  {
+   "id": "b-wipe",
+   "kind": "isf",
+   "builtin": "wipe",
+   "name": "Color wipe"
+  },
+  {
+   "id": "b-pulse",
+   "kind": "isf",
+   "builtin": "pulse",
+   "name": "Pulse rings"
+  },
+  {
+   "id": "b-colorrings",
+   "kind": "isf",
+   "builtin": "colorrings",
+   "name": "Color rings"
+  },
+  {
+   "id": "b-sweep",
+   "kind": "isf",
+   "builtin": "sweep",
+   "name": "Radar sweep"
+  },
+  {
+   "id": "b-spiral",
+   "kind": "isf",
+   "builtin": "spiral",
+   "name": "Spiral"
+  },
+  {
+   "id": "b-rain",
+   "kind": "isf",
+   "builtin": "rain",
+   "name": "Rain"
+  },
+  {
+   "id": "b-twinkle",
+   "kind": "isf",
+   "builtin": "twinkle",
+   "name": "Twinkle"
+  },
+  {
+   "id": "b-checker",
+   "kind": "isf",
+   "builtin": "checker",
+   "name": "Checkerboard"
+  },
+  {
+   "id": "b-breathe",
+   "kind": "isf",
+   "builtin": "breathe",
+   "name": "Breathe"
+  },
+  {
+   "id": "b-strobe",
+   "kind": "isf",
+   "builtin": "strobe",
+   "name": "Strobe"
+  },
+  {
+   "id": "b-drift",
+   "kind": "isf",
+   "builtin": "drift",
+   "name": "Color drift"
+  },
+  {
+   "id": "b-clouds",
+   "kind": "isf",
+   "builtin": "clouds",
+   "name": "Soft clouds"
+  },
+  {
+   "id": "b-horizon",
+   "kind": "isf",
+   "builtin": "horizon",
+   "name": "Horizon"
+  },
+  {
+   "id": "b-stars",
+   "kind": "isf",
+   "builtin": "stars",
+   "name": "Starfield"
+  },
+  {
+   "id": "b-waves",
+   "kind": "isf",
+   "builtin": "waves",
+   "name": "Slow waves"
+  },
+  {
+   "id": "b-discodots",
+   "kind": "isf",
+   "builtin": "discodots",
+   "name": "Disco dots"
+  },
+  {
+   "id": "b-scanner",
+   "kind": "isf",
+   "builtin": "scanner",
+   "name": "Scanner"
+  },
+  {
+   "id": "b-confetti",
+   "kind": "isf",
+   "builtin": "confetti",
+   "name": "Confetti"
+  },
+  {
+   "id": "b-hits",
+   "kind": "isf",
+   "builtin": "hits",
+   "name": "Color hits"
+  },
+  {
+   "id": "b-mirrorball",
+   "kind": "isf",
+   "builtin": "mirrorball",
+   "name": "Mirror ball"
+  },
+  {
+   "id": "b-equalizer",
+   "kind": "isf",
+   "builtin": "equalizer",
+   "name": "Equalizer"
+  },
+  {
+   "id": "b-gradient",
+   "kind": "isf",
+   "builtin": "gradient",
+   "name": "Gradient"
+  },
+  {
+   "id": "b-shape",
+   "kind": "isf",
+   "builtin": "shape",
+   "name": "Shape mask"
+  },
+  {
+   "id": "b-wash",
+   "kind": "isf",
+   "builtin": "wash",
+   "name": "Color wash"
+  },
+  {
+   "id": "b-cascade",
+   "kind": "isf",
+   "builtin": "cascade",
+   "name": "Cascade"
+  },
+  {
+   "id": "b-orbit",
+   "kind": "isf",
+   "builtin": "orbit",
+   "name": "Orbit"
+  },
+  {
+   "id": "b-marble",
+   "kind": "isf",
+   "builtin": "marble",
+   "name": "Marble"
+  },
+  {
+   "id": "b-embers",
+   "kind": "isf",
+   "builtin": "embers",
+   "name": "Embers"
+  },
+  {
+   "id": "b-nebula",
+   "kind": "isf",
+   "builtin": "nebula",
+   "name": "Nebula"
+  },
+  {
+   "id": "b-caustics",
+   "kind": "isf",
+   "builtin": "caustics",
+   "name": "Caustics"
+  },
+  {
+   "id": "b-fireflies",
+   "kind": "isf",
+   "builtin": "fireflies",
+   "name": "Fireflies"
+  },
+  {
+   "id": "b-bokeh",
+   "kind": "isf",
+   "builtin": "bokeh",
+   "name": "Bokeh"
+  },
+  {
+   "id": "b-kaleido",
+   "kind": "isf",
+   "builtin": "kaleido",
+   "name": "Kaleidoscope"
+  },
+  {
+   "id": "b-lasers",
+   "kind": "isf",
+   "builtin": "lasers",
+   "name": "Laser fan"
+  },
+  {
+   "id": "b-tunnel",
+   "kind": "isf",
+   "builtin": "tunnel",
+   "name": "Tunnel"
+  },
+  {
+   "id": "b-chevrons",
+   "kind": "isf",
+   "builtin": "chevrons",
+   "name": "Chevrons"
+  },
+  {
+   "id": "b-lightning",
+   "kind": "isf",
+   "builtin": "lightning",
+   "name": "Lightning"
+  },
+  {
+   "id": "b-heartbeat",
+   "kind": "isf",
+   "builtin": "heartbeat",
+   "name": "Heartbeat"
+  },
+  {
+   "id": "b-ganzfeld",
+   "kind": "isf",
+   "builtin": "ganzfeld",
+   "name": "Turel"
+  },
+  {
+   "id": "b-infinity",
+   "kind": "isf",
+   "builtin": "infinity",
+   "name": "Kusuma"
+  },
+  {
+   "id": "b-sunhaze",
+   "kind": "isf",
+   "builtin": "sunhaze",
+   "name": "Elisun"
+  },
+  {
+   "id": "b-tubes",
+   "kind": "isf",
+   "builtin": "tubes",
+   "name": "Flavine"
+  },
+  {
+   "id": "b-opwave",
+   "kind": "isf",
+   "builtin": "opwave",
+   "name": "Rilay"
+  },
+  {
+   "id": "b-constellation",
+   "kind": "isf",
+   "builtin": "constellation",
+   "name": "Villaray"
+  },
+  {
+   "id": "b-beatpulse",
+   "kind": "isf",
+   "builtin": "beatpulse",
+   "name": "Beat Pulse"
+  },
+  {
+   "id": "b-beatsteps",
+   "kind": "isf",
+   "builtin": "beatsteps",
+   "name": "Beat Steps"
+  },
+  {
+   "id": "b-spectrumbars",
+   "kind": "isf",
+   "builtin": "spectrumbars",
+   "name": "Spectrum Bars"
+  },
+  {
+   "id": "b-spectrumring",
+   "kind": "isf",
+   "builtin": "spectrumring",
+   "name": "Spectrum Ring"
+  },
+  {
+   "id": "b-bassbloom",
+   "kind": "isf",
+   "builtin": "bassbloom",
+   "name": "Bass Bloom"
+  },
+  {
+   "id": "b-kickrings",
+   "kind": "isf",
+   "builtin": "kickrings",
+   "name": "Kick Rings"
+  },
+  {
+   "id": "b-beatstrobe",
+   "kind": "isf",
+   "builtin": "beatstrobe",
+   "name": "Beat Strobe"
+  },
+  {
+   "id": "b-levelmeter",
+   "kind": "isf",
+   "builtin": "levelmeter",
+   "name": "Level Meter"
+  },
+  {
+   "id": "b-bassblobs",
+   "kind": "isf",
+   "builtin": "bassblobs",
+   "name": "Bass Blobs"
+  },
+  {
+   "id": "b-spectrumveil",
+   "kind": "isf",
+   "builtin": "spectrumveil",
+   "name": "Spectrum Veil"
+  },
+  {
+   "id": "b-inkdrops",
+   "kind": "isf",
+   "builtin": "inkdrops",
+   "name": "Ink Drops"
+  },
+  {
+   "id": "b-soundtide",
+   "kind": "isf",
+   "builtin": "soundtide",
+   "name": "Sound Tide"
+  },
+  {
+   "id": "b-touchblobs",
+   "kind": "isf",
+   "builtin": "touchblobs",
+   "name": "Touch Blobs"
+  },
+  {
+   "id": "b-touchclouds",
+   "kind": "isf",
+   "builtin": "touchclouds",
+   "name": "Touch Clouds"
+  },
+  {
+   "id": "b-touchparticles",
+   "kind": "isf",
+   "builtin": "touchparticles",
+   "name": "Touch Particles"
+  },
+  {
+   "id": "b-touchripples",
+   "kind": "isf",
+   "builtin": "touchripples",
+   "name": "Touch Ripples"
+  },
+  {
+   "id": "b-touchsmoke",
+   "kind": "isf",
+   "builtin": "touchsmoke",
+   "name": "Touch Smoke"
+  },
+  {
+   "id": "b-fxchase",
+   "kind": "chase",
+   "builtin": "fxchase",
+   "name": "Fixture Chase"
+  },
+  {
+   "id": "b-ambilight",
+   "kind": "ambilight",
+   "builtin": "ambilight",
+   "name": "Ambilight"
+  },
+  {
+   "id": "b-paint",
+   "kind": "paint",
+   "builtin": "paint",
+   "name": "Paint"
+  },
+  {
+   "id": "b-fxcolors",
+   "kind": "fxcolor",
+   "builtin": "fxcolors",
+   "name": "Fixture Colors"
+  }
+ ],
+ "zones": [
+  {
+   "id": "akop883c",
+   "name": "Dome",
+   "tag": "",
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 640,
+   "opacity": 1,
+   "through": true,
+   "layers": [
+    {
+     "id": "f8j10rgw",
+     "src": "b-bars",
+     "params": {
+      "b-bars": {
+       "color": [
+        1,
+        0.06,
+        0.05,
+        1
+       ],
+       "background": [
+        0.25,
+        0.25,
+        0.25,
+        1
+       ],
+       "count": 3,
+       "width": 0.45,
+       "softness": 0.4,
+       "speed": 0.4,
+       "angle": 30
+      }
+     },
+     "opacity": 1,
+     "blend": "alpha",
+     "on": true
+    }
+   ],
+   "scenes": [
+    {
+     "id": "xb4zbzzq",
+     "name": "Round it",
+     "fade": 3,
+     "layers": [
+      {
+       "id": "f8j10rgw",
+       "src": "b-bars",
+       "params": {
+        "b-bars": {
+         "color": [
+          1,
+          0.06,
+          0.05,
+          1
+         ],
+         "background": [
+          0.25,
+          0.25,
+          0.25,
+          1
+         ],
+         "count": 3,
+         "width": 0.45,
+         "softness": 0.4,
+         "speed": 0.4,
+         "angle": 30
+        }
+       },
+       "opacity": 1,
+       "blend": "alpha",
+       "on": true
+      }
+     ],
+     "space": {
+      "map": "sphere"
+     }
+    },
+    {
+     "id": "4r4kl8uh",
+     "name": "From above",
+     "fade": 3,
+     "layers": [
+      {
+       "id": "gpmbll5b",
+       "src": "b-pulse",
+       "params": {
+        "b-pulse": {
+         "color": [
+          1,
+          1,
+          1,
+          1
+         ],
+         "background": [
+          0.35,
+          0,
+          0,
+          1
+         ],
+         "frequency": 3,
+         "width": 0.3,
+         "softness": 0.4,
+         "speed": 0.4
+        }
+       },
+       "opacity": 1,
+       "blend": "alpha",
+       "on": true
+      }
+     ],
+     "space": {
+      "map": "flat",
+      "axis": "y"
+     }
+    },
+    {
+     "id": "594oozf3",
+     "name": "Embers",
+     "fade": 4,
+     "layers": [
+      {
+       "id": "iu59rwjq",
+       "src": "b-embers",
+       "params": {
+        "b-embers": {
+         "colorA": [
+          0.5,
+          0,
+          0,
+          1
+         ],
+         "colorB": [
+          1,
+          1,
+          1,
+          1
+         ]
+        }
+       },
+       "opacity": 1,
+       "blend": "alpha",
+       "on": true
+      }
+     ],
+     "space": {
+      "map": "sphere"
+     }
+    }
+   ],
+   "scene": "xb4zbzzq",
+   "playlists": [
+    {
+     "id": "yzh71lcx",
+     "name": "Show",
+     "steps": [
+      {
+       "id": "bumjxt3b",
+       "scene": "xb4zbzzq",
+       "time": 20,
+       "fade": null
+      },
+      {
+       "id": "vncpfgw0",
+       "scene": "4r4kl8uh",
+       "time": 20,
+       "fade": null
+      },
+      {
+       "id": "xy52dzq3",
+       "scene": "594oozf3",
+       "time": 30,
+       "fade": null
+      }
+     ],
+     "fade": null,
+     "end": "loop",
+     "autoplay": false
+    }
+   ],
+   "macros": {
+    "speed": {
+     "v": 1
+    },
+    "intensity": {
+     "v": 1
+    },
+    "saturation": {
+     "v": 1
+    },
+    "color1": {
+     "on": false,
+     "mode": "hsv",
+     "h": 200,
+     "s": 1,
+     "v": 1
+    },
+    "color2": {
+     "on": false,
+     "mode": "hsv",
+     "h": 320,
+     "s": 1,
+     "v": 1
+    },
+    "angle": {
+     "on": false,
+     "v": 0.5
+    },
+    "softness": {
+     "on": false,
+     "v": 0.5
+    },
+    "scale": {
+     "on": false,
+     "v": 0.5
+    },
+    "count": {
+     "on": false,
+     "v": 0.5
+    },
+    "size": {
+     "on": false,
+     "v": 0.5
+    },
+    "width": {
+     "on": false,
+     "v": 0.5
+    },
+    "density": {
+     "on": false,
+     "v": 0.5
+    },
+    "decay": {
+     "on": false,
+     "v": 0.5
+    }
+   },
+   "space": {
+    "map": "sphere"
+   }
+  }
+ ],
+ "guide": null,
+ "midi": {
+  "maps": [],
+  "order": []
+ },
+ "macros": {
+  "speed": {
+   "v": 1
+  },
+  "intensity": {
+   "v": 1
+  },
+  "saturation": {
+   "v": 1
+  },
+  "color1": {
+   "on": false,
+   "mode": "hsv",
+   "h": 200,
+   "s": 1,
+   "v": 1
+  },
+  "color2": {
+   "on": false,
+   "mode": "hsv",
+   "h": 320,
+   "s": 1,
+   "v": 1
+  },
+  "angle": {
+   "on": false,
+   "v": 0.5
+  },
+  "softness": {
+   "on": false,
+   "v": 0.5
+  },
+  "scale": {
+   "on": false,
+   "v": 0.5
+  },
+  "count": {
+   "on": false,
+   "v": 0.5
+  },
+  "size": {
+   "on": false,
+   "v": 0.5
+  },
+  "width": {
+   "on": false,
+   "v": 0.5
+  },
+  "density": {
+   "on": false,
+   "v": 0.5
+  },
+  "decay": {
+   "on": false,
+   "v": 0.5
+  }
+ },
+ "macroLinks": {},
+ "xfade": {
+  "on": false,
+  "a": "",
+  "b": "",
+  "x": 0,
+  "mode": "mix",
+  "phone": false,
+  "own": true
+ },
+ "cueLists": [],
+ "timelines": [],
+ "palettes": [],
+ "masters": {
+  "cues": 1,
+  "tl": 1
+ }
+}

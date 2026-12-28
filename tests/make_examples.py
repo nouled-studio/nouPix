@@ -1,6 +1,7 @@
 # Makes the example projects in examples/ with the app itself (so they are always in the current file format),
 # then opens each one again and checks it: no page errors, every fixture patched without conflicts, every scene
-# plays, the output has light in it, and every playlist plays its steps.   python3 make_examples.py [port] [--check]   (--check: don't rewrite them)
+# plays, the output has light in it, and every playlist plays its steps.   python3 make_examples.py [port] [name…] [--check]
+# (some named: only those are made again; --check: none is)
 import os, sys, json, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
@@ -14,14 +15,19 @@ def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + ("  " + str(detail)[:300] if detail != "" else ""), flush=True); ok or fails.append(name)
 
 # Each builder runs in the page and returns the project; helpers: F (add a fixture), C (add a controller), L (a layer),
-# S (a scene), Z (a zone, its first scene on), P (a playlist of a zone's scenes, by name: [scene, play time, own fade]).
+# S (a scene), Z (a zone, its first scene on), P (a playlist of a zone's scenes, by name: [scene, play time, own fade]);
+# in space: SH (a ready-made shape's strips, in a group), S3 (a scene with its zone's mapping), RUNS (strips on a controller's outputs in runs).
 HELPERS = """
   const F = (t, p) => { const f = newFixture(t, p); project.fixtures.push(f); return f; };
   const C = p => { const c = newController(p); project.controllers.push(c); return c; };
   const G = (name, list) => { const g = { id: uid(), name, tag: '', open: true }; list.forEach(f => { f.group = g.id; }); project.groups.push(g); return g; };
   const L = (src, o = {}) => Object.assign(newLayer(src), o, { params: o.params ? { [src]: o.params } : {} });
   const S = (name, fade, layers) => ({ id: uid(), name, fade, layers });
-  const Z = p => { const z = newZone(p); z.scene = z.scenes[0].id; z.layers = cloneLayers(z.scenes[0].layers); return z; };
+  const Z = p => { const z = newZone(p); z.scene = z.scenes[0].id; z.layers = cloneLayers(z.scenes[0].layers); if (z.scenes[0].space) setSpaceOf(z, z.scenes[0].space); return z; };
+  const SH = (id, set, name) => { const list = shapeFixtures(shapeStrips(id, set).strips, set.px); project.fixtures.push(...list); G(name, list); return list; };
+  const S3 = (name, fade, space, layers) => Object.assign(S(name, fade, layers), { space });
+  const RUNS = (c, list, cap) => { rebuildGeometry(); c.chains = suggestRuns(list, c.outputs, cap).map(run => run.map(s => { if (s.flip) s.f.reverse = !s.f.reverse; return s.f.id; })); while (c.chains.length < c.outputs) c.chains.push([]); };
+  const RED = [1, 0.06, 0.05, 1], WHITE = [1, 1, 1, 1], DEEP = [0.35, 0, 0, 1], FAINT = [0.25, 0.25, 0.25, 1];   // (faint: what isn't lit stays in sight)
   const P = (z, name, steps, o = {}) => { const pl = newPlaylist(Object.assign({ name, steps: steps.map(([n, t, f]) => newStep(z.scenes.find(s => s.name === n).id, t, f ?? null)) }, o)); z.playlists.push(pl); return pl; };
 """
 EXAMPLES = {
@@ -116,6 +122,48 @@ EXAMPLES = {
     P(whole, 'Party', [['Confetti', 20], ['Clouds', 10], ['Confetti', 20]], { fade: 0.5, end: evening.id });
     P(trussZone, 'Hits', [['Wipe', 8], ['Hits', 4, 0]]);
   """,
+  '08-tunnel-3d.json': """
+    project = blankProject('Tunnel');
+    // ten arches one behind the other, wired there and back. Unroll makes each a line of the picture, the front one first
+    const arches = SH('arches', { w: 360, h: 330, d: 900, n: 10, px: 90 }, 'Arches');
+    const c = C({ name: 'Tunnel controller', ip: '10.0.0.90', mode: 'pixels', outputs: 4, pxOut: 340 });
+    RUNS(c, arches, 340);
+    const unroll = { map: 'unroll' };
+    project.zones = [Z({ name: 'Tunnel', scenes: [
+      S3('Through', 3, unroll, [L('b-bars', { params: { color: RED, background: FAINT, count: 2, width: 0.45, softness: 0.4, speed: 0.4, angle: 90 } })]),
+      S3('Round', 3, unroll, [L('b-bars', { params: { color: WHITE, background: DEEP, count: 3, width: 0.25, softness: 0.3, speed: 0.35, angle: 0 } })]),
+      S3('Helix', 3, unroll, [L('b-bars', { params: { color: RED, background: FAINT, count: 2, width: 0.4, softness: 0.2, speed: 0.4, angle: 45 } })]),
+      S3('From the front', 4, { map: 'flat', axis: 'z' }, [L('b-sweep', { params: { color: WHITE, speed: 0.25, tail: 0.5, arms: 2 } })]),
+    ] })];
+    P(project.zones[0], 'Show', [['Through', 20], ['Round', 20], ['Helix', 20], ['From the front', 15]]);
+  """,
+  '09-cube-3d.json': """
+    project = blankProject('Cube');
+    // a cube's twelve edges in four runs of three, each one continuous cable, every strip turned the way its run goes
+    const edges = SH('cube', { w: 400, h: 400, d: 400, px: 48 }, 'Cube');
+    const c = C({ name: 'Cube controller', ip: '10.0.0.91', mode: 'pixels', outputs: 4, pxOut: 150 });
+    RUNS(c, edges, 150);
+    project.zones = [Z({ name: 'Cube', scenes: [
+      S3('Rings through it', 3, { map: 'flat', axis: 'z' }, [L('b-pulse', { params: { color: RED, background: FAINT, frequency: 2, width: 0.45, softness: 0.5, speed: 0.4 } })]),
+      S3('Wrapped', 3, { map: 'cylinder' }, [L('b-bars', { params: { color: WHITE, background: [0.45, 0, 0, 1], count: 3, width: 0.3, softness: 0.3, speed: 0.4, angle: 45 } })]),
+      S3('From above', 3, { map: 'flat', axis: 'y' }, [L('b-sweep', { params: { color: RED, speed: 0.4, tail: 0.6, arms: 2 } })]),
+      S3('Falling', 2, { map: 'flat', axis: 'x' }, [L('b-wipe', { params: { mode: 0, colorA: RED, colorB: WHITE, speed: 0.4, hold: 0.2, softness: 0.3, angle: 90 } })]),
+    ] })];
+    P(project.zones[0], 'Show', [['Rings through it', 20], ['Wrapped', 20], ['From above', 15], ['Falling', 15]]);
+  """,
+  '10-dome-3d.json': """
+    project = blankProject('Dome');
+    // a geodesic dome of 65 struts, in runs over eight outputs
+    const struts = SH('dome', { w: 600, n: 2, px: 20 }, 'Dome');
+    const c = C({ name: 'Dome controller', ip: '10.0.0.92', mode: 'pixels', outputs: 8, pxOut: 200 });
+    RUNS(c, struts, 200);
+    project.zones = [Z({ name: 'Dome', scenes: [
+      S3('Round it', 3, { map: 'sphere' }, [L('b-bars', { params: { color: RED, background: FAINT, count: 3, width: 0.45, softness: 0.4, speed: 0.4, angle: 30 } })]),
+      S3('From above', 3, { map: 'flat', axis: 'y' }, [L('b-pulse', { params: { color: WHITE, background: [0.35, 0, 0, 1], frequency: 3, width: 0.3, softness: 0.4, speed: 0.4 } })]),
+      S3('Embers', 4, { map: 'sphere' }, [L('b-embers', { params: { colorA: [0.5, 0, 0, 1], colorB: WHITE } })]),
+    ] })];
+    P(project.zones[0], 'Show', [['Round it', 20], ['From above', 20], ['Embers', 30]]);
+  """,
 }
 
 bridge = start_bridge(PORT)
@@ -125,7 +173,9 @@ try:
     errs = []; pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("console", lambda m: errs.append(m.text) if app_error(m) else None)
     pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_function("window.olm && olm.bridge.connected")
     if not CHECK:
+        only = [a for a in args[1:] if a in EXAMPLES]   # (named: just those)
         for name, body in EXAMPLES.items():
+            if only and name not in only: continue
             data = pg.evaluate("() => { const saved = project; try {" + HELPERS + body + " return JSON.parse(JSON.stringify(project, replacer)); } finally { project = saved; } }")
             with open(os.path.join(EX, name), 'w', encoding='utf-8') as fh: json.dump(data, fh, indent=1); fh.write('\n')
             print('wrote', name)

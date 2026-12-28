@@ -1,0 +1,1320 @@
+{
+ "format": "noupix-project",
+ "version": 4,
+ "name": "Cube",
+ "settings": {
+  "compW": 1000,
+  "compH": 640,
+  "fps": 40,
+  "gamma": 1,
+  "master": 1,
+  "whiteMode": "sub",
+  "artSync": false,
+  "grid": 10,
+  "bridgeUrl": "",
+  "transition": 0.5,
+  "fade": 2,
+  "sacnPriority": 100,
+  "sacnMulticast": false,
+  "sceneShots": true
+ },
+ "fixtures": [
+  {
+   "id": "wv2wv1fp",
+   "type": "line",
+   "name": "Bottom back",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 365.653,
+   "y1": 487.14,
+   "x2": 788.793,
+   "y2": 487.14,
+   "pixels": 48,
+   "a3": [
+    -200,
+    -200,
+    -200
+   ],
+   "b3": [
+    200,
+    -200,
+    -200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "uh5qpgn3",
+   "type": "line",
+   "name": "Bottom front",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 211.207,
+   "y1": 576,
+   "x2": 634.347,
+   "y2": 576,
+   "pixels": 48,
+   "a3": [
+    -200,
+    -200,
+    200
+   ],
+   "b3": [
+    200,
+    -200,
+    200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "j2meu5j4",
+   "type": "line",
+   "name": "Top back",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 365.653,
+   "y1": 64,
+   "x2": 788.793,
+   "y2": 64,
+   "pixels": 48,
+   "a3": [
+    -200,
+    200,
+    -200
+   ],
+   "b3": [
+    200,
+    200,
+    -200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "ykd7scn0",
+   "type": "line",
+   "name": "Top front",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 211.207,
+   "y1": 152.86,
+   "x2": 634.347,
+   "y2": 152.86,
+   "pixels": 48,
+   "a3": [
+    -200,
+    200,
+    200
+   ],
+   "b3": [
+    200,
+    200,
+    200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "gqu1n5o7",
+   "type": "line",
+   "name": "Back left post",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 365.653,
+   "y1": 487.14,
+   "x2": 365.653,
+   "y2": 64,
+   "pixels": 48,
+   "a3": [
+    -200,
+    -200,
+    -200
+   ],
+   "b3": [
+    -200,
+    200,
+    -200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "503u71e6",
+   "type": "line",
+   "name": "Front left post",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 211.207,
+   "y1": 576,
+   "x2": 211.207,
+   "y2": 152.86,
+   "pixels": 48,
+   "a3": [
+    -200,
+    -200,
+    200
+   ],
+   "b3": [
+    -200,
+    200,
+    200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "zmwdlpdp",
+   "type": "line",
+   "name": "Back right post",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 788.793,
+   "y1": 487.14,
+   "x2": 788.793,
+   "y2": 64,
+   "pixels": 48,
+   "a3": [
+    200,
+    -200,
+    -200
+   ],
+   "b3": [
+    200,
+    200,
+    -200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "6doddnvq",
+   "type": "line",
+   "name": "Front right post",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 634.347,
+   "y1": 576,
+   "x2": 634.347,
+   "y2": 152.86,
+   "pixels": 48,
+   "a3": [
+    200,
+    -200,
+    200
+   ],
+   "b3": [
+    200,
+    200,
+    200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "fnqsvp1e",
+   "type": "line",
+   "name": "Bottom left",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 365.653,
+   "y1": 487.14,
+   "x2": 211.207,
+   "y2": 576,
+   "pixels": 48,
+   "a3": [
+    -200,
+    -200,
+    -200
+   ],
+   "b3": [
+    -200,
+    -200,
+    200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "hwojgfnx",
+   "type": "line",
+   "name": "Top left",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": false,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 365.653,
+   "y1": 64,
+   "x2": 211.207,
+   "y2": 152.86,
+   "pixels": 48,
+   "a3": [
+    -200,
+    200,
+    -200
+   ],
+   "b3": [
+    -200,
+    200,
+    200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "uns50uns",
+   "type": "line",
+   "name": "Bottom right",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 788.793,
+   "y1": 487.14,
+   "x2": 634.347,
+   "y2": 576,
+   "pixels": 48,
+   "a3": [
+    200,
+    -200,
+    -200
+   ],
+   "b3": [
+    200,
+    -200,
+    200
+   ],
+   "group": "6k6htyyn"
+  },
+  {
+   "id": "327nowls",
+   "type": "line",
+   "name": "Top right",
+   "enabled": true,
+   "locked": false,
+   "order": "RGB",
+   "reverse": true,
+   "dimmer": 1,
+   "trim": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "gamma": 1,
+   "bits": 8,
+   "curve": "gamma",
+   "strength": 1,
+   "x1": 788.793,
+   "y1": 64,
+   "x2": 634.347,
+   "y2": 152.86,
+   "pixels": 48,
+   "a3": [
+    200,
+    200,
+    -200
+   ],
+   "b3": [
+    200,
+    200,
+    200
+   ],
+   "group": "6k6htyyn"
+  }
+ ],
+ "groups": [
+  {
+   "id": "6k6htyyn",
+   "name": "Cube",
+   "tag": "",
+   "open": true
+  }
+ ],
+ "controllers": [
+  {
+   "id": "0pk2ejdg",
+   "name": "Cube controller",
+   "ip": "10.0.0.91",
+   "enabled": true,
+   "protocol": "artnet",
+   "mode": "pixels",
+   "outputs": 4,
+   "upo": 4,
+   "pxOut": 150,
+   "chPx": 3,
+   "startUniverse": 0,
+   "startCh": 1,
+   "split": false,
+   "chains": [
+    [
+     "6doddnvq",
+     "uns50uns",
+     "wv2wv1fp"
+    ],
+    [
+     "uh5qpgn3",
+     "fnqsvp1e",
+     "gqu1n5o7"
+    ],
+    [
+     "zmwdlpdp",
+     "j2meu5j4",
+     "hwojgfnx"
+    ],
+    [
+     "503u71e6",
+     "ykd7scn0",
+     "327nowls"
+    ]
+   ]
+  }
+ ],
+ "sources": [
+  {
+   "id": "b-solid",
+   "kind": "isf",
+   "builtin": "solid",
+   "name": "Solid color"
+  },
+  {
+   "id": "b-rainbow",
+   "kind": "isf",
+   "builtin": "rainbow",
+   "name": "Rainbow"
+  },
+  {
+   "id": "b-plasma",
+   "kind": "isf",
+   "builtin": "plasma",
+   "name": "Plasma"
+  },
+  {
+   "id": "b-noise",
+   "kind": "isf",
+   "builtin": "noise",
+   "name": "Noise"
+  },
+  {
+   "id": "b-aurora",
+   "kind": "isf",
+   "builtin": "aurora",
+   "name": "Aurora"
+  },
+  {
+   "id": "b-water",
+   "kind": "isf",
+   "builtin": "water",
+   "name": "Water"
+  },
+  {
+   "id": "b-fire",
+   "kind": "isf",
+   "builtin": "fire",
+   "name": "Fire"
+  },
+  {
+   "id": "b-lava",
+   "kind": "isf",
+   "builtin": "lava",
+   "name": "Lava lamp"
+  },
+  {
+   "id": "b-bars",
+   "kind": "isf",
+   "builtin": "bars",
+   "name": "Bars"
+  },
+  {
+   "id": "b-comet",
+   "kind": "isf",
+   "builtin": "comet",
+   "name": "Comet chase"
+  },
+  {
+   "id": "b-wipe",
+   "kind": "isf",
+   "builtin": "wipe",
+   "name": "Color wipe"
+  },
+  {
+   "id": "b-pulse",
+   "kind": "isf",
+   "builtin": "pulse",
+   "name": "Pulse rings"
+  },
+  {
+   "id": "b-colorrings",
+   "kind": "isf",
+   "builtin": "colorrings",
+   "name": "Color rings"
+  },
+  {
+   "id": "b-sweep",
+   "kind": "isf",
+   "builtin": "sweep",
+   "name": "Radar sweep"
+  },
+  {
+   "id": "b-spiral",
+   "kind": "isf",
+   "builtin": "spiral",
+   "name": "Spiral"
+  },
+  {
+   "id": "b-rain",
+   "kind": "isf",
+   "builtin": "rain",
+   "name": "Rain"
+  },
+  {
+   "id": "b-twinkle",
+   "kind": "isf",
+   "builtin": "twinkle",
+   "name": "Twinkle"
+  },
+  {
+   "id": "b-checker",
+   "kind": "isf",
+   "builtin": "checker",
+   "name": "Checkerboard"
+  },
+  {
+   "id": "b-breathe",
+   "kind": "isf",
+   "builtin": "breathe",
+   "name": "Breathe"
+  },
+  {
+   "id": "b-strobe",
+   "kind": "isf",
+   "builtin": "strobe",
+   "name": "Strobe"
+  },
+  {
+   "id": "b-drift",
+   "kind": "isf",
+   "builtin": "drift",
+   "name": "Color drift"
+  },
+  {
+   "id": "b-clouds",
+   "kind": "isf",
+   "builtin": "clouds",
+   "name": "Soft clouds"
+  },
+  {
+   "id": "b-horizon",
+   "kind": "isf",
+   "builtin": "horizon",
+   "name": "Horizon"
+  },
+  {
+   "id": "b-stars",
+   "kind": "isf",
+   "builtin": "stars",
+   "name": "Starfield"
+  },
+  {
+   "id": "b-waves",
+   "kind": "isf",
+   "builtin": "waves",
+   "name": "Slow waves"
+  },
+  {
+   "id": "b-discodots",
+   "kind": "isf",
+   "builtin": "discodots",
+   "name": "Disco dots"
+  },
+  {
+   "id": "b-scanner",
+   "kind": "isf",
+   "builtin": "scanner",
+   "name": "Scanner"
+  },
+  {
+   "id": "b-confetti",
+   "kind": "isf",
+   "builtin": "confetti",
+   "name": "Confetti"
+  },
+  {
+   "id": "b-hits",
+   "kind": "isf",
+   "builtin": "hits",
+   "name": "Color hits"
+  },
+  {
+   "id": "b-mirrorball",
+   "kind": "isf",
+   "builtin": "mirrorball",
+   "name": "Mirror ball"
+  },
+  {
+   "id": "b-equalizer",
+   "kind": "isf",
+   "builtin": "equalizer",
+   "name": "Equalizer"
+  },
+  {
+   "id": "b-gradient",
+   "kind": "isf",
+   "builtin": "gradient",
+   "name": "Gradient"
+  },
+  {
+   "id": "b-shape",
+   "kind": "isf",
+   "builtin": "shape",
+   "name": "Shape mask"
+  },
+  {
+   "id": "b-wash",
+   "kind": "isf",
+   "builtin": "wash",
+   "name": "Color wash"
+  },
+  {
+   "id": "b-cascade",
+   "kind": "isf",
+   "builtin": "cascade",
+   "name": "Cascade"
+  },
+  {
+   "id": "b-orbit",
+   "kind": "isf",
+   "builtin": "orbit",
+   "name": "Orbit"
+  },
+  {
+   "id": "b-marble",
+   "kind": "isf",
+   "builtin": "marble",
+   "name": "Marble"
+  },
+  {
+   "id": "b-embers",
+   "kind": "isf",
+   "builtin": "embers",
+   "name": "Embers"
+  },
+  {
+   "id": "b-nebula",
+   "kind": "isf",
+   "builtin": "nebula",
+   "name": "Nebula"
+  },
+  {
+   "id": "b-caustics",
+   "kind": "isf",
+   "builtin": "caustics",
+   "name": "Caustics"
+  },
+  {
+   "id": "b-fireflies",
+   "kind": "isf",
+   "builtin": "fireflies",
+   "name": "Fireflies"
+  },
+  {
+   "id": "b-bokeh",
+   "kind": "isf",
+   "builtin": "bokeh",
+   "name": "Bokeh"
+  },
+  {
+   "id": "b-kaleido",
+   "kind": "isf",
+   "builtin": "kaleido",
+   "name": "Kaleidoscope"
+  },
+  {
+   "id": "b-lasers",
+   "kind": "isf",
+   "builtin": "lasers",
+   "name": "Laser fan"
+  },
+  {
+   "id": "b-tunnel",
+   "kind": "isf",
+   "builtin": "tunnel",
+   "name": "Tunnel"
+  },
+  {
+   "id": "b-chevrons",
+   "kind": "isf",
+   "builtin": "chevrons",
+   "name": "Chevrons"
+  },
+  {
+   "id": "b-lightning",
+   "kind": "isf",
+   "builtin": "lightning",
+   "name": "Lightning"
+  },
+  {
+   "id": "b-heartbeat",
+   "kind": "isf",
+   "builtin": "heartbeat",
+   "name": "Heartbeat"
+  },
+  {
+   "id": "b-ganzfeld",
+   "kind": "isf",
+   "builtin": "ganzfeld",
+   "name": "Turel"
+  },
+  {
+   "id": "b-infinity",
+   "kind": "isf",
+   "builtin": "infinity",
+   "name": "Kusuma"
+  },
+  {
+   "id": "b-sunhaze",
+   "kind": "isf",
+   "builtin": "sunhaze",
+   "name": "Elisun"
+  },
+  {
+   "id": "b-tubes",
+   "kind": "isf",
+   "builtin": "tubes",
+   "name": "Flavine"
+  },
+  {
+   "id": "b-opwave",
+   "kind": "isf",
+   "builtin": "opwave",
+   "name": "Rilay"
+  },
+  {
+   "id": "b-constellation",
+   "kind": "isf",
+   "builtin": "constellation",
+   "name": "Villaray"
+  },
+  {
+   "id": "b-beatpulse",
+   "kind": "isf",
+   "builtin": "beatpulse",
+   "name": "Beat Pulse"
+  },
+  {
+   "id": "b-beatsteps",
+   "kind": "isf",
+   "builtin": "beatsteps",
+   "name": "Beat Steps"
+  },
+  {
+   "id": "b-spectrumbars",
+   "kind": "isf",
+   "builtin": "spectrumbars",
+   "name": "Spectrum Bars"
+  },
+  {
+   "id": "b-spectrumring",
+   "kind": "isf",
+   "builtin": "spectrumring",
+   "name": "Spectrum Ring"
+  },
+  {
+   "id": "b-bassbloom",
+   "kind": "isf",
+   "builtin": "bassbloom",
+   "name": "Bass Bloom"
+  },
+  {
+   "id": "b-kickrings",
+   "kind": "isf",
+   "builtin": "kickrings",
+   "name": "Kick Rings"
+  },
+  {
+   "id": "b-beatstrobe",
+   "kind": "isf",
+   "builtin": "beatstrobe",
+   "name": "Beat Strobe"
+  },
+  {
+   "id": "b-levelmeter",
+   "kind": "isf",
+   "builtin": "levelmeter",
+   "name": "Level Meter"
+  },
+  {
+   "id": "b-bassblobs",
+   "kind": "isf",
+   "builtin": "bassblobs",
+   "name": "Bass Blobs"
+  },
+  {
+   "id": "b-spectrumveil",
+   "kind": "isf",
+   "builtin": "spectrumveil",
+   "name": "Spectrum Veil"
+  },
+  {
+   "id": "b-inkdrops",
+   "kind": "isf",
+   "builtin": "inkdrops",
+   "name": "Ink Drops"
+  },
+  {
+   "id": "b-soundtide",
+   "kind": "isf",
+   "builtin": "soundtide",
+   "name": "Sound Tide"
+  },
+  {
+   "id": "b-touchblobs",
+   "kind": "isf",
+   "builtin": "touchblobs",
+   "name": "Touch Blobs"
+  },
+  {
+   "id": "b-touchclouds",
+   "kind": "isf",
+   "builtin": "touchclouds",
+   "name": "Touch Clouds"
+  },
+  {
+   "id": "b-touchparticles",
+   "kind": "isf",
+   "builtin": "touchparticles",
+   "name": "Touch Particles"
+  },
+  {
+   "id": "b-touchripples",
+   "kind": "isf",
+   "builtin": "touchripples",
+   "name": "Touch Ripples"
+  },
+  {
+   "id": "b-touchsmoke",
+   "kind": "isf",
+   "builtin": "touchsmoke",
+   "name": "Touch Smoke"
+  },
+  {
+   "id": "b-fxchase",
+   "kind": "chase",
+   "builtin": "fxchase",
+   "name": "Fixture Chase"
+  },
+  {
+   "id": "b-ambilight",
+   "kind": "ambilight",
+   "builtin": "ambilight",
+   "name": "Ambilight"
+  },
+  {
+   "id": "b-paint",
+   "kind": "paint",
+   "builtin": "paint",
+   "name": "Paint"
+  },
+  {
+   "id": "b-fxcolors",
+   "kind": "fxcolor",
+   "builtin": "fxcolors",
+   "name": "Fixture Colors"
+  }
+ ],
+ "zones": [
+  {
+   "id": "bje23fr4",
+   "name": "Cube",
+   "tag": "",
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 640,
+   "opacity": 1,
+   "through": true,
+   "layers": [
+    {
+     "id": "zqtl7u4t",
+     "src": "b-pulse",
+     "params": {
+      "b-pulse": {
+       "color": [
+        1,
+        0.06,
+        0.05,
+        1
+       ],
+       "background": [
+        0.25,
+        0.25,
+        0.25,
+        1
+       ],
+       "frequency": 2,
+       "width": 0.45,
+       "softness": 0.5,
+       "speed": 0.4
+      }
+     },
+     "opacity": 1,
+     "blend": "alpha",
+     "on": true
+    }
+   ],
+   "scenes": [
+    {
+     "id": "x4n5a5yl",
+     "name": "Rings through it",
+     "fade": 3,
+     "layers": [
+      {
+       "id": "zqtl7u4t",
+       "src": "b-pulse",
+       "params": {
+        "b-pulse": {
+         "color": [
+          1,
+          0.06,
+          0.05,
+          1
+         ],
+         "background": [
+          0.25,
+          0.25,
+          0.25,
+          1
+         ],
+         "frequency": 2,
+         "width": 0.45,
+         "softness": 0.5,
+         "speed": 0.4
+        }
+       },
+       "opacity": 1,
+       "blend": "alpha",
+       "on": true
+      }
+     ],
+     "space": {
+      "map": "flat",
+      "axis": "z"
+     }
+    },
+    {
+     "id": "nhb0w89q",
+     "name": "Wrapped",
+     "fade": 3,
+     "layers": [
+      {
+       "id": "rbr00376",
+       "src": "b-bars",
+       "params": {
+        "b-bars": {
+         "color": [
+          1,
+          1,
+          1,
+          1
+         ],
+         "background": [
+          0.45,
+          0,
+          0,
+          1
+         ],
+         "count": 3,
+         "width": 0.3,
+         "softness": 0.3,
+         "speed": 0.4,
+         "angle": 45
+        }
+       },
+       "opacity": 1,
+       "blend": "alpha",
+       "on": true
+      }
+     ],
+     "space": {
+      "map": "cylinder"
+     }
+    },
+    {
+     "id": "5o7zsdoe",
+     "name": "From above",
+     "fade": 3,
+     "layers": [
+      {
+       "id": "8z97p6gi",
+       "src": "b-sweep",
+       "params": {
+        "b-sweep": {
+         "color": [
+          1,
+          0.06,
+          0.05,
+          1
+         ],
+         "speed": 0.4,
+         "tail": 0.6,
+         "arms": 2
+        }
+       },
+       "opacity": 1,
+       "blend": "alpha",
+       "on": true
+      }
+     ],
+     "space": {
+      "map": "flat",
+      "axis": "y"
+     }
+    },
+    {
+     "id": "vueacq1w",
+     "name": "Falling",
+     "fade": 2,
+     "layers": [
+      {
+       "id": "q4z6vsb5",
+       "src": "b-wipe",
+       "params": {
+        "b-wipe": {
+         "mode": 0,
+         "colorA": [
+          1,
+          0.06,
+          0.05,
+          1
+         ],
+         "colorB": [
+          1,
+          1,
+          1,
+          1
+         ],
+         "speed": 0.4,
+         "hold": 0.2,
+         "softness": 0.3,
+         "angle": 90
+        }
+       },
+       "opacity": 1,
+       "blend": "alpha",
+       "on": true
+      }
+     ],
+     "space": {
+      "map": "flat",
+      "axis": "x"
+     }
+    }
+   ],
+   "scene": "x4n5a5yl",
+   "playlists": [
+    {
+     "id": "0yvzfg7k",
+     "name": "Show",
+     "steps": [
+      {
+       "id": "m4aa4z7k",
+       "scene": "x4n5a5yl",
+       "time": 20,
+       "fade": null
+      },
+      {
+       "id": "gepjasxo",
+       "scene": "nhb0w89q",
+       "time": 20,
+       "fade": null
+      },
+      {
+       "id": "wnijmwog",
+       "scene": "5o7zsdoe",
+       "time": 15,
+       "fade": null
+      },
+      {
+       "id": "63d8lqj9",
+       "scene": "vueacq1w",
+       "time": 15,
+       "fade": null
+      }
+     ],
+     "fade": null,
+     "end": "loop",
+     "autoplay": false
+    }
+   ],
+   "macros": {
+    "speed": {
+     "v": 1
+    },
+    "intensity": {
+     "v": 1
+    },
+    "saturation": {
+     "v": 1
+    },
+    "color1": {
+     "on": false,
+     "mode": "hsv",
+     "h": 200,
+     "s": 1,
+     "v": 1
+    },
+    "color2": {
+     "on": false,
+     "mode": "hsv",
+     "h": 320,
+     "s": 1,
+     "v": 1
+    },
+    "angle": {
+     "on": false,
+     "v": 0.5
+    },
+    "softness": {
+     "on": false,
+     "v": 0.5
+    },
+    "scale": {
+     "on": false,
+     "v": 0.5
+    },
+    "count": {
+     "on": false,
+     "v": 0.5
+    },
+    "size": {
+     "on": false,
+     "v": 0.5
+    },
+    "width": {
+     "on": false,
+     "v": 0.5
+    },
+    "density": {
+     "on": false,
+     "v": 0.5
+    },
+    "decay": {
+     "on": false,
+     "v": 0.5
+    }
+   },
+   "space": {
+    "map": "flat",
+    "axis": "z"
+   }
+  }
+ ],
+ "guide": null,
+ "midi": {
+  "maps": [],
+  "order": []
+ },
+ "macros": {
+  "speed": {
+   "v": 1
+  },
+  "intensity": {
+   "v": 1
+  },
+  "saturation": {
+   "v": 1
+  },
+  "color1": {
+   "on": false,
+   "mode": "hsv",
+   "h": 200,
+   "s": 1,
+   "v": 1
+  },
+  "color2": {
+   "on": false,
+   "mode": "hsv",
+   "h": 320,
+   "s": 1,
+   "v": 1
+  },
+  "angle": {
+   "on": false,
+   "v": 0.5
+  },
+  "softness": {
+   "on": false,
+   "v": 0.5
+  },
+  "scale": {
+   "on": false,
+   "v": 0.5
+  },
+  "count": {
+   "on": false,
+   "v": 0.5
+  },
+  "size": {
+   "on": false,
+   "v": 0.5
+  },
+  "width": {
+   "on": false,
+   "v": 0.5
+  },
+  "density": {
+   "on": false,
+   "v": 0.5
+  },
+  "decay": {
+   "on": false,
+   "v": 0.5
+  }
+ },
+ "macroLinks": {},
+ "xfade": {
+  "on": false,
+  "a": "",
+  "b": "",
+  "x": 0,
+  "mode": "mix",
+  "phone": false,
+  "own": true
+ },
+ "cueLists": [],
+ "timelines": [],
+ "palettes": [],
+ "masters": {
+  "cues": 1,
+  "tl": 1
+ }
+}
