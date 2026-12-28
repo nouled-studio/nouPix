@@ -98,8 +98,10 @@ function tlForget() { tlHalt(); Object.assign(tl, { id: null, pos: 0, at: 0, cli
 // Another copy of the project (an undo, a device's change): where the clip showing now plays another scene, it is applied again
 function tlAgain() {
   const T = tl.id && tlOf(tl.id);
-  if (T) for (const z of project.zones) { const c = tlWinner(T.tracks[z.id] || [], tlPos()); if (c && c.scene !== z.scene) tl.clips[z.id] = undefined; }
+  if (T) for (const z of project.zones) { const c = tlWinner(T.tracks[z.id] || [], tlPos()); if (c && c.scene !== z.scene) { tl.clips[z.id] = undefined; tlFollow(T, z); } }
 }
+// Paused, a zone that shows what is at the playhead goes on showing it after a change there (playing, the next frame does)
+function tlFollow(T, z) { if (tl.id === T.id && !tl.playing && z._by === 'tl') tlApply(T, tlPos(), false, z.id); }
 // The playhead put somewhere (the ruler clicked or dragged): what is there shows at once
 function tlSeek(T, t) {
   if (!T || REMOTE_CLIENT) return;
@@ -298,12 +300,12 @@ function tlCurveAt(cv, t, inp = tlCurveInput(cv)) {
   return a.v;
 }
 const tlSortKeys = cv => cv.keys.sort((a, b) => a.t - b.t);
-// Each zone with clips: the clip showing at the playhead, its scene and its level
-function tlApply(T, p, jump) {
+// Each zone with clips (or only one): the clip showing at the playhead, its scene and its level
+function tlApply(T, p, jump, only = null) {
   const came = [];   // (the zones another scene came to)
   for (const [zid, clips] of Object.entries(T.tracks)) {
     const z = zoneById(zid);
-    if (!z || !clips.length || tl.free.has(zid)) continue;
+    if (!z || !clips.length || tl.free.has(zid) || (only && zid !== only)) continue;
     z._by = 'tl';
     const c = tlWinner(clips, p), prevId = tl.clips[zid] ?? undefined;
     if ((c ? c.id : null) !== prevId) {

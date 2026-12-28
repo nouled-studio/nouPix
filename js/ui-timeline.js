@@ -16,6 +16,7 @@ const TL_LABEL = 132;
 // a track's height: zoomed with its slider or Alt + scroll
 const tlRow = () => clamp(Math.round(ui.tlRowH) || 50, 30, 160);
 const tlKeys = new Set();   // the keys picked (Delete takes them; dragged together)
+const TL_COPY_KEYS = [['copy', tlCopyKey], ['cut', tlCopyKey], ['paste', tlPasteKey]];
 const tlIsOpen = c => ui.tlOpen.includes(c.id);
 // A zone's lanes folded in the timeline (this computer's, kept): only its head shows, its clips as marks on it
 const tlZFolded = z => (ui.tlZFold || []).includes(z.id);
@@ -215,7 +216,8 @@ function tlTracks(T, mine) {
   grid.append(section('Zones'));
   // the zones
   // each zone: a head with its name (and + − for its lanes) over the lanes it holds, numbered, the highest on top (where
-  // clips overlap, the highest shows); under a lane, the control tracks of its clips unfolded
+  // clips overlap, the highest shows), dragged by their numbers into another order; under a lane, the control tracks of its
+  // clips unfolded
   for (const z of project.zones.slice().reverse()) {
     const n = (T.lanes && T.lanes[z.id]) || 1, clips = T.tracks[z.id] || [], tag = z.tag ? { '--tag': z.tag } : null, folded = tlZFolded(z);
     grid.append(h('div', { class: 'tlrow tlzrow' + (folded ? ' folded' : ''), style: tag },
@@ -223,8 +225,8 @@ function tlTracks(T, mine) {
         h('button', { type: 'button', class: 'tlfold tlz', 'aria-expanded': String(!folded), title: folded ? `Show ${z.name}'s lanes` : `Fold ${z.name}'s lanes (its clips keep playing)`,
           onclick: () => tlFoldZone(z) }, folded ? '▸ ' : '▾ ', h('span', null, z.name), folded && clips.length ? h('span', { class: 'tlkn mono' }, String(clips.length)) : null),
         h('span', { class: 'tllbtns' },
-          h('button', { type: 'button', class: 'tllb', title: 'A lane underneath: the clips already there stay put, over it (a clip on a higher lane shows over the ones below)', 'aria-label': 'Add a lane to ' + z.name, onclick: () => addLane(T, z) }, '+'),
-          n > 1 ? h('button', { type: 'button', class: 'tllb', title: 'Remove an empty lane (the bottom one, else the top one)', 'aria-label': 'Remove a lane from ' + z.name, onclick: () => removeLane(T, z) }, '−') : null)),
+          h('button', { type: 'button', class: 'tllb', title: 'A lane on top: what is on it shows over the lanes below', 'aria-label': 'Add a lane to ' + z.name, onclick: () => addLane(T, z) }, '+'),
+          n > 1 ? h('button', { type: 'button', class: 'tllb', title: 'Remove an empty lane, the highest one', 'aria-label': 'Remove a lane from ' + z.name, onclick: () => removeLane(T, z) }, '−') : null)),
       h('div', { class: 'tllane', style: { width: W + 'px' } },
         // folded, its clips as thin marks on the head, where they are in time
         folded ? clips.map(c => h('span', { class: 'tlzmark', style: { left: c.start * ui.tlZoom + 'px', width: Math.max(2, c.dur * ui.tlZoom) + 'px' } })) : null)));
@@ -249,10 +251,15 @@ function tlTracks(T, mine) {
         if (!z.scenes.length) { toast(`${z.name} has no scenes yet: store one first.`, 'warn'); return; }
         menu({ x: e.clientX, y: e.clientY }, [{ head: `${z.name} at ${fmtTime(t)}` }, ...z.scenes.map(sc => [sc.name, () => addClip(T, z, sc.id, t, k)])]);
       });
-      const label = h('div', { class: 'tllabel tllanel', style: tag },
-        h('span', { class: 'tlln mono', title: 'Lane ' + (k + 1) + (n > 1 && k === n - 1 ? ': shows over the lanes below' : '') }, String(k + 1)));
-      grid.append(h('div', { class: 'tlrow' + (k ? ' sub' : '') }, label, lane));
-      for (const c of clips.filter(c => (c.lane || 0) === k && (tlIsOpen(c) || tlParamCurves(c).length)).sort((a, b) => a.start - b.start)) grid.append(...controlRows(T, z, c, laneStyle));
+      onRightClick(lane, e => trackMenu(e, T, z, k, tlSnapT(T, (e.clientX - lane.getBoundingClientRect().left) / ui.tlZoom)));
+      const label = h('div', { class: 'tllabel tllanel' + (n > 1 ? ' moves' : ''), style: tag, title: `Lane ${k + 1}${n > 1 ? (k === n - 1 ? ', over the lanes below' : '') + ': drag it to put it in another order' : ''}. Right-click for more` },
+        n > 1 ? h('span', { class: 'pgrip', 'aria-hidden': 'true' }) : null, h('span', { class: 'tlln mono' }, String(k + 1)));
+      const set = h('div', { class: 'tlset', 'data-id': z.id + ':' + k, 'data-zone': z.id, 'data-lane': k }, h('div', { class: 'tlrow' + (k ? ' sub' : '') }, label, lane),
+        clips.filter(c => (c.lane || 0) === k && (tlIsOpen(c) || tlParamCurves(c).length)).sort((a, b) => a.start - b.start).flatMap(c => controlRows(T, z, c, laneStyle)));
+      // put above or below another lane of its zone, with its clips
+      if (n > 1) reorderable(label, set, 'lane-' + z.id.toLowerCase(), () => [k], ([from], below) => { if (+from !== k) moveLane(T, z, +from, k - (+from < k ? 1 : 0) + (below ? 0 : 1)); });
+      onRightClick(label, e => laneMenu(e, T, z, k));
+      grid.append(set);
     }
   }
   // over all of it: the loop's region and the playhead
@@ -299,8 +306,8 @@ function tlPick(id, el) {
 }
 function clipEl(T, z, c) {
   const sc = z.scenes.find(s => s.id === c.scene);
-  const open = tlIsOpen(c), keyed = !!(c.curves && c.curves.length);
-  const el = h('div', { class: 'tlclip' + (ui.tlSel === c.id ? ' sel' : '') + (open ? ' open' : '') + (keyed ? ' keyed' : ''), 'data-clip': c.id, style: z.tag ? { '--tag': z.tag } : null,
+  const open = tlIsOpen(c), keyed = !!(c.curves && c.curves.length), live = tl.id === T.id && tl.clips[z.id] === c.id;
+  const el = h('div', { class: 'tlclip' + (ui.tlSel === c.id ? ' sel' : '') + (open ? ' open' : '') + (keyed ? ' keyed' : '') + (live ? ' live' : ''), 'data-clip': c.id, style: z.tag ? { '--tag': z.tag } : null,
     title: `${sc ? sc.name : '?'}: ${fmtTime(c.start)} for ${fmtV(Math.round(c.dur * 100) / 100)} s. Drag to move, its edges to resize, the top corners for its fades, double-click for its keyframes. Right-click for more.` },
     h('span', { class: 'tlin' }, h('span', { class: 'tlhdr' }, sc ? sc.name : '?'),
       h('span', { class: 'tlstrip' + (sc && sc.thumb ? ' shot' : ''), style: sc && sc.thumb ? { backgroundImage: `url("${sc.thumb}")` } : null }),
@@ -467,7 +474,33 @@ function audioMenu(anchor, T, A) {
     ['Find the tempo in it', () => tlDetect(T, true, A)],
     ['Volume keys: remove all', () => { delete A.curves; commit({ lists: false }); tlKeysChanged(T); }, { disabled: !(A.curves && A.curves.length) }],
     ['Another file in its place…', () => fileIn.click()],
-    ['Remove', () => removeTimelineAudio(T, A), { key: 'Del' }],
+    '-',
+    ['Copy', () => copyOnTimeline({ A }), { key: MOD + 'C' }],
+    ['Cut', () => cutOnTimeline(T, { A }), { key: MOD + 'X' }],
+    '-',
+    ['Remove', () => removeTimelineAudio(T, A), { key: 'Del', danger: true }],
+  ]);
+}
+// An empty place on a lane
+function trackMenu(e, T, z, k, t) {
+  menu(at(e), [
+    { head: `${z.name} at ${fmtTime(t)}` },
+    ['Add a scene', null, { sub: z.scenes.map(sc => [sc.name, () => addClip(T, z, sc.id, t, k)]), disabled: !z.scenes.length, title: z.scenes.length ? null : 'Store a scene first' }],
+    ['Paste here', () => fromClipboard(d => tlPaste(d, t, z, k))],
+  ]);
+}
+// A lane, on its number
+function laneMenu(e, T, z, k) {
+  const n = lanesOf(T, z), on = (T.tracks[z.id] || []).filter(c => (c.lane || 0) === k).length;
+  menu(at(e), [
+    { head: `${z.name} · lane ${k + 1}` },
+    n > 1 && ['Move up', () => moveLane(T, z, k, k + 1), { disabled: k === n - 1 }],
+    n > 1 && ['Move down', () => moveLane(T, z, k, k - 1), { disabled: !k }],
+    '-',
+    ['Add a lane above', () => addLane(T, z, k + 1)],
+    ['Add a lane below', () => addLane(T, z, k)],
+    n > 1 && '-',
+    n > 1 && [on ? `Delete lane and its ${on === 1 ? 'clip' : on + ' clips'}` : 'Delete lane', () => removeLane(T, z, k), { danger: true }],
   ]);
 }
 function clipMenu(anchor, T, z, c) {
@@ -478,6 +511,9 @@ function clipMenu(anchor, T, z, c) {
     ['Animate a control…', () => curveMenu(anchor, T, z, c)],
     tlParamCurves(c).length ? [tlIsOpen(c) ? 'Fold its controls' : 'Unfold its controls', () => tlToggleOpen(c)] : null,
     ['Scene', null, { sub: z.scenes.map(sc => [sc.name, () => { c.scene = sc.id; tl.clips[z.id] = undefined; commit({ lists: false }); refreshTimeline(); }, { key: sc.id === c.scene ? '✓' : '' }]) }],
+    '-',
+    ['Copy', () => copyOnTimeline({ z, c }), { key: MOD + 'C' }],
+    ['Cut', () => cutOnTimeline(T, { z, c }), { key: MOD + 'X' }],
     ['Duplicate after it', () => duplicateClip(T, z, c)],
     '-',
     ['Delete', () => deleteClip(T, z, c), { key: 'Del', danger: true }],
@@ -564,9 +600,55 @@ function drawTimelineHead() {
   const pb = tlRoots().map(r => $('.tlplay', r)).find(Boolean);
   if (pb && pb.classList.contains('on') !== (tl.playing && tl.id === T.id)) refreshTimeline();
 }
-// The clip picked goes with Delete or Backspace while the timeline shows
+// The clip ({ z, c }) or the audio track ({ A }) picked
+function tlPicked(T) {
+  const is = x => x.id === ui.tlSel, A = T && T.audios.find(is);
+  if (A) return { A };
+  for (const z of T ? project.zones : []) { const c = (T.tracks[z.id] || []).find(is); if (c) return { z, c }; }
+  return null;
+}
+// Fixtures picked after it are what the keys are for: it isn't any more (onSelection, and a press on one that was picked already)
+function tlUnpick() {
+  if (!ui.tlSel && !tlKeys.size) return;
+  ui.tlSel = null; tlKeys.clear();
+  for (const r of tlRoots()) for (const el of $$('.tlclip.sel, .tlkey.sel', r)) el.classList.remove('sel');
+}
+stageEl.addEventListener('pointerdown', e => { if (e.button === 0 && !e.altKey && !spaceHeld && ui.sel.size) tlUnpick(); });
+// A field typed in, or a window over the page, has the keys
+const tlAsleep = e => typingIn(e.target) || [document, e.target.ownerDocument || document].some(d => $('.modal-bg', d));
+// Copied and cut with the keys, and pasted at the playhead; from a menu, where one points
+function tlCopyKey(e) {
+  const T = !tlAsleep(e) && timelineShown() ? shownTimeline() : null, p = tlPicked(T);
+  if (!p) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.type === 'cut') cutOnTimeline(T, p, e); else copyOnTimeline(p, e);
+}
+function tlPasteKey(e) {
+  const d = tlAsleep(e) ? null : readCopy(e.clipboardData.getData('text/plain'));
+  if (!isTlCopy(d)) return;
+  e.preventDefault(); e.stopPropagation();
+  tlPaste(d);
+}
+function tlPaste(d, t = null, z = null, lane = null) {
+  const T = timelineShown() ? shownTimeline() : null;
+  if (!T) { toast('Open a timeline to paste it on: it is from one.', 'warn'); return; }
+  if (!isTlCopy(d)) { toast(`Nothing to paste: copy a clip first (right-click → Copy, or ${MOD}C).`); return; }
+  const o = pasteOnTimeline(T, d, t ?? (tl.id === T.id ? tlPos() : 0), z, lane);
+  if (!o) return;
+  // where it is, unfolded and in view (clear of the names and the ruler)
+  const on = project.zones.find(y => (T.tracks[y.id] || []).includes(o));
+  if (on ? tlZFolded(on) : ui.tlAudioFold) { if (on) tlFoldZone(on); else { ui.tlAudioFold = false; savePrefs(); refreshTimeline(); } }
+  for (const r of tlRoots()) {
+    const sc = $('.tlscroll', r), el = $('.tlclip.sel', r);
+    if (!sc || !el) continue;
+    const S = sc.getBoundingClientRect(), b = el.getBoundingClientRect(), x = b.left - S.left - TL_LABEL - 12, y = b.top - S.top - 28;
+    sc.scrollLeft += Math.min(x, Math.max(0, b.right - S.right + 24)); sc.scrollTop += Math.min(y, Math.max(0, b.bottom - S.bottom + 8));
+  }
+}
+for (const [on, fn] of TL_COPY_KEYS) document.addEventListener(on, fn, true);
+// What is picked goes with Delete or Backspace while the timeline shows
 function tlDeleteKey(e) {
-  if (!(ui.tlSel || tlKeys.size) || !timelineShown() || typingIn(e.target) || !(e.key === 'Delete' || e.key === 'Backspace')) return;
+  if (!(ui.tlSel || tlKeys.size) || !timelineShown() || tlAsleep(e) || !(e.key === 'Delete' || e.key === 'Backspace')) return;
   const T = shownTimeline();
   // the keys picked go before their clip
   if (tlKeys.size && T) {
@@ -575,12 +657,10 @@ function tlDeleteKey(e) {
     tlKeys.clear();
     if (items.length) { e.preventDefault(); e.stopPropagation(); deleteKeys(T, items); return; }
   }
-  const A = T && T.audios.find(x => x.id === ui.tlSel);
-  if (A) { e.preventDefault(); e.stopPropagation(); removeTimelineAudio(T, A); return; }
-  for (const [zid, cs] of Object.entries((T && T.tracks) || {})) {
-    const c = cs.find(x => x.id === ui.tlSel);
-    if (c) { e.preventDefault(); e.stopPropagation(); deleteClip(T, zoneById(zid), c); return; }
-  }
+  const p = tlPicked(T);
+  if (!p) return;
+  e.preventDefault(); e.stopPropagation();
+  if (p.A) removeTimelineAudio(T, p.A); else deleteClip(T, p.z, p.c);
 }
 document.addEventListener('keydown', tlDeleteKey, true);
 
@@ -1007,7 +1087,7 @@ function markerDialog(T, m, t) {
 // M: a marker at the playhead while the timeline shows
 function tlMarkerKey(e) {
   if (e.key !== 'm' && e.key !== 'M') return;
-  if (e.ctrlKey || e.metaKey || e.altKey || !timelineShown() || typingIn(e.target) || $('.modal-bg') || $('.modal-bg', e.target.ownerDocument || document)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || !timelineShown() || tlAsleep(e)) return;
   const T = shownTimeline();
   if (!T) return;
   e.preventDefault(); e.stopPropagation();

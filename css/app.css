@@ -1368,8 +1368,8 @@ body.midiwin { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 
 .gdim { margin-left: 6px; padding: 0 4px; border-radius: 0; font: 500 10px/1.4 var(--mono); color: var(--warn); background: var(--warn-soft); }
 .gdim[hidden] { display: none; }
 .bctl { grid-template-columns: 8px auto minmax(0, 1fr) 20px; cursor: grab; }
-.bctl .pgrip { width: 6px; height: 12px; opacity: .4; background-image: radial-gradient(currentColor 1px, transparent 1.2px); background-size: 3px 3px; color: var(--text2); }
-.bctl:hover .pgrip { opacity: .9; }
+:is(.bctl, .tllanel) .pgrip { width: 6px; height: 12px; opacity: .4; background-image: radial-gradient(currentColor 1px, transparent 1.2px); background-size: 3px 3px; color: var(--text2); }
+:is(.bctl, .tllanel):hover .pgrip { opacity: .9; }
 .bctl .x { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; opacity: 0; }
 .bctl:hover .x, .bctl .x:focus-visible { opacity: 1; }
 .bctl .x:hover { color: var(--danger); background: var(--danger-soft); }
@@ -1774,6 +1774,13 @@ body.sceneswin > .dockbody { height: 100%; }
 .tlzrow .tllb { width: 16px; height: 16px; font-size: 11px; }
 .tllabel.tllanel { justify-content: flex-end; padding-right: 12px; }
 .tllanel .tlln { font-size: 10.5px; }
+/* dragged by its label to another place among its zone's: a red line where it goes, over all of it */
+.tllanel.moves { cursor: grab; }
+.tllanel .pgrip { margin-right: auto; }
+.tlset { position: relative; background: var(--bg0); }
+.tlset:is(.drop-before, .drop-after)::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); z-index: 6; }
+.tlset.drop-before::after { top: 0; }
+.tlset.drop-after::after { bottom: 0; }
 /* a clip unfolded: under its lane, a head (its scene's name, + Control) and a track per control, as in MadMapper */
 .tlrow.tlkhead { height: 22px; border-bottom: 1px dashed var(--line); }
 .tlkhead .tllabel { gap: 4px; padding: 0 6px 0 22px; }

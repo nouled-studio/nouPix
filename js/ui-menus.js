@@ -201,8 +201,7 @@ document.addEventListener('cut', e => { if (typingIn(e.target) || $('.modal-bg')
 document.addEventListener('paste', e => {
   if (mappingLocked()) return;
   if (typingIn(e.target) || $('.modal-bg')) return;
-  let d = null;
-  try { d = JSON.parse(e.clipboardData.getData('text/plain')); } catch (err) { /* not fixtures */ }
+  const d = readCopy(e.clipboardData.getData('text/plain'));
   if (!isClip(d)) return;
   e.preventDefault();
   pasteFixtures(d, null);

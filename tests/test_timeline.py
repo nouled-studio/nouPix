@@ -141,8 +141,8 @@ try:
     # ---------- lanes: the top lane shows over the one under, handing back to it
     E("tlPause()")
     pg.locator(f"#dockBody button[aria-label='Add a lane to {E(f'zoneById({chr(39)}{Z[0]}{chr(39)}).name')}']").click(); time.sleep(0.3)
-    check("+ on a zone's track adds a lane underneath: its clips stay where they were, on the top lane now", E(f"project.timelines[0].lanes['{Z[0]}']") == 2 and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}']").count() == 2
-          and E(f"project.timelines[0].tracks['{Z[0]}'].every(c => c.lane === 1)") and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}'][data-lane='0'] .tlclip").count() == 0)
+    check("+ on a zone's track adds a lane on top: its clips stay where they were, under it", E(f"project.timelines[0].lanes['{Z[0]}']") == 2 and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}']").count() == 2
+          and E(f"project.timelines[0].tracks['{Z[0]}'].every(c => c.lane === 0)") and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}'][data-lane='1'] .tlclip").count() == 0)
     E(f"""(() => {{ const zid = '{Z[0]}', s = zoneById(zid).scenes, T = project.timelines[0];
       T.loop.mode = 'off'; T.length = 12; T.tracks[zid] = [newClip(s[0].id, 0, 10, {{ fadeIn: 0, fadeOut: 1, lane: 0 }}), newClip(s[1].id, 3, 3, {{ fadeIn: 1, fadeOut: 1, lane: 1 }})];
       commit(); tlStop(T); }})()"""); time.sleep(0.2)

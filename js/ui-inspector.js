@@ -855,6 +855,7 @@ function focusName(id) { if (ui.rightHidden) showRight(true); ui.rightTab = 'ins
 // The Content tab on Fixture Colors: selecting fixtures, one of a group too, is to colour them, so it stays open
 const coloring = () => ui.rightTab === 'content' && (srcById((selLayer() || {}).src) || {}).kind === 'fxcolor';
 function onSelection() {
+  if (ui.sel.size) tlUnpick();
   unfoldForSelection();
   renderFxList();
   if (ui.sel.size && ui.rightTab !== 'inspector' && !coloring()) ui.rightTab = 'inspector';

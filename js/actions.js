@@ -550,25 +550,46 @@ function addClip(T, z, sceneId, t, lane = 0) {
   commit({ lists: false }); refreshTimeline();
   return c;
 }
-// Lanes: one more under a zone's lanes, so the clips already there stay where they are (and over it); an empty lane
-// taken off, the bottom one first, else the top one
-function addLane(T, z) {
-  const lanes = T.lanes || (T.lanes = {}), n = lanes[z.id] || 1;
-  if (n >= 16) return;
-  for (const c of T.tracks[z.id] || []) c.lane = (c.lane || 0) + 1;
-  lanes[z.id] = n + 1;
-  tl.clips[z.id] = undefined;
+// A zone's lanes: another number of them (n), each clip's lane as to(lane) says; a step of undo
+const lanesOf = (T, z) => (T.lanes && T.lanes[z.id]) || 1;
+function setLanes(T, z, n, to) {
+  const lanes = T.lanes || (T.lanes = {});
+  for (const c of T.tracks[z.id] || []) c.lane = to(c.lane || 0);
+  if (n > 1) lanes[z.id] = n; else delete lanes[z.id];
   commit({ lists: false }); refreshTimeline();
 }
-function removeLane(T, z) {
-  const lanes = T.lanes || (T.lanes = {}), n = lanes[z.id] || 1, clips = T.tracks[z.id] || [];
+// One more: on top of those there are, whose clips stay where they are (it shows over them), or at a place, the ones from there up one higher
+function addLane(T, z, at = lanesOf(T, z)) {
+  const n = lanesOf(T, z);
+  if (n >= 16) { toast('A zone has 16 lanes at most.', 'warn'); return; }
+  setLanes(T, z, n + 1, k => (k >= at ? k + 1 : k));
+}
+// One put in another place, with its clips
+function moveLane(T, z, from, to) {
+  const order = [...Array(lanesOf(T, z)).keys()];
+  to = clamp(to, 0, order.length - 1);
+  if (from === to || !(from in order)) return;
+  order.splice(to, 0, ...order.splice(from, 1));
+  // (each known by where it goes, so it glides there)
+  for (const el of $$('.tlset')) if (el.dataset.zone === z.id) el.dataset.id = z.id + ':' + order.indexOf(+el.dataset.lane);
+  flipRows('.tlset', () => setLanes(T, z, order.length, k => order.indexOf(k)), [z.id + ':' + to]);
+  tlFollow(T, z);
+}
+// One taken off, with its clips; with none said, the highest empty one
+function removeLane(T, z, k) {
+  const n = lanesOf(T, z), on = j => (T.tracks[z.id] || []).filter(c => (c.lane || 0) === j);
   if (n <= 1) return;
-  const empty = k => !clips.some(c => (c.lane || 0) === k);
-  if (empty(0)) for (const c of clips) c.lane = (c.lane || 0) - 1;
-  else if (!empty(n - 1)) { toast('Its lanes all have clips: move or delete those of the top or bottom lane first.', 'warn'); return; }
-  if (n - 1 > 1) lanes[z.id] = n - 1; else delete lanes[z.id];
-  tl.clips[z.id] = undefined;
-  commit({ lists: false }); refreshTimeline();
+  if (k == null) {
+    for (k = n - 1; k >= 0 && on(k).length; k--);
+    if (k < 0) { toast('Its lanes all have clips: right-click one to delete it with them.', 'warn'); return; }
+  }
+  const gone = on(k);
+  if (gone.length) {
+    T.tracks[z.id] = T.tracks[z.id].filter(c => !gone.includes(c));
+    if (!T.tracks[z.id].length) delete T.tracks[z.id];
+    toast(`Lane ${k + 1} of ${z.name} deleted with ${gone.length === 1 ? 'its clip' : `its ${gone.length} clips`}. ${MOD}Z brings it back.`);
+  }
+  setLanes(T, z, n - 1, j => (j > k ? j - 1 : j));
 }
 function deleteClip(T, z, c) {
   const clips = T.tracks[z.id] || [];
@@ -586,6 +607,51 @@ function duplicateClip(T, z, c) {
     if (c.curves) d.curves = JSON.parse(JSON.stringify(c.curves));
     commit({ lists: false }); refreshTimeline();
   }
+}
+// A clip ({ z, c }) or an audio track ({ A }) copied, to paste at another time, on another lane, timeline or project
+const isTlCopy = d => isObj(d) && d.noupix === 'timeline' && typeof d.name === 'string' && (isObj(d.clip) || isObj(d.audio));
+function copyOnTimeline({ z, c, A }, e, done = 'Copied') {
+  if (A && !A.media) { toast(`${A.name} is still going into the media library: try again in a moment.`, 'warn'); return false; }
+  const sc = c && z.scenes.find(s => s.id === c.scene), name = A ? A.name : sc ? sc.name : '';
+  keepCopy(JSON.parse(JSON.stringify({ noupix: 'timeline', version: 1, name, ...(A ? { audio: A } : { zone: z.id, clip: c }) }, replacer)), e);
+  toast(`${done} ${name}. ${MOD}V pastes it at the playhead.`);
+  return true;
+}
+function cutOnTimeline(T, p, e) {
+  if (!copyOnTimeline(p, e, 'Cut')) return;
+  if (p.A) removeTimelineAudio(T, p.A); else deleteClip(T, p.z, p.c);
+}
+// Pasted at t, all of it: a clip on its zone (or the one given: the scene called the same, in another zone or project), on its lane
+// (or the one given), or the next one up with room for it there, a new one on top when none has; on a clip it is a copy of, after that one
+function pasteOnTimeline(T, d, t, on = null, lane = null) {
+  if (d.audio) {
+    const A = fixTlAudio({ ...d.audio, id: null, name: d.name, start: t }, T.length, new Set());
+    T.audios.push(A); ui.tlSel = A.id;
+    if (A.start + A.dur > T.length) setTimelineLength(T, Math.ceil(A.start + A.dur));
+    commit({ lists: false }); refreshTimeline();
+    return A;
+  }
+  const sceneIn = z => z && (z.scenes.find(s => s.id === d.clip.scene) || z.scenes.find(s => s.name === d.name));
+  const z = on || [zoneById(d.zone), ...project.zones].find(sceneIn), sc = sceneIn(z);
+  if (!sc) { toast(`${on ? on.name : 'No zone'} has ${on ? 'no' : 'a'} scene called ${d.name}: a clip plays a scene of its own zone.`, 'warn'); return null; }
+  const c = fixClip({ ...d.clip, id: null, scene: sc.id }, T.length, new Set()), clips = T.tracks[z.id] || [], n = lanesOf(T, z);
+  const mine = k => clips.filter(x => (x.lane || 0) === k), off = q => Math.abs(q - t);
+  let k = Math.min(lane ?? c.lane, n - 1);
+  // (a hair off another's edge: at it)
+  const edge = mine(k).flatMap(x => [x.start, tlEndOf(x)]).sort((a, b) => off(a) - off(b))[0];
+  if (tlSnap && edge != null && off(edge) < 8 / ui.tlZoom) t = edge;
+  for (let x; (x = mine(k).find(x => x.start <= t + 1e-6 && t < tlEndOf(x) - 1e-6)) && x.scene === c.scene && Math.abs(x.dur - Math.min(c.dur, T.length - x.start)) < 1e-3;) t = tlEndOf(x);
+  const dur = Math.min(c.dur, T.length - t);
+  if (dur < 0.1) { toast('There is no room at the end of the timeline: click the ruler where it goes.', 'warn'); return null; }
+  while (k < n && mine(k).some(x => x.start < t + dur - 1e-6 && t < tlEndOf(x) - 1e-6)) k++;
+  if (k > 15) { toast('No lane has room for it there.', 'warn'); return null; }
+  Object.assign(c, { start: t, dur, lane: k, fadeIn: Math.min(c.fadeIn, dur) });
+  c.fadeOut = Math.min(c.fadeOut, dur - c.fadeIn);
+  T.tracks[z.id] = clips.concat(c).sort((a, b) => a.start - b.start);
+  if (k === n) (T.lanes || (T.lanes = {}))[z.id] = n + 1;
+  ui.tlSel = c.id; tl.clips[z.id] = undefined;
+  commit({ lists: false }); refreshTimeline();
+  return c;
 }
 // Markers on the audio: a flag at a time with a name ("Drop", "Break"…) and a colour
 function addMarker(T, t, name, color = '') {
@@ -1122,9 +1188,23 @@ function restackSel(front) {
 }
 
 /* ---------- copy and paste ---------- */
-// Copied fixtures go on the system clipboard as text, so they paste into another project, another nouPix
-// window, or the desktop app; they are also kept here for "Paste here" when the clipboard can't be read.
+// What is copied (fixtures, a timeline's clip) goes on the system clipboard as text, so it pastes into another project, another
+// nouPix window, or the desktop app; it is also kept here for a menu's Paste when the clipboard can't be read.
 let clip = store.get('noupix.clip', null);
+const clipboardNow = () => uiDocNow().defaultView.navigator.clipboard;   // (of the window one works in: another's can't be used)
+function keepCopy(d, e) {
+  clip = d; store.set('noupix.clip', d);
+  const text = JSON.stringify(d);
+  if (e && e.clipboardData) e.clipboardData.setData('text/plain', text);
+  else if (clipboardNow()) clipboardNow().writeText(text).catch(() => {});
+}
+// What was copied last, given to then: from the system clipboard, or as kept here
+const readCopy = t => { let d = null; try { d = JSON.parse(t); } catch (e) { /* not ours */ } return isClip(d) || isTlCopy(d) ? d : null; };
+function fromClipboard(then) {
+  const C = clipboardNow();
+  if (!C || !C.readText) then(clip);
+  else C.readText().then(t => then(readCopy(t) || clip), () => then(clip));
+}
 const isClip = d => isObj(d) && (d.noupix === 'fixtures' || d.openledmapper === 'fixtures') && Array.isArray(d.fixtures);   // and copies from before the name
 function clipOfSel() {
   const sel = selected();
@@ -1137,10 +1217,7 @@ function clipOfSel() {
 function copySel(e) {
   const d = clipOfSel();
   if (!d) return false;
-  clip = d; store.set('noupix.clip', d);
-  const text = JSON.stringify(d);
-  if (e && e.clipboardData) e.clipboardData.setData('text/plain', text);
-  else if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  keepCopy(d, e);
   toast(d.fixtures.length === 1 ? `Copied ${d.fixtures[0].name}` : `Copied ${d.fixtures.length} fixtures`);
   return true;
 }
@@ -1191,11 +1268,7 @@ function pasteFixtures(d, point) {
   commit(); onSelection();
   toast(`Pasted ${list.length === 1 ? list[0].name : list.length + ' fixtures'}. Patch ${list.length === 1 ? 'it' : 'them'} with right-click → Patch to.`);
 }
-function pasteFromClipboard(point) {
-  const fallback = () => clip ? pasteFixtures(clip, point) : toast('Nothing to paste: copy fixtures first (right-click → Copy, or ' + MOD + 'C).');
-  if (!navigator.clipboard || !navigator.clipboard.readText) return fallback();
-  navigator.clipboard.readText().then(t => { let d = null; try { d = JSON.parse(t); } catch (e) { /* not ours */ } isClip(d) ? pasteFixtures(d, point) : fallback(); }, fallback);
-}
+const pasteFromClipboard = point => fromClipboard(d => (isClip(d) ? pasteFixtures(d, point) : toast('Nothing to paste: copy fixtures first (right-click → Copy, or ' + MOD + 'C).')));
 
 /* ---------- a controller's patch: by universes, by pixels, or manual ---------- */
 // Patch mode: universes per output, pixels per output, or manual (each fixture its own address). Into Manual, every

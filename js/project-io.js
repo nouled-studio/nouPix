@@ -190,6 +190,25 @@ function fixMarkers(list) {
   return (Array.isArray(list) ? list : []).filter(m => isObj(m) && isFinite(+m.t)).map(m => ({ id: uniqueId(m.id, ids), t: clamp(+m.t, 0, 36000),
     name: typeof m.name === 'string' ? m.name.slice(0, 60) : '', color: isTag(m.color) ? m.color : '' })).sort((a, b) => a.t - b.t);
 }
+// A clip on a timeline of that length: its times and fades in range, its lane, its keyframes
+function fixClip(c, length, ids) {
+  const start = clamp(numOr(c.start, 0), 0, length), dur = clamp(numOr(c.dur, 4), 0.1, length);
+  const out = { id: uniqueId(c.id, ids), scene: c.scene, start, dur, fadeIn: clamp(numOr(c.fadeIn, 1), 0, dur), fadeOut: clamp(numOr(c.fadeOut, 1), 0, dur), lane: clamp(Math.round(numOr(c.lane, 0)), 0, 15) };
+  // its fades' shapes (straight when absent)
+  for (const k of ['fadeInEase', 'fadeOutEase']) if (['ease', 'in', 'out'].includes(c[k])) out[k] = c[k];
+  const curves = fixCurves(c.curves);
+  if (curves.length) out.curves = curves;
+  return out;
+}
+// An audio track: its file by its name in the media library
+function fixTlAudio(A, length, ids) {
+  const o = { id: uniqueId(A.id, ids), name: A.name, start: clamp(numOr(A.start, 0), 0, 36000), trim: clamp(numOr(A.trim, 0), 0, 36000), dur: clamp(numOr(A.dur, length), 0.1, 36000), vol: clamp(numOr(A.vol, 1), 0, 1) };
+  if (typeof A.media === 'string' && /^[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(A.media)) o.media = A.media;
+  if (A.mute === true) o.mute = true;
+  const curves = fixCurves(A.curves).filter(cv => cv.kind === 'level');
+  if (curves.length) o.curves = curves;
+  return o;
+}
 function fixTimelines(list, zones) {
   const ids = new Set(), zs = new Map(zones.map(z => [z.id, z]));
   return (Array.isArray(list) ? list : []).filter(isObj).map((T, i) => {
@@ -197,15 +216,7 @@ function fixTimelines(list, zones) {
     for (const [zid, clips] of Object.entries(isObj(T.tracks) ? T.tracks : {})) {
       const z = zs.get(zid);
       if (!z || !Array.isArray(clips)) continue;
-      const ok = clips.filter(c => isObj(c) && z.scenes.some(sc => sc.id === c.scene)).map(c => {
-        const start = clamp(numOr(c.start, 0), 0, length), dur = clamp(numOr(c.dur, 4), 0.1, length);
-        const out = { id: uniqueId(c.id, clipIds), scene: c.scene, start, dur, fadeIn: clamp(numOr(c.fadeIn, 1), 0, dur), fadeOut: clamp(numOr(c.fadeOut, 1), 0, dur), lane: clamp(Math.round(numOr(c.lane, 0)), 0, 15) };
-        // its fades' shapes (straight when absent)
-        for (const k of ['fadeInEase', 'fadeOutEase']) if (['ease', 'in', 'out'].includes(c[k])) out[k] = c[k];
-        const curves = fixCurves(c.curves);
-        if (curves.length) out.curves = curves;
-        return out;
-      }).sort((a, b) => a.start - b.start);
+      const ok = clips.filter(c => isObj(c) && z.scenes.some(sc => sc.id === c.scene)).map(c => fixClip(c, length, clipIds)).sort((a, b) => a.start - b.start);
       if (ok.length) tracks[zid] = ok;
     }
     // lanes: as many as asked for, and as its clips need
@@ -217,14 +228,7 @@ function fixTimelines(list, zones) {
     }
     const L = isObj(T.loop) ? T.loop : {}, a = clamp(numOr(L.a, 0), 0, length), b = clamp(numOr(L.b, Math.min(8, length)), 0, length);
     // its audio tracks (one, T.audio, before 1.6.2: from the start, the whole file)
-    const audios = (Array.isArray(T.audios) ? T.audios : isObj(T.audio) ? [T.audio] : []).filter(A => isObj(A) && typeof A.name === 'string').map(A => {
-      const o = { id: uniqueId(A.id, clipIds), name: A.name, start: clamp(numOr(A.start, 0), 0, 36000), trim: clamp(numOr(A.trim, 0), 0, 36000), dur: clamp(numOr(A.dur, length), 0.1, 36000), vol: clamp(numOr(A.vol, 1), 0, 1) };
-      if (typeof A.media === 'string' && /^[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(A.media)) o.media = A.media;
-      if (A.mute === true) o.mute = true;
-      const curves = fixCurves(A.curves).filter(cv => cv.kind === 'level');
-      if (curves.length) o.curves = curves;
-      return o;
-    });
+    const audios = (Array.isArray(T.audios) ? T.audios : isObj(T.audio) ? [T.audio] : []).filter(A => isObj(A) && typeof A.name === 'string').map(A => fixTlAudio(A, length, clipIds));
     return { id: uniqueId(T.id, ids), name: typeof T.name === 'string' && T.name ? T.name : 'Timeline ' + (i + 1), length, audios,
       grid: T.grid === 'bars' ? 'bars' : 'sec', bpm: clamp(numOr(T.bpm, 120), 20, 300), beat0: clamp(numOr(T.beat0, 0), 0, 60), markers: fixMarkers(T.markers),
       loop: { mode: ['off', 'all', 'region'].includes(L.mode) ? L.mode : 'off', a: Math.min(a, b), b: Math.max(b, Math.min(a, b) + 0.1) }, tracks, lanes,

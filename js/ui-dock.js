@@ -155,7 +155,7 @@ function openPanelWindow(k) {
   const d = dressWindow(w, PANELS[k] + ' · nouPix', 'panelwin');
   d.body.append(h('div', { class: 'winbar' }), h('div', { class: 'dockbody', id: 'dockBody' }), h('div', { class: 'toasts', id: 'toasts' }));
   d.addEventListener('input', rangeInput, true);
-  if (k === 'timeline') { d.addEventListener('keydown', tlDeleteKey, true); d.addEventListener('keydown', tlMarkerKey, true); }
+  if (k === 'timeline') for (const [on, fn] of [['keydown', tlDeleteKey], ['keydown', tlMarkerKey], ...TL_COPY_KEYS]) d.addEventListener(on, fn, true);
   d.addEventListener('focusout', () => setTimeout(() => { if (k === 'timeline' ? tlPending && !tlDrag : cuesPending) panelRefresh(k); }), true);
   w.addEventListener('keydown', e => {
     if (typingIn(e.target) || $('.modal-bg', d)) return;

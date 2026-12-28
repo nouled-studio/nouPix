@@ -44,6 +44,8 @@ MENUS = {   # each and what it deletes with, None where nothing is
   'group': ("const g = P.groups[0]; groupMenu(E, g, P.fixtures.filter(f => f.group === g.id))", 'Delete group and its fixtures'), 'zone': ("zoneMenu(E, z)", 'Delete zone'), 'layer': ("layerMenu(E, z, z.layers[0])", 'Delete layer'),
   'controller': ("controllerMenu(E, P.controllers[0])", 'Delete controller'), 'scene': ("sceneMenu(at, z, z.scenes[0])", 'Delete'), 'playlist': ("playlistMenu(at, z, z.playlists[0])", 'Delete playlist'),
   'cue': ("cueMenu(at, P.cueLists[0], P.cueLists[0].cues[0])", 'Delete'), 'cue list': ("cueListMenu(at, P.cueLists[0])", 'Delete'), 'clip': ("clipMenu(at, T, z, T.tracks[z.id][1])", 'Delete'), 'timeline': ("timelineMenu(at, T)", 'Delete'),
+  'lane': ("T.lanes[z.id] = 2; laneMenu(at, T, z, 0)", 'Delete lane and its 2 clips'), 'a place on a lane': ("trackMenu(at, T, z, 0, 50)", None),
+  'audio track': ("audioMenu(at, T, newTlAudio({ name: 'beat.wav' }))", 'Remove'),
 }
 WITH = "const E = { clientX: 620, clientY: 260, preventDefault() {}, stopPropagation() {}, currentTarget: document.body }, P = project, z = P.zones[2], T = P.timelines[0], at = $('#btnFile'); "
 
