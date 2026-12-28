@@ -216,9 +216,8 @@ function patchToItems(list) {
   // in the 3D view, in the order they were picked (clicked in cable order); on the canvas in the list's order
   const ids = in3d() ? [...ui.sel].filter(id => list.some(f => f.id === id)) : list.map(f => f.id);
   if (ids.length < list.length) ids.push(...list.map(f => f.id).filter(id => !ids.includes(id)));
-  // several strips: or in runs, one per output, each continuous where they meet end to end, turned the way it runs
-  const strips = list.filter(f => f.type !== 'matrix' && f._n > 1);
-  const runs = c => (strips.length > 1 && c.mode !== 'manual' && c.outputs > 1 ? ['-', [`In runs over its ${c.outputs} outputs`, () => suggestRunsOn(c, strips), { key: 'continuous where they meet' }]] : []);
+  // several: or in runs, one per output, each continuous where they meet end to end, turned the way it runs
+  const runs = c => (list.length > 1 && c.mode !== 'manual' && c.outputs > 1 ? ['-', [`In runs over its ${c.outputs} outputs`, () => suggestRunsOn(c, list), { key: 'continuous where they meet' }]] : []);
   const outs = c => c.chains.map((chain, o) => {
     const L = ctrlOuts(c)[o];
     const here = ids.every(id => chain.includes(id));

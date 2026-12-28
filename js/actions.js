@@ -1506,24 +1506,28 @@ function layFlatSel() {
   markGeom(); commit({ lists: false }); renderRight();
   toast(list.length === 1 ? `${list[0].name} lies flat again, as drawn.` : `${list.length} fixtures lie flat again, as drawn.`);
 }
-// In runs: the fixtures given (or every one that can be turned round) split into one continuous run per output of
-// the controller, each fixture turned the way its run goes
+// In runs: the fixtures given (or every one) split into one continuous run per output of the controller, each fixture
+// turned the way its run goes
 function suggestRunsOn(c, base = project.fixtures) {
   if (!c) return;
   if (c.mode === 'manual') { toast(`${c.name} is patched by hand (Manual): give it outputs to patch in runs.`); return; }
-  const list = base.filter(f => f.enabled && f._n > 1 && f.type !== 'matrix');
-  if (!list.length) { toast('No strips to patch in runs: select them, or add some.'); return; }
-  // what an output takes: its pixels, or its universes' worth of these fixtures' pixels
-  const w = BPP(list[0]), cap = c.mode === 'pixels' ? pxOutOf(c, 0) : (c.split ? Math.floor(upoOf(c, 0) * 512 / w) : upoOf(c, 0) * Math.floor(512 / w));
-  const runs = suggestRuns(list, c.outputs, cap);
+  const list = base.filter(f => f.enabled && f._n);
+  if (!list.length) { toast('Nothing to patch in runs: select fixtures, or add some.'); return; }
+  // what each output takes, its pixels or its universes' worth of these fixtures' pixels, less what else is on it; the empty
+  // ones alone while all of these fit there
+  const w = BPP(list[0]), ids = new Set(list.map(f => f.id)), takes = o => (c.mode === 'pixels' ? pxOutOf(c, o) : c.split ? Math.floor(upoOf(c, o) * 512 / w) : upoOf(c, o) * Math.floor(512 / w));
+  const outs = c.chains.map((ch, o) => { const other = ch.map(fxById).filter(f => f && !ids.has(f.id)); return { o, empty: !other.length, px: takes(o) - other.reduce((a, f) => a + pixelCount(f), 0) }; }).filter(r => r.px > 0);
+  if (!outs.length) { toast(`${c.name} has no room left on its outputs.`, 'warn'); return; }
+  const sum = (l, px) => l.reduce((a, x) => a + px(x), 0), empty = outs.filter(r => r.empty), use = empty.length && sum(empty, r => r.px) >= sum(list, f => f._n) ? empty : outs;
+  const runs = suggestRuns(list, use.length, use.map(r => r.px));
   for (const f of list) unassign(f.id);
-  runs.forEach((run, o) => run.forEach(s => { if (s.flip) s.f.reverse = !s.f.reverse; c.chains[o].push(s.f.id); }));
+  runs.forEach((run, k) => run.forEach(s => { if (s.flip) s.f.reverse = !s.f.reverse; c.chains[use[k].o].push(s.f.id); }));
   markGeom(); markPatch(); rebuildGeometry(); commit(); renderRight();
   ensurePatch();
-  const used = runs.filter(r => r.length), jumps = countJumps(c), over = list.filter(f => f._patch && f._patch.overflow).length;
+  const used = runs.filter(r => r.length), jumps = countJumps(c), over = list.filter(f => f._patch && f._patch.overflow).length, long = Math.min(over, list.filter(f => f._n > Math.max(...use.map(r => takes(r.o)))).length);
   toast(`${list.length} fixtures in ${used.length} run${used.length === 1 ? '' : 's'} on ${c.name}: ${used.map(r => r.length).join(', ')}.`
     + (jumps ? ` ${jumps} jump${jumps === 1 ? '' : 's'} need a longer cable.` : ' Every run is continuous.')
-    + (over ? ` ${over} ${over === 1 ? 'is' : 'are'} longer than an output takes: split ${over === 1 ? 'it' : 'them'}, or give the output more pixels.` : ''), over ? 'warn' : undefined);
+    + (long ? ` ${long} ${long === 1 ? 'is' : 'are'} longer than an output takes: split ${long === 1 ? 'it' : 'them'}, or give the output more pixels.` : over ? ` ${over} ${over === 1 ? 'doesn’t' : 'don’t'} fit on its outputs.` : ''), over ? 'warn' : undefined);
 }
 // Where one fixture's data ends far from where the next one on its output begins: a longer cable there
 function countJumps(c) {
