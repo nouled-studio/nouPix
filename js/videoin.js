@@ -138,8 +138,7 @@ function drawProcessed(el, src, w, h, top) {
   if (!iw || !ih) return false;
   const sx = iw * p.cropL, sy = ih * p.cropT, sw = Math.max(1, iw * (1 - p.cropL - p.cropR)), sh = Math.max(1, ih * (1 - p.cropT - p.cropB));
   const turned = p.rotate % 180 !== 0, pw = turned ? sh : sw, ph = turned ? sw : sh;   // the picture's size once turned
-  let dw = w, dh = h;
-  if (src.fit !== 'stretch') { const s = src.fit === 'fill' ? Math.max(w / pw, h / ph) : Math.min(w / pw, h / ph); dw = pw * s; dh = ph * s; }
+  const [dw, dh] = fitted(src.fit, pw, ph, w, h);
   mctx.save(); mctx.beginPath(); mctx.rect(0, top, w, h); mctx.clip();
   // turned first, then flipped as it shows
   mctx.translate(w / 2, top + h / 2);

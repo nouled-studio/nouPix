@@ -30,7 +30,7 @@ let legacyGamma = 1;
 function fixFixture(f, i, ids) {
   const fields = FIXTURE_FIELDS[f.type];
   for (const [k, d] of Object.entries(fields)) {
-    if (typeof d === 'number') f[k] = numOr(f[k], d);
+    if (typeof d === 'number') f[k] = clamp(numOr(f[k], d), -MAX_FAR, MAX_FAR);
     else if (typeof d === 'string') { if (typeof f[k] !== 'string') f[k] = d; }
     else if (!(k in f)) f[k] = JSON.parse(JSON.stringify(d));
   }
@@ -45,12 +45,14 @@ function fixFixture(f, i, ids) {
   if ('pitchLock' in f) { const p = numOr(f.pitchLock, 0); if (p > 0 && (f.type === 'line' || f.type === 'circle')) f.pitchLock = p; else delete f.pitchLock; }
   if (f.type === 'circle' && 'ry' in f) { const ry = numOr(f.ry, NaN); if (ry > 0) f.ry = ry; else delete f.ry; }
   if (f.type === 'circle' && 'rot' in f) { const r = numOr(f.rot, 0); if (r) f.rot = r; else delete f.rot; }   // an oval turned
+  if (f.type !== 'path') delete f.each;
   if (f.type === 'path') {
-    const P = Array.isArray(f.pts) && f.pts.every(v => typeof v === 'number' && isFinite(v)) ? f.pts : (Array.isArray(f.pts) ? f.pts : []).map(v => numOr(v, NaN)).filter(isFinite);
+    const P = Array.isArray(f.pts) && f.pts.every(isPlace) ? f.pts : (Array.isArray(f.pts) ? f.pts : []).map(v => numOr(v, NaN)).filter(isFinite).map(v => clamp(v, -MAX_FAR, MAX_FAR));
     if (P.length % 2) P.pop();
     f.pts = P.length >= 2 ? P : [0, 0, 100, 0];
     const H = f.ctl;
-    if (!(Array.isArray(H) && H.length === f.pts.length * 2 && H.every(v => typeof v === 'number' && isFinite(v)) && H.some(v => v !== 0))) delete f.ctl;
+    if (!(Array.isArray(H) && H.length === f.pts.length * 2 && H.every(isPlace) && H.some(v => v !== 0))) delete f.ctl;
+    if (f.each === true) { f.pixels = f.pts.length / 2; f.closed = false; delete f.ctl; } else delete f.each;   // a pixel at each point
   }
   f.id = uniqueId(isId(f.id) ? String(f.id) : null, ids);   // ids are text, as the list and patch panel hold them
   if (typeof f.name !== 'string') f.name = f.name != null ? String(f.name) : TYPE_LABEL[f.type] + ' ' + (i + 1);
@@ -72,6 +74,7 @@ function fixFixture(f, i, ids) {
   if (!('enabled' in f)) f.enabled = true;
   if (!('locked' in f)) f.locked = false;
   if (!('reverse' in f)) f.reverse = false;
+  fixFixture3(f);   // where it is in space, for 3D mode: absent, it lies flat as drawn
   return f;
 }
 let legacyProtocol = 'artnet';
@@ -138,14 +141,14 @@ function fixCueLists(list, zones) {
       id: uniqueId(c.id, cueIds), num: c.num != null && String(c.num).trim() ? String(c.num).trim().slice(0, 12) : String(j + 1),
       name: typeof c.name === 'string' ? c.name : '',
       actions: (Array.isArray(c.actions) ? c.actions : []).filter(a => isObj(a) && zs.has(a.zone)).map(a => {
-        const fade = clamp(numOr(a.fade, 2), 0, 3600);
+        const fade = clamp(numOr(a.fade, 2), 0, 3600), lv = numOr(a.level, null), level = lv == null ? null : clamp(lv, 0, 1);
         if (a.kind === 'param') {
           const v = a.value, ok = typeof v === 'boolean' || (typeof v === 'number' && isFinite(v)) || (Array.isArray(v) && v.length && v.length <= 4 && v.every(x => typeof x === 'number' && isFinite(x)));
           return typeof a.src === 'string' && a.src && typeof a.ctl === 'string' && a.ctl && ok ? { zone: a.zone, kind: 'param', src: a.src, ctl: a.ctl, value: v, fade } : null;
         }
-        if (a.kind === 'stop') return { zone: a.zone, kind: 'stop', fade, level: a.level == null || !isFinite(a.level) ? null : clamp(+a.level, 0, 1) };
+        if (a.kind === 'stop') return { zone: a.zone, kind: 'stop', fade, level };
         return { zone: a.zone, kind: 'scene', scene: zs.get(a.zone).scenes.some(sc => sc.id === a.scene) ? a.scene : '',
-          level: a.level == null || !isFinite(a.level) ? null : clamp(+a.level, 0, 1), fade };
+          level, fade };
       }).filter(Boolean).filter(function (a) {
         // One scene played or stopped per zone in a cue (the first); controls set on it too
         if (a.kind === 'param') return true;
@@ -182,10 +185,29 @@ function fixCurves(list) {
   }).filter(Boolean);
 }
 // The audio's markers: a time, a name and a colour (one of TAGS, or none)
-function fixMarkers(list, length) {
+function fixMarkers(list) {
   const ids = new Set();
-  return (Array.isArray(list) ? list : []).filter(m => isObj(m) && isFinite(+m.t)).map(m => ({ id: uniqueId(m.id, ids), t: clamp(+m.t, 0, length),
+  return (Array.isArray(list) ? list : []).filter(m => isObj(m) && isFinite(+m.t)).map(m => ({ id: uniqueId(m.id, ids), t: clamp(+m.t, 0, 36000),
     name: typeof m.name === 'string' ? m.name.slice(0, 60) : '', color: isTag(m.color) ? m.color : '' })).sort((a, b) => a.t - b.t);
+}
+// A clip on a timeline of that length: its times and fades in range, its lane, its keyframes
+function fixClip(c, length, ids) {
+  const start = clamp(numOr(c.start, 0), 0, length), dur = clamp(numOr(c.dur, 4), 0.1, length);
+  const out = { id: uniqueId(c.id, ids), scene: c.scene, start, dur, fadeIn: clamp(numOr(c.fadeIn, 1), 0, dur), fadeOut: clamp(numOr(c.fadeOut, 1), 0, dur), lane: clamp(Math.round(numOr(c.lane, 0)), 0, 15) };
+  // its fades' shapes (straight when absent)
+  for (const k of ['fadeInEase', 'fadeOutEase']) if (['ease', 'in', 'out'].includes(c[k])) out[k] = c[k];
+  const curves = fixCurves(c.curves);
+  if (curves.length) out.curves = curves;
+  return out;
+}
+// An audio track: its file by its name in the media library
+function fixTlAudio(A, length, ids) {
+  const o = { id: uniqueId(A.id, ids), name: A.name, start: clamp(numOr(A.start, 0), 0, 36000), trim: clamp(numOr(A.trim, 0), 0, 36000), dur: clamp(numOr(A.dur, length), 0.1, 36000), vol: clamp(numOr(A.vol, 1), 0, 1) };
+  if (typeof A.media === 'string' && /^[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(A.media)) o.media = A.media;
+  if (A.mute === true) o.mute = true;
+  const curves = fixCurves(A.curves).filter(cv => cv.kind === 'level');
+  if (curves.length) o.curves = curves;
+  return o;
 }
 function fixTimelines(list, zones) {
   const ids = new Set(), zs = new Map(zones.map(z => [z.id, z]));
@@ -194,15 +216,7 @@ function fixTimelines(list, zones) {
     for (const [zid, clips] of Object.entries(isObj(T.tracks) ? T.tracks : {})) {
       const z = zs.get(zid);
       if (!z || !Array.isArray(clips)) continue;
-      const ok = clips.filter(c => isObj(c) && z.scenes.some(sc => sc.id === c.scene)).map(c => {
-        const start = clamp(numOr(c.start, 0), 0, length), dur = clamp(numOr(c.dur, 4), 0.1, length);
-        const out = { id: uniqueId(c.id, clipIds), scene: c.scene, start, dur, fadeIn: clamp(numOr(c.fadeIn, 1), 0, dur), fadeOut: clamp(numOr(c.fadeOut, 1), 0, dur), lane: clamp(Math.round(numOr(c.lane, 0)), 0, 15) };
-        // its fades' shapes (straight when absent)
-        for (const k of ['fadeInEase', 'fadeOutEase']) if (['ease', 'in', 'out'].includes(c[k])) out[k] = c[k];
-        const curves = fixCurves(c.curves);
-        if (curves.length) out.curves = curves;
-        return out;
-      }).sort((a, b) => a.start - b.start);
+      const ok = clips.filter(c => isObj(c) && z.scenes.some(sc => sc.id === c.scene)).map(c => fixClip(c, length, clipIds)).sort((a, b) => a.start - b.start);
       if (ok.length) tracks[zid] = ok;
     }
     // lanes: as many as asked for, and as its clips need
@@ -214,16 +228,9 @@ function fixTimelines(list, zones) {
     }
     const L = isObj(T.loop) ? T.loop : {}, a = clamp(numOr(L.a, 0), 0, length), b = clamp(numOr(L.b, Math.min(8, length)), 0, length);
     // its audio tracks (one, T.audio, before 1.6.2: from the start, the whole file)
-    const audios = (Array.isArray(T.audios) ? T.audios : isObj(T.audio) ? [T.audio] : []).filter(A => isObj(A) && typeof A.name === 'string').map(A => {
-      const o = { id: uniqueId(A.id, clipIds), name: A.name, start: clamp(numOr(A.start, 0), 0, length), trim: clamp(numOr(A.trim, 0), 0, 36000), dur: clamp(numOr(A.dur, length), 0.1, 36000), vol: clamp(numOr(A.vol, 1), 0, 1) };
-      if (typeof A.media === 'string' && /^[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(A.media)) o.media = A.media;
-      if (A.mute === true) o.mute = true;
-      const curves = fixCurves(A.curves).filter(cv => cv.kind === 'level');
-      if (curves.length) o.curves = curves;
-      return o;
-    });
+    const audios = (Array.isArray(T.audios) ? T.audios : isObj(T.audio) ? [T.audio] : []).filter(A => isObj(A) && typeof A.name === 'string').map(A => fixTlAudio(A, length, clipIds));
     return { id: uniqueId(T.id, ids), name: typeof T.name === 'string' && T.name ? T.name : 'Timeline ' + (i + 1), length, audios,
-      grid: T.grid === 'bars' ? 'bars' : 'sec', bpm: clamp(numOr(T.bpm, 120), 20, 300), beat0: clamp(numOr(T.beat0, 0), 0, 60), markers: fixMarkers(T.markers, length),
+      grid: T.grid === 'bars' ? 'bars' : 'sec', bpm: clamp(numOr(T.bpm, 120), 20, 300), beat0: clamp(numOr(T.beat0, 0), 0, 60), markers: fixMarkers(T.markers),
       loop: { mode: ['off', 'all', 'region'].includes(L.mode) ? L.mode : 'off', a: Math.min(a, b), b: Math.max(b, Math.min(a, b) + 0.1) }, tracks, lanes,
       ...(fixTile(T.tile, zs) ? { tile: fixTile(T.tile, zs) } : {}) };
   });
@@ -240,13 +247,14 @@ function hydrate(p) {
   const chosen = numOr(p.version, 0) >= 4, tagOf = c => (chosen && isTag(c) ? c : '');
   if (out.guide != null && !isObj(out.guide)) out.guide = null;
   out.settings = fixSettings(p.settings);
+  delete out.space;   // one mapping for the whole project, in the first files with 3D: each zone's (below)
   // up to 0.4 the red, green and blue trims were one setting for all fixtures: each fixture starts from it
   const gt = isObj(p.settings) && Array.isArray(p.settings.trim) ? p.settings.trim : [];
   legacyTrim = [0, 1, 2].map(i => clamp(numOr(gt[i], 1), 0, 1)).concat(1);
   legacyGamma = clampGamma(out.settings.gamma);
   legacyProtocol = isObj(p.settings) && p.settings.protocol === 'sacn' ? 'sacn' : 'artnet';
   const fxIds = new Set(), ctrlIds = new Set();
-  out.fixtures = (Array.isArray(p.fixtures) ? p.fixtures : []).filter(f => isObj(f) && TYPE_LABEL[f.type]).map((f, i) => fixFixture(f, i, fxIds));
+  out.fixtures = (Array.isArray(p.fixtures) ? p.fixtures : []).filter(f => isObj(f) && isOneOf(TYPE_LABEL, f.type)).map((f, i) => fixFixture(f, i, fxIds));
   out.controllers = (Array.isArray(p.controllers) ? p.controllers : []).filter(isObj).map((c, i) => fixController(c, i, ctrlIds));
   const grpIds = new Set();
   for (const f of out.fixtures) { if (isId(f.group)) f.group = String(f.group); else delete f.group; }
@@ -266,7 +274,7 @@ function hydrate(p) {
     if ('rate' in s) s.rate = numOr(s.rate, 1);
     if (s.kind === 'video') fixVideoOptions(s);
     if (!(typeof s.media === 'string' && /^[0-9a-f]{32}\.[a-z0-9]{1,5}$/.test(s.media)) || !['image', 'video'].includes(s.kind)) delete s.media;   // its file in the media library
-    if (s.kind === 'stream') { if (!STREAM_PROTOS[s.proto]) s.proto = 'ndi'; s.stream = typeof s.stream === 'string' ? s.stream : ''; s.hq = s.hq === true; }
+    if (s.kind === 'stream') { if (!isOneOf(STREAM_PROTOS, s.proto)) s.proto = 'ndi'; s.stream = typeof s.stream === 'string' ? s.stream : ''; s.hq = s.hq === true; }
   }
   out.sources = builtins.concat(custom);
   if (!Array.isArray(p.zones)) { // 0.2 and older: one set of layers and scenes for the whole canvas
@@ -288,7 +296,7 @@ function hydrate(p) {
     if (!isId(L.id)) L.id = uid();
     if (!known.has(L.src)) L.src = null;
     if (!BLENDS.some(b => b[0] === L.blend)) L.blend = 'alpha';
-    L.opacity = isFinite(L.opacity) ? clamp(+L.opacity, 0, 1) : 1;
+    L.opacity = clamp(numOr(L.opacity, 1), 0, 1);
     if (!L.params || typeof L.params !== 'object') L.params = {};
     // the controls it keeps its own value for, instead of following a macro: lists of names, per effect
     if (isObj(L.own)) {
@@ -313,7 +321,7 @@ function hydrate(p) {
     L.on = L.on !== false;
     return L;
   };
-  const fixScenes = list => (Array.isArray(list) ? list : []).filter(isObj).map((sc, i) => { const o = Object.assign({ id: uid(), name: 'Scene ' + (i + 1), fade: 2 }, sc, { layers: (Array.isArray(sc.layers) ? sc.layers : []).map(fixLayer) }); if (tagOf(o.tag)) o.tag = tagOf(o.tag); else delete o.tag; if (!SHOT_RE.test(o.thumb) || o.thumb.length > 400000) delete o.thumb; return o; });   // its colour, if the user gave it one; its picture, if it has one
+  const fixScenes = (list, ids = new Set()) => (Array.isArray(list) ? list : []).filter(isObj).map((sc, i) => { const o = Object.assign({ id: '', name: 'Scene ' + (i + 1), fade: 2 }, sc, { id: uniqueId(sc.id, ids), layers: (Array.isArray(sc.layers) ? sc.layers : []).map(fixLayer) }); if (tagOf(o.tag)) o.tag = tagOf(o.tag); else delete o.tag; if (!SHOT_RE.test(o.thumb) || o.thumb.length > 400000) delete o.thumb; return o; });   // its colour, if the user gave it one; its picture, if it has one
   const zoneIds = new Set();
   out.zones = out.zones.map((zn, i) => {
     const z = Object.assign(newZone({ name: 'Zone ' + (i + 1) }), zn);
@@ -324,12 +332,20 @@ function hydrate(p) {
     z.scenes = fixScenes(z.scenes);
     let onOpen = false;   // one scene per zone plays when the project opens
     for (const sc of z.scenes) { if (sc.onOpen === true && !onOpen) onOpen = true; else delete sc.onOpen; }
-    z.opacity = isFinite(z.opacity) ? clamp(+z.opacity, 0, 1) : 1;
+    z.opacity = clamp(numOr(z.opacity, 1), 0, 1);
     // a zone from a file without it shows black where it is see-through, as it always did: the show looks the same
     z.through = isObj(zn) && zn.through === true;
     if (!z.scenes.some(sc => sc.id === z.scene)) z.scene = null;
     z.playlists = fixPlaylists(z.playlists, z.scenes);
     z.macros = isObj(zn) && isObj(zn.macros) ? zn.macros : null;   // repaired below, with All zones'
+    // its mapping, and each scene's: in the first files with 3D the scenes had none of their own, the zone's was theirs, itself the
+    // project's in the very first. The point of view of Flat's View is the zone's (kept with each mapping in those files)
+    const zs = isObj(zn) ? zn : {}, was = isObj(zs.space) ? zs.space : p.space, own = z.scenes.some(sc => 'space' in sc);
+    const view = [{ axis: 'view', cam: zs.view }, was, ...(Array.isArray(zs.spaces) ? zs.spaces : []), ...z.scenes.map(sc => sc.space)].find(s => isObj(s) && (s.axis === 'view' || s.map === 'frontal') && isObj(s.cam));
+    if (view) z.view = fixView(view.cam); else delete z.view;
+    delete z.spaces;
+    setSpaceOf(z, was);
+    for (const sc of z.scenes) if (own ? 'space' in sc : mapped(z)) sc.space = fixSpace(own ? sc.space : z.space);
     clampZone(z, out.settings);
     return z;
   });
@@ -363,7 +379,7 @@ function fixMidi(m) {
 }
 
 /* ---------- history + persistence ---------- */
-const hist = { stack: [], idx: -1 };
+const hist = { stack: [], at: [], idx: -1 };   // (at: when each step was made, as autoOf counts)
 function serialize(withGuide = true) {
   return JSON.stringify(project, (k, v) => {
     if (k.startsWith('_')) return undefined;
@@ -374,51 +390,89 @@ function serialize(withGuide = true) {
 function pushHistory() {
   keepScenes();   // the scenes playing take what was changed in their contents first, in the same step of undo
   const s = serialize(false);
-  if (hist.stack[hist.idx] === s) return;
-  hist.stack.splice(hist.idx + 1);
-  hist.stack.push(s);
-  if (hist.stack.length > 150) hist.stack.shift();
+  // nothing changed, unless a hand has just put a zone back from where the show had taken it: that is a step too
+  const at = hist.at[hist.idx] || 0, back = z => z._auto && (z._auto.sceneAt > at && z._auto.scene !== z.scene || z._auto.levelAt > at && z._auto.level !== z.opacity);
+  if (hist.stack[hist.idx] === s && !project.zones.some(back)) { hist.at[hist.idx] = ++moment; return; }
+  hist.stack.splice(hist.idx + 1); hist.at.length = hist.stack.length;
+  hist.stack.push(s); hist.at.push(++moment);
+  // 150 steps; fewer of a project of very many pixels, megabytes each
+  let i = hist.stack.length, size = 0;
+  while (i > 0 && (size += hist.stack[i - 1].length) < 1.5e8 && hist.stack.length - i < 150) i--;
+  i = Math.min(i, hist.stack.length - 2);
+  hist.stack.splice(0, i); hist.at.splice(0, i);
   hist.idx = hist.stack.length - 1;
   updateUndoButtons();
   remoteChanged();
 }
-function restore(s) {
-  const guide = project.guide;
-  const p = hydrate(JSON.parse(s));
-  if (p.guide && !p.guide.src && guide) p.guide.src = guide.src;
-  // Playlists carry on. While one plays, the zone's look is the playlist's: an older copy (an undo, a device a step
-  // behind) doesn't take it back to an earlier scene. Changes to the layers of the scene playing do come in.
-  const before = new Map(project.zones.map(z => [z.id, z]));
+// The zones that went (deleted, or undone away), by id: an undo that brings one back leaves what the show had brought there and its
+// macros as they were then, as it does in the zones that stayed (a few at most are kept)
+const goneZones = new Map();
+function keepGoneZone(z) {
+  goneZones.delete(z.id); goneZones.set(z.id, z);
+  if (goneZones.size > 32) goneZones.delete(goneZones.keys().next().value);
+}
+// Another copy of the project: a step of undo, made at a moment, or a device's
+function restore(s, at = null) {
+  const p = hydrate(JSON.parse(s)), pic = o => (o.guide && o.guide.src) || null, was = pic(project);
+  if (p.guide && !p.guide.src) p.guide = was || lastGuide ? { ...p.guide, src: was || lastGuide } : null;   // (the steps leave its picture out)
+  // Playlists carry on
+  const before = new Map([...goneZones, ...project.zones.map(z => [z.id, z])]);
   for (const z of p.zones) {
     const o = before.get(z.id), q = o && o._play, pl = q && playlistOf(z, q.list);
     if (!pl || !pl.steps.length) continue;
     const was = playingList(o), st = was && was.steps[q.i], i = st ? pl.steps.findIndex(x => x.id === st.id) : -1;
     if (i >= 0) q.i = i; else if (q.i >= pl.steps.length) q.i = pl.steps.length - 1;   // the step playing stays the one playing
     z._play = q;
-    if (!REMOTE_CLIENT && q.on && z.scene !== o.scene) { z.layers = o.layers; z.scene = o.scene; }
   }
+  if (!REMOTE_CLIENT) for (const z of p.zones) if (before.has(z.id)) showGoesOn(z, before.get(z.id), at);
   // zones that fade and that the undo does not change carry on fading
   const fading = new Map(project.zones.filter(z => z._fade).map(z => [z.id, z]));
   for (const z of p.zones) { const o = fading.get(z.id); if (o && JSON.stringify(o.layers) === JSON.stringify(z.layers)) z._fade = o._fade; }
+  for (const z of p.zones) { const o = before.get(z.id); if (o && o._go && sameSpace(o.space, z.space)) z._go = o._go; }   // (and on their way to the same mapping)
   // folding a group in the list is not an edit: undo leaves groups folded or unfolded as they are
   for (const g of p.groups) { const o = project.groups.find(x => x.id === g.id); if (o) g.open = o.open; }
-  // the macros are live controls, like the master on a desk: an undo, or a device's copy, leaves them where they are
-  p.macros = project.macros;
+  // the master and the macros are live controls, as on a desk: an undo, or a device's copy, leaves them where they are
+  p.macros = project.macros; p.settings.master = project.settings.master;
   // each zone's too; a zone that goes with this keeps them for when it comes back, one that comes back takes them
-  for (const z of project.zones) if (!p.zones.some(x => x.id === z.id)) keepGoneMacros(z);
-  for (const z of p.zones) { const m = (before.get(z.id) || {}).macros || goneMacros.get(z.id); if (m) z.macros = m; }
+  for (const z of project.zones) if (!p.zones.some(x => x.id === z.id)) keepGoneZone(z);
+  for (const z of p.zones) { const o = before.get(z.id); if (o && o.macros) z.macros = o.macros; }
+  const lit = new Map(project.fixtures.map(f => [f.id, f]));   // (the LEDs stay lit until the next frame)
+  for (const f of p.fixtures) { const o = lit.get(f.id); if (o) { f._col = o._col; f._disp = o._disp; } }
   project = p;
+  if (pic(p) !== was) loadGuide();
+  tlAgain();
   ui.selRot = null;   // a selection's turned frame belonged to the geometry being replaced
   ui.sel = new Set([...ui.sel].filter(id => fxById(id)));
-  markGeom(); markPatch(); rebuildGeometry();
+  markGeom(); markPatch(); ensurePatch();
   renderAll(); saveSoon();
   remoteChanged();   // an undo is a change for the other devices too
 }
-function undo() { if (hist.idx > 0) { hist.idx--; restore(hist.stack[hist.idx]); updateUndoButtons(); } }
-function redo() { if (hist.idx < hist.stack.length - 1) { hist.idx++; restore(hist.stack[hist.idx]); updateUndoButtons(); } }
+// The show goes on in a zone (o) that another copy of it (z) replaces: the scene, the stop, the level and the controls that a
+// playlist, a cue or the timeline brought by themselves (autoOf) stay where they came after that copy was made. A device's copy
+// doesn't say when: they stay where they are what the zone shows now. Everything else comes in, also what that copy has changed
+// in the scene playing
+function showGoesOn(z, o, at) {
+  const A = o._auto;
+  Object.assign(z, { _auto: A, _by: o._by, _stopping: o._stopping });
+  if (!A) return;
+  if (at != null ? A.levelAt > at : A.level === o.opacity) Object.assign(z, { opacity: A.level, _lvl: o._lvl });
+  if (A.sceneAt && (at != null ? A.sceneAt > at : A.scene === o.scene && (A.scene ? z.scene !== o.scene && (!z.scene || o.scenes.some(s => s.id === z.scene)) : !o.layers.length))) {
+    const sc = A.scene && z.scenes.find(s => s.id === A.scene);
+    if (sc || !A.scene) { z.layers = sc ? cloneLayers(sc.layers) : []; z.scene = A.scene; if (sc) setSpaceOf(z, sc.space); }
+    // a scene that copy doesn't have (stored later): its content all the same, as no scene
+    else if (o.scene === A.scene) { z.layers = o.layers; z.scene = null; setSpaceOf(z, o.space); }
+    else if (A.look) { z.layers = cloneLayers(A.look.layers); z.scene = null; setSpaceOf(z, A.look.space); }
+  }
+  // a scene picked by hand, undone: the zone is the show's again
+  if (A.scene && z.scene === A.scene && o.scene !== A.scene) { z._by = A.by === 'tl' && !tl.playing ? null : A.by; if (A.by === 'tl') tl.free.delete(z.id); }
+  const sc = z.scenes.find(s => s.id === z.scene);
+  if (sc && sameContents(sc.layers, z.layers)) eachMoved(z, z.layers, sc.layers, (L, was, src, ctl, v, t) => { if (at != null ? t > at : sameVal((L.params[src] || {})[ctl], was)) setParam(L, { id: src }, ctl, v); });
+}
+function undo() { takeSoft(); if (hist.idx > 0) { hist.idx--; restore(hist.stack[hist.idx], hist.at[hist.idx] || 0); updateUndoButtons(); } }
+function redo() { takeSoft(); if (hist.idx < hist.stack.length - 1) { hist.idx++; restore(hist.stack[hist.idx], hist.at[hist.idx] || 0); updateUndoButtons(); } }
 // The project is saved in the browser after every change. The guide image can be megabytes, so it is kept
 // under its own key and written only when it changes, not with every edit or scene change.
-let saveWarned = false, guideKept;
+let saveWarned = false, bigWarned = false, guideKept, lastGuide = null;   // (lastGuide: the last guide's picture, for an undo of its removal)
 const saveSoon = debounce(() => {
   if (REMOTE_CLIENT) return;   // on a device the project belongs to the main computer
   const g = project.guide && project.guide.src ? project.guide : null;
@@ -429,7 +483,7 @@ const saveSoon = debounce(() => {
       if (!saveWarned) { toast('The guide image is too large to keep between sessions; everything else is saved.', 'warn'); saveWarned = true; }
     } else if (!g) store.remove('noupix.guide');
   }
-  store.set('noupix.project', serialize(false));
+  if (!store.set('noupix.project', serialize(false)) && !bigWarned) { bigWarned = true; toast('This project is too large to keep between sessions: save it as a file, with autosave on.', 'warn', 10000); }
   autosaveFile();
   keepStartupProject();
 }, 400);
@@ -437,11 +491,16 @@ const saveSoon = debounce(() => {
 // (it is also an event handler and a form's onCommit) redraws them.
 function commit(o) {
   pushHistory();
-  if (!(o && o.lists === false)) { renderFxList(); renderDock(); }
+  if (!(o && o.lists === false)) { ensurePatch(); renderFxList(); renderDock(); }   // (the patch first: they are drawn once, with it)
   saveSoon();
 }
-const commitSoft = debounce(() => { pushHistory(); saveSoon(); renderFxList(); }, 350);
+// A change still on its way (a slider, a field, a scene picked): its step of undo once nothing more has come for a moment, or
+// at once when something is undone or redone meanwhile
+let softOn = false;
+function takeSoft() { if (softOn) { softOn = false; pushHistory(); saveSoon(); renderFxList(); } }
+const takeSoon = debounce(takeSoft, 350), commitSoft = () => { softOn = true; takeSoon(); };
 function loadProject(p, { resetView = true } = {}) {
+  tlForget(); cuesForget(); goneZones.clear();   // (what played was the one open before)
   project = hydrate(p);
   ui.selRot = null;
   pruneRuntimes();
@@ -450,7 +509,7 @@ function loadProject(p, { resetView = true } = {}) {
   loadGuide();
   markGeom(); markPatch(); rebuildGeometry(); computePatch();
   if (resetView) ui.fitted = false;
-  hist.stack = []; hist.idx = -1; pushHistory();
+  hist.stack = []; hist.at = []; hist.idx = -1; pushHistory();
   // a playlist set to play when the project opens starts with the first frame (on the main window)
   if (!REMOTE_CLIENT) for (const z of project.zones) { const pl = z.playlists.find(x => x.autoplay && x.steps.length); if (pl) z._play = { list: pl.id, on: true, i: -1, start: 0, done: 0, manual: null, ended: false }; }
   // and a scene set to play when the project opens, in a zone without such a playlist, at once
@@ -641,7 +700,7 @@ function exportCSV() {
 
 /* ---------- SVG import ---------- */
 async function importSvg(file, opt) {
-  const text = await file.text();
+  const text = fileText(await file.arrayBuffer());
   if (opt.guide) { project.guide = { src: 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text))), name: file.name }; loadGuide(); ui.showGuide = true; $('#vGuide').checked = true; }
   if (!opt.fixtures) { commit(); return; }
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
@@ -649,7 +708,10 @@ async function importSvg(file, opt) {
   if (!root || root.nodeName.toLowerCase() !== 'svg') { toast('That file is not a readable SVG.', 'err'); return; }
   const live = document.importNode(root, true);
   const vbAttr = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
-  let vb = vbAttr.length === 4 && vbAttr.every(isFinite) ? { x: vbAttr[0], y: vbAttr[1], w: vbAttr[2], h: vbAttr[3] } : { x: 0, y: 0, w: parseFloat(root.getAttribute('width')) || 1000, h: parseFloat(root.getAttribute('height')) || 1000 };
+  let vb = vbAttr.length === 4 && vbAttr.every(isFinite) && vbAttr[2] > 0 && vbAttr[3] > 0 ? { x: vbAttr[0], y: vbAttr[1], w: vbAttr[2], h: vbAttr[3] } : { x: 0, y: 0, w: Math.max(0, parseFloat(root.getAttribute('width'))) || 1000, h: Math.max(0, parseFloat(root.getAttribute('height'))) || 1000 };
+  // it is measured in the page: nothing in it may run there
+  for (const el of live.querySelectorAll('script, foreignObject')) el.remove();
+  for (const el of [live, ...live.querySelectorAll('*')]) for (const a of [...el.attributes]) if (/^on/i.test(a.name)) el.removeAttribute(a.name);
   live.setAttribute('width', vb.w); live.setAttribute('height', vb.h);
   live.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   const host = h('div', { style: { position: 'fixed', left: '-20000px', top: '0', width: '1px', height: '1px', overflow: 'hidden', visibility: 'hidden' } }, live);
@@ -723,7 +785,7 @@ function classifyShape(P, pitch, label) {
       for (let i = 1; i < n; i++) { let d = ang(i) - ang(i - 1); d = wrap180(d); sweep += d; }
       const full = closed || Math.abs(sweep) > 355;
       const f = newFixture('circle', { cx, cy, r, start: wrap360(ang(0)), sweep: full ? 360 : Math.abs(sweep), ccw: sweep < 0 });
-      f.pixels = Math.max(3, Math.round(fixtureLength(f) / pitch) + (full ? 0 : 1));
+      f.pixels = clamp(Math.round(fixtureLength(f) / pitch) + (full ? 0 : 1), 3, MAX_FX_PIXELS);
       if (label) f.name = label;
       return f;
     }
@@ -739,7 +801,7 @@ function classifyShape(P, pitch, label) {
         let turn = 0;
         for (let i = 1; i < n; i++) { let d = ang(i) - ang(i - 1); d = wrap180(d); turn += d; }
         const f = newFixture('circle', { cx: ox, cy: oy, r: rx, ry, start: wrap360(ang(0)), sweep: 360, ccw: turn < 0 });
-        f.pixels = Math.max(3, Math.round(fixtureLength(f) / pitch));
+        f.pixels = clamp(Math.round(fixtureLength(f) / pitch), 3, MAX_FX_PIXELS);
         if (label) f.name = label;
         return f;
       }
@@ -752,7 +814,7 @@ function classifyShape(P, pitch, label) {
     for (let i = 0; i < n; i++) dev = Math.max(dev, distSeg(P[2 * i], P[2 * i + 1], x0, y0, xN, yN));
     if (dev < Math.max(0.5, chord * 0.01) && len < chord * 1.02) {
       const f = newFixture('line', { x1: x0, y1: y0, x2: xN, y2: yN });
-      f.pixels = Math.max(2, Math.round(chord / pitch) + 1);
+      f.pixels = clamp(Math.round(chord / pitch) + 1, 2, MAX_FX_PIXELS);
       if (label) f.name = label;
       return f;
     }
@@ -763,7 +825,7 @@ function classifyShape(P, pitch, label) {
   for (let i = 0; i < n - (closed ? 1 : 0); i += step) pts.push(P[2 * i], P[2 * i + 1]);
   if (!closed && (pts[pts.length - 2] !== xN || pts[pts.length - 1] !== yN)) pts.push(xN, yN);
   const f = newFixture('path', { pts, closed });
-  f.pixels = Math.max(2, Math.round(len / pitch) + (closed ? 0 : 1));
+  f.pixels = clamp(Math.round(len / pitch) + (closed ? 0 : 1), 2, MAX_FX_PIXELS);
   if (label) f.name = label;
   return f;
 }

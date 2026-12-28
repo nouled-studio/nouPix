@@ -80,7 +80,7 @@ try:
 
     # ---------- the window before importing
     blank()
-    check("Import .mad file (beta) in the project menu, under Import SVG", ev("(() => { projectMenu(document.body); const t = [...document.querySelectorAll('.menu button, .menu [role=menuitem], .menu li')].map(b => b.textContent); document.querySelectorAll('.menu').forEach(m => m.remove()); const i = t.findIndex(x => x.includes('Import SVG')); return i >= 0 && t[i + 1].includes('Import .mad file'); })()"))
+    check("Import .mad file (beta) in the project menu, with the other imports", ev("(() => { projectMenu(document.body); const t = [...document.querySelectorAll('.menu button, .menu [role=menuitem], .menu li')].map(b => b.textContent); document.querySelectorAll('.menu').forEach(m => m.remove()); const i = t.findIndex(x => x.includes('Import SVG')); return i >= 0 && t.slice(i).some(x => x.includes('Import .mad file')); })()"))
     pick(MAD, go=False)
     dlg = pg.locator(".modal.madimp")
     txt = dlg.inner_text() if dlg.count() else ""

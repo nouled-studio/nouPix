@@ -2,7 +2,7 @@
 # layer's opacity, from the Content tab's values or MIDI onto an effect's control) goes into the scene it plays, so
 # recalling it brings it back as it was left; one step of undo for both; not while the zone fades in. Other contents
 # (a source swapped, a layer added) don't: the scene shows an "edited" button that saves them, and recalled without
-# saving it comes back as it was stored. Files with 1.5.2's Keep setting open without it.
+# saving it comes back as it was stored. A control a cue moves isn't kept. Files with 1.5.2's Keep setting open without it.
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import start_bridge, CHROME_ARGS, app_error
@@ -62,6 +62,20 @@ try:
     check("a MIDI control on an effect goes into the scene playing too", scene("s2")[0]["params"]["b-solid"]["speed"] == 0.25)
     E("undo()"); time.sleep(0.3)
     check("undo takes it back from the zone and the scene together", E(f"{Z}.layers[0].params['b-solid'].speed") == 0.9 and scene("s2")[0]["params"]["b-solid"]["speed"] == 0.9)
+
+    # ---------- undone right after a slider is let go, before its step has come: that change only
+    h0 = E("(() => { commit(); return hist.idx; })()"); was = E(f"{Z}.layers[0].params['b-solid'].speed")
+    r = E(f"(() => {{ const z = {Z}, now = () => [olm.project.zones[0].layers[0].params['b-solid'].speed, hist.idx]; z.layers[0].params['b-solid'].speed = 0.33; commitSoft(); undo(); const a = now(); redo(); return [a, now()]; }})()")
+    check("Ctrl Z right after a slider undoes that change only, and redo brings it back", r == [[was, h0], [0.33, h0 + 1]], [was, h0, r]); E("undo()"); time.sleep(0.5)
+
+    # ---------- what a cue moves isn't kept, what is changed by hand meanwhile is
+    E(f'''(() => {{ project.cueLists = [newCueList({{ id: 'q', cues: [newCue({{ id: 'q1', actions: [{{ zone: 'z1', kind: 'param', src: 'b-solid', ctl: 'color', value: [1, 1, 0, 1], fade: 0 }}] }})] }})]; commit(); cueGo(project.cueLists[0]); }})()'''); time.sleep(0.3)
+    now = lambda: E(f"{Z}.layers[0].params['b-solid']"); a = now()["color"]; E(f"{Z}.layers[0].params['b-solid'].speed = 0.6; commit()"); time.sleep(0.2); kept = scene("s2")[0]["params"]["b-solid"]
+    check("a colour set by a cue doesn't end up in Blue, a speed changed by hand meanwhile does", a == [1, 1, 0, 1] and kept == {"color": [0, 0, 1, 1], "speed": 0.6}, [a, kept])
+    E("undo()"); time.sleep(0.2); check("…undone, the speed goes back and the cue's colour stays", now() == {"color": [1, 1, 0, 1], "speed": 0.9} and scene("s2")[0]["params"]["b-solid"] == {"color": [0, 0, 1, 1], "speed": 0.9}, now())
+    E(f"{Z}.layers[0].params['b-solid'].color = [0, 1, 1, 1]; commit()"); time.sleep(0.2); k = scene("s2")[0]["params"]["b-solid"]["color"]; E("undo()"); time.sleep(0.2)
+    check("…that colour changed by hand after the cue is kept, and undone it is the cue's again", k == [0, 1, 1, 1] and now()["color"] == [1, 1, 0, 1] and scene("s2")[0]["params"]["b-solid"]["color"] == [0, 0, 1, 1], [k, now()])
+    E(f"goScene({Z}, {Z}.scenes[1])"); time.sleep(0.5); check("…recalled, Blue is blue", now()["color"] == [0, 0, 1, 1], now())
 
     # ---------- other contents: an edited button, not kept unless saved
     E(f"(() => {{ const L = {Z}.layers[0]; L.src = 'b-rainbow'; commit(); refreshScenes(); }})()"); time.sleep(0.5)

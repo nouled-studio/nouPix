@@ -108,6 +108,7 @@ function fixtureLength(f) {
 }
 function pixelCount(f) {
   if (f.type === 'dot') return 1;
+  if (f.each) return Math.max(1, f.pts.length / 2);   // a path with a pixel at each of its points
   return f.type === 'matrix' ? Math.max(1, f.cols | 0) * Math.max(1, f.rows | 0) : Math.max(1, f.pixels | 0);
 }
 function computePoints(f) {
@@ -145,7 +146,7 @@ function computePoints(f) {
       pts[2 * i] = f.cx + lx * c - ly * s; pts[2 * i + 1] = f.cy + lx * s + ly * c;
     }
   } else if (f.type === 'path') {
-    pts = resamplePath(pathPoly(f), f.closed, n);
+    pts = f.each ? Float32Array.from(f.pts) : resamplePath(pathPoly(f), f.closed, n);
   }
   if (f.reverse && f.type !== 'matrix') {
     for (let i = 0, j = n - 1; i < j; i++, j--) {
@@ -159,12 +160,31 @@ function fixturePitch(f) {
   if (f.type === 'dot') return Math.max(1, f.size);   // its size: it is drawn that big
   if (f.type === 'matrix') return Math.min(f.w / Math.max(1, f.cols), f.h / Math.max(1, f.rows));
   const n = pixelCount(f);
+  if (f.each) {   // the step it takes most, jumps left out
+    const P = f.pts, d = [];
+    for (let k = 2, by = 2 * Math.ceil(n / 500); k < P.length; k += by) { const L = Math.hypot(P[k] - P[k - 2], P[k + 1] - P[k - 1]); if (L > 1e-3) d.push(L); }
+    return d.length ? d.sort((a, b) => a - b)[d.length >> 1] : 20;
+  }
   const L = fixtureLength(f);
   return n > 1 ? L / (f.type === 'circle' && f.sweep >= 359.99 ? n : n - 1) : 20;
 }
+// A strip's two ends where its length counts: in space once it is placed there (its drawing on the canvas is then only a
+// drawing), else as drawn
+const endsOf = f => (f.a3 ? [f.a3, f.b3] : [[f.x1, f.y1, 0], [f.x2, f.y2, 0]]);
+function setEnds(f, a, b) {
+  if (f.a3) { f.a3 = a.map(r3); f.b3 = b.map(r3); } else [f.x1, f.y1, f.x2, f.y2] = [a[0], a[1], b[0], b[1]].map(r3);
+}
+// The point L from a on the way to b (to the right when they are at the same place)
+const onTheWay = (a, b, L) => { const d = v3.far(a, b); return d ? v3.to(a, b, L / d) : [a[0] + L, a[1], a[2]]; };
+// The space between a fixture's pixels as its lock keeps it: a strip's in space, once it is placed there
+const pitchOf = f => (f.type === 'line' && f.a3 && pixelCount(f) > 1 ? v3.far(f.a3, f.b3) / (pixelCount(f) - 1) : fixturePitch(f));
+const MAX_FX_PIXELS = 20000;
+// How far off anything can be, and how large: a file, or a field, that says more is a slip, and drawing it would stop the page
+const MAX_FAR = 1e6, isPlace = v => typeof v === 'number' && Math.abs(v) <= MAX_FAR;
+// As many pixels as something this long is drawn with: one every 10, no more than a fixture may have, however far out one draws
+const drawnPixels = (length, least, more = 0) => clamp(Math.round(length / 10) + more, least, MAX_FX_PIXELS);
 // A fixture with its pitch locked keeps the spacing between its pixels (f.pitchLock): its pixel count follows its
 // length, and its length snaps to whole pixels. Strips, circles and arcs; on an oval the lock waits, unused.
-const MAX_FX_PIXELS = 20000;
 function lockedPitch(f) {
   return f.pitchLock > 0 && (f.type === 'line' || (f.type === 'circle' && !isOval(f))) ? f.pitchLock : 0;
 }
@@ -175,13 +195,10 @@ function fitPitch(f, keep = 'start') {
   const p = lockedPitch(f);
   if (!p) return;
   if (f.type === 'line') {
-    const dx = f.x2 - f.x1, dy = f.y2 - f.y1, L = Math.hypot(dx, dy), ux = L ? dx / L : 1, uy = L ? dy / L : 0;
-    const n = clamp(Math.round(L / p) + 1, 2, MAX_FX_PIXELS), L2 = p * (n - 1);
-    if (keep === 'end') { f.x1 = r3(f.x2 - ux * L2); f.y1 = r3(f.y2 - uy * L2); }
-    else if (keep === 'mid') {
-      const mx = (f.x1 + f.x2) / 2, my = (f.y1 + f.y2) / 2;
-      f.x1 = r3(mx - ux * L2 / 2); f.y1 = r3(my - uy * L2 / 2); f.x2 = r3(mx + ux * L2 / 2); f.y2 = r3(my + uy * L2 / 2);
-    } else { f.x2 = r3(f.x1 + ux * L2); f.y2 = r3(f.y1 + uy * L2); }
+    const [a, b] = endsOf(f), L = v3.far(a, b), n = clamp(Math.round(L / p) + 1, 2, MAX_FX_PIXELS), L2 = p * (n - 1);
+    if (f.a3 && n === f.pixels && Math.abs(L - L2) < 0.005) return;   // (its drawing changed, not its length in space)
+    const from = keep === 'start' ? a : onTheWay(a, b, keep === 'end' ? L - L2 : (L - L2) / 2);
+    if (keep === 'end') setEnds(f, from, b); else setEnds(f, from, onTheWay(from, b, L2));
     f.pixels = n;
   } else if (clamp(f.sweep, 1, 360) >= 359.99) {
     const n = clamp(Math.round(2 * Math.PI * f.r / p), 3, MAX_FX_PIXELS);
@@ -197,13 +214,11 @@ function fitPitch(f, keep = 'start') {
 }
 // n pixels at the fixture's pitch (locked or not): a strip's end moves along its direction, a full circle's radius
 // changes, an arc's sweep grows or shrinks from its end. A locked fixture then snaps to whole pixels.
-function setPixelsAtPitch(f, n, p = lockedPitch(f) || fixturePitch(f)) {
+function setPixelsAtPitch(f, n, p = lockedPitch(f) || pitchOf(f)) {
   n = clamp(Math.round(n), 1, MAX_FX_PIXELS);
   if (!(p > 0)) return;
-  if (f.type === 'line') {
-    const a = Math.atan2(f.y2 - f.y1, f.x2 - f.x1), L = p * Math.max(1, n - 1);
-    f.x2 = r3(f.x1 + Math.cos(a) * L); f.y2 = r3(f.y1 + Math.sin(a) * L);
-  } else if (f.type === 'circle' && !isOval(f)) {
+  if (f.type === 'line') { const [a, b] = endsOf(f); setEnds(f, a, onTheWay(a, b, p * Math.max(1, n - 1))); }
+  else if (f.type === 'circle' && !isOval(f)) {
     if (clamp(f.sweep, 1, 360) >= 359.99) f.r = r3(Math.max(0.5, Math.max(3, n) * p / (2 * Math.PI)));
     else f.sweep = r3(clamp(Math.max(1, n - 1) * p / f.r * 180 / Math.PI, 1, 359));
   } else return;
@@ -242,16 +257,22 @@ function fixtureBounds(f) {
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 function rebuildGeometry() {
+  // each pixel is also placed in space (f._p3, space.js) when something uses it; it takes its colour where it is drawn
+  // (f._pts), or, in a zone mapped from space, where the zone's mapping puts it (mapZones)
+  const three = need3();
   for (const f of project.fixtures) {
     const n = pixelCount(f);
     f._pts = computePoints(f);
+    f._p3 = three ? fx3(f, f._pts) : null;
     if (f._n !== n) patchDirty = true;
     f._n = n;
     f._pitch = fixturePitch(f);
-    if (!f._col || f._col.length !== n * 3) { f._col = new Uint8ClampedArray(n * 3); f._disp = new Uint8ClampedArray(n * 3); }
+    // its colours: until the next frame gives new ones, those it had stay, so nothing that shows them goes dark meanwhile
+    if (!f._col || f._col.length !== n * 3) for (const k of ['_col', '_disp']) { const was = f[k]; f[k] = new Uint8ClampedArray(n * 3); if (was instanceof Uint8ClampedArray) f[k].set(was.subarray(0, n * 3)); }
   }
-  geomDirty = false;
   computeBB();
+  mapZones();   // (after it: what is worked out for a layout goes by its version)
+  geomDirty = false;
 }
 
 /* ---------- bounds of all the pixels ---------- */
@@ -323,43 +344,49 @@ function shiftFixture(f, dx, dy) {
   for (const k of ['x1', 'y1', 'x2', 'y2', 'cx', 'cy']) if (typeof f[k] === 'number') f[k] = r3(f[k]);
   if (f.type === 'path') f.pts = f.pts.map(r3);
 }
+// A line's ends or a path's points (o: its geometry before) each where to says, and a curve's handles, which are relative, as by says
+function putPoints(f, o, to, by) {
+  const P = (x, y) => to(x, y).map(r3), each2 = (list, fn) => { const out = []; for (let i = 0; i < list.length; i += 2) out.push(...fn(list[i], list[i + 1])); return out; };
+  if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); return; }
+  f.pts = each2(o.pts, P);
+  if (o.ctl) f.ctl = each2(o.ctl, (x, y) => by(x, y).map(r3));
+}
 // Turns a fixture by deg degrees (clockwise on the stage) around the point px, py; o is its geometry before.
 // A line or path turns its points; a matrix or an oval its rotation; a circle its start angle (where pixel 1 is).
 function rotateFixture(f, o, px, py, deg) {
-  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg));
-  const P = (x, y) => [r3(px + (x - px) * c - (y - py) * s), r3(py + (x - px) * s + (y - py) * c)];
-  const turn = a => r3(wrap180(a + deg));
-  if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); }
-  else if (f.type === 'path') {
-    const pts = [];
-    for (let i = 0; i < o.pts.length; i += 2) pts.push(...P(o.pts[i], o.pts[i + 1]));
-    f.pts = pts;
-    if (o.ctl) f.ctl = o.ctl.map((v, i, H) => i % 2 ? r3(H[i - 1] * s + v * c) : r3(v * c - H[i + 1] * s));   // handles are relative
-  } else {
-    [f.cx, f.cy] = P(o.cx, o.cy);
+  const to = turning(px, py, deg), turn = a => r3(wrap180(a + deg));
+  if (f.type === 'line' || f.type === 'path') putPoints(f, o, to, turning(0, 0, deg));
+  else {
+    [f.cx, f.cy] = to(o.cx, o.cy).map(r3);
     if (f.type === 'dot') return;
     if (f.type === 'matrix') f.rot = turn(numOr(o.rot, 0));
     else if (isOval(o)) { const r = turn(numOr(o.rot, 0)); if (r) f.rot = r; else delete f.rot; }
     else f.start = turn(numOr(o.start, 0));
   }
 }
-// Stretches a fixture by sx, sy along the axes of frame F (turned by F.angle), away from the point ax, ay of the
-// frame (from its centre, along its axes); o is its geometry before. Pixel counts stay: the pixels spread out, but a
-// fixture with its pitch locked keeps its spacing and gets more or fewer pixels.
-// A matrix or an oval stretched across its own axes keeps its shape as near as it can (no slanting).
-function scaleFixture(f, o, F, ax, ay, sx, sy) {
+// Stretching by sx, sy along the axes of frame F (turned by F.angle), away from the point ax, ay of the frame (from its
+// centre, along its axes): where a point goes (P), and what a direction or offset becomes (V)
+function stretching(F, ax, ay, sx, sy) {
   const t = rad(F.angle), c = Math.cos(t), s = Math.sin(t);
   const local = (x, y) => [x * c + y * s, -x * s + y * c], world = (u, v) => [u * c - v * s, u * s + v * c];
-  const P = (x, y) => { const [u, v] = local(x - F.cx, y - F.cy), [X, Y] = world(ax + (u - ax) * sx, ay + (v - ay) * sy); return [r3(F.cx + X), r3(F.cy + Y)]; };
-  const V = (x, y) => { const [u, v] = local(x, y); return world(u * sx, v * sy); };   // a direction or offset
+  return {
+    P: (x, y) => { const [u, v] = local(x - F.cx, y - F.cy), [X, Y] = world(ax + (u - ax) * sx, ay + (v - ay) * sy); return [F.cx + X, F.cy + Y]; },
+    V: (x, y) => { const [u, v] = local(x, y); return world(u * sx, v * sy); },
+  };
+}
+// Turning by deg degrees (clockwise on the stage) around the point px, py: where a point goes
+function turning(px, py, deg) {
+  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg));
+  return (x, y) => [px + (x - px) * c - (y - py) * s, py + (x - px) * s + (y - py) * c];
+}
+// Stretches a fixture that way; o is its geometry before. Pixel counts stay: the pixels spread out, but a fixture with its
+// pitch locked keeps its spacing and gets more or fewer pixels. A matrix or an oval stretched across its own axes keeps its
+// shape as near as it can (no slanting).
+function scaleFixture(f, o, F, ax, ay, sx, sy) {
+  const { P: to, V } = stretching(F, ax, ay, sx, sy), P = (x, y) => to(x, y).map(r3);
   const axis = deg => { const [X, Y] = V(Math.cos(rad(deg)), Math.sin(rad(deg))); return [Math.hypot(X, Y), Math.atan2(Y, X) * 180 / Math.PI]; };
-  if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); }
-  else if (f.type === 'path') {
-    const pts = [];
-    for (let i = 0; i < o.pts.length; i += 2) pts.push(...P(o.pts[i], o.pts[i + 1]));
-    f.pts = pts;
-    if (o.ctl) { const H = []; for (let i = 0; i < o.ctl.length; i += 2) H.push(...V(o.ctl[i], o.ctl[i + 1]).map(r3)); f.ctl = H; }
-  } else if (f.type === 'dot') [f.cx, f.cy] = P(o.cx, o.cy);   // its light stays the size it is
+  if (f.type === 'line' || f.type === 'path') putPoints(f, o, to, V);
+  else if (f.type === 'dot') [f.cx, f.cy] = P(o.cx, o.cy);   // its light stays the size it is
   else if (f.type === 'matrix') {
     [f.cx, f.cy] = P(o.cx, o.cy);
     const r = numOr(o.rot, 0), [kw, a] = axis(r), [kh] = axis(r + 90);
@@ -392,11 +419,12 @@ function outlinePts(f) {
   for (let i = 0; i < P.length; i += 2) out.push([P[i], P[i + 1]]);
   return out;
 }
-// The frame around fixtures, turned by angle degrees: its centre, its size along its own axes, its angle
-function frameOf(list, angle = 0) {
+// The frame around fixtures (ptsOf: the points of one to go around), turned by angle degrees: its centre, its size along its own
+// axes, its angle
+function frameOf(list, angle = 0, ptsOf = outlinePts) {
   const t = rad(angle), c = Math.cos(t), s = Math.sin(t);
   let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
-  for (const f of list) for (const [x, y] of outlinePts(f)) {
+  for (const f of list) for (const [x, y] of ptsOf(f)) {
     const u = x * c + y * s, v = -x * s + y * c;
     if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
   }

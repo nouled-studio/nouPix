@@ -111,7 +111,7 @@ try:
         pg.keyboard.press("Escape"); time.sleep(0.2)
         check("Esc leaves it as added", pg.locator(".modal.choose").count() == 0 and ev("olm.project.controllers.length") == 1)
         ev("addNodeAsController({ ip: '10.0.0.5', shortName: 'Node', longName: 'Some node', universes: [0, 1] })"); time.sleep(0.3)
-        check("another maker's device: nothing asked", pg.locator(".modal.choose, .modal.note").count() == 0 and ev("olm.project.controllers.length") == 2 and not ev("olm.project.controllers[1].maker"))
+        check("another maker's device: nothing asked", pg.locator(".modal.choose, .modal.tell").count() == 0 and ev("olm.project.controllers.length") == 2 and not ev("olm.project.controllers[1].maker"))
         check("no page errors", not errs, errs[:3])
         br.close()
 finally:

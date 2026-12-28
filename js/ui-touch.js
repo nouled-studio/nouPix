@@ -70,7 +70,7 @@ function drawTouchPad() {
     g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, r.width, r.height);
     // the zone in its own shape, its fixtures faintly, so the finger knows where they are (again when they move)
     const z = zoneById(touchZoneId);
-    if (mapAt !== geomVersion) { mapAt = geomVersion; map = touchMap(z); }
+    if (mapAt !== padMapAt()) { mapAt = padMapAt(); map = touchMap(z); }
     F = padFit(r.width, r.height, z ? Math.max(1, z.w) / Math.max(1, z.h) : 1.6, Math.min(r.width, r.height) > 420 ? 28 : 4, false);
     padDraw(g, F, map, 'rgba(255,255,255,0.28)');
     g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 1.5;
@@ -94,7 +94,7 @@ function drawPaintPad(d, z) {
   touchPaint = paintPad(d, {
     name: z.name, aspect: Math.max(1, z.w) / Math.max(1, z.h),
     painting: REMOTE_CLIENT ? null : () => { const zz = zoneById(zone); return zz ? paintOfZone(zz) : null; },
-    map: () => { if (mapAt !== geomVersion) { mapAt = geomVersion; map = touchMap(zoneById(zone)); } return map; },
+    map: () => { if (mapAt !== padMapAt()) { mapAt = padMapAt(); map = touchMap(zoneById(zone)); } return map; },
     send: m => {
       if (REMOTE_CLIENT) { remoteOp(Object.assign({ op: 'paint', zone }, m)); return; }
       paintInput(zone, m, 'win');

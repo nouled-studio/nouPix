@@ -8,7 +8,7 @@
 // its fixtures, a zone's on its scenes' edge, a scene's on its mark while it plays.
 const TAGS = ['#2f7bff', '#00c2ff', '#00d68f', '#8fe000', '#ff8a00', '#ff2fd1', '#9b5cff', '#ff5c8a'];
 const isTag = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
-const ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', 'RGBW', 'GRBW', 'WRGB', 'W', 'WC', 'CW'];
+const ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', 'RGBW', 'GRBW', 'RBGW', 'WRGB', 'WBGR', 'W', 'WC', 'CW'];
 // Tunable white: two channels a pixel, warm (W) and cold (C), in either order. The content's colour picks the mix:
 // reds and oranges the warm channel, teals and blues the cold one, white and greys both (twMix, twBias; outputTunable)
 const isTunable = o => o === 'WC' || o === 'CW';
@@ -60,6 +60,9 @@ const BLEND_NOTES = {
 let project = null;
 const ui = {
   sel: new Set(), tool: 'select', view: { zoom: 1, x: 0, y: 0 }, fitted: false,
+  // the 3D view (the stage showing the rig in space instead of the canvas), its camera, and its hint seen once
+  view3: false, split: 0.5, cam3: null, seen3: false,   // (view3: whether the stage shows the 3D; 'both': beside the 2D, which has split of its width)
+  perf: false,   // performance mode: the stage drawn less often, without glow (this computer's)
   outputOn: false, blackout: false, outputMode: 'content', hlMode: 'trace', pickPx: null, zone: null, layer: null, hoverSrc: null,
   showContent: true, contentOp: 0.35, showGuide: true, guideOp: 0.5, showGrid: true, snap: true, showLabels: true, showWiring: false, showZones: true,
   dockTab: 'patch', rightTab: 'inspector', rightHidden: false, leftHidden: false, scanOff: [], selCtrl: null, monitorKey: null, dockH: 250, dockCollapsed: false,
@@ -71,6 +74,7 @@ const ui = {
   // moved tab open on each side (null: the side's own), and each side's width while one is open
   places: { scenes: 'bottom', cues: 'bottom', timeline: 'bottom' }, sideOpen: { left: null, right: null }, sideW: { left: 480, right: 520 },
   srcH: 0.42,   // the share of the left column the sources take (dragged on their top edge)
+  pxOpen: new Set(),   // the fixtures whose pixels the list shows (pickPx: the pixel picked, { fid, i })
   hoverFx: null, hoverGroup: null, hoverPx: null, cursor: null, colorMode: 'wheel',
   // the Scenes panel's playlists: which one each zone shows open (zone id -> playlist id), the step being edited,
   // the zone whose + Add list is open, the playlist being renamed
@@ -90,7 +94,7 @@ const ui = {
   autosave: false,   // every change written to the project's file too (project-io.js)
   updates: true, updateAt: 0, updateSkip: '',   // looking for a new version once a day; when it last looked; a version not to tell of (app.js)
 };
-const UI_PREFS = ['patchHelped', 'tapSpace', 'hlMode', 'contentOp', 'showContent', 'guideOp', 'showGuide', 'showGrid', 'snap', 'showLabels', 'showWiring', 'showZones', 'dockTab', 'rightTab', 'dockH', 'dockCollapsed', 'places', 'sideOpen', 'sideW', 'sceneSize', 'tlZoom', 'tlRowH', 'tlAudioFold', 'tlZFold', 'srcH', 'rightHidden', 'leftHidden', 'scanOff', 'discFilter', 'colorMode', 'midiOn', 'midiOff', 'midiMon', 'midiVc', 'midiView', 'vcMode', 'vcSet', 'oscOn', 'oscPort', 'dmxInOn', 'dmxInProto', 'dmxInUni', 'ctlUsed', 'bayOpen', 'macroOpen', 'theme', 'autosave', 'updates', 'updateAt', 'updateSkip', 'supportFirst', 'supportDays', 'supportLast', 'supportNext', 'supportNever',
+const UI_PREFS = ['perf', 'view3', 'split', 'seen3', 'patchHelped', 'tapSpace', 'hlMode', 'contentOp', 'showContent', 'guideOp', 'showGuide', 'showGrid', 'snap', 'showLabels', 'showWiring', 'showZones', 'dockTab', 'rightTab', 'dockH', 'dockCollapsed', 'places', 'sideOpen', 'sideW', 'sceneSize', 'tlZoom', 'tlRowH', 'tlAudioFold', 'tlZFold', 'srcH', 'rightHidden', 'leftHidden', 'scanOff', 'discFilter', 'colorMode', 'midiOn', 'midiOff', 'midiMon', 'midiVc', 'midiView', 'vcMode', 'vcSet', 'oscOn', 'oscPort', 'dmxInOn', 'dmxInProto', 'dmxInUni', 'ctlUsed', 'bayOpen', 'macroOpen', 'theme', 'autosave', 'updates', 'updateAt', 'updateSkip', 'supportFirst', 'supportDays', 'supportLast', 'supportNext', 'supportNever',
   'tempoSrc', 'tempoIn', 'tempoTrim', 'tempoBpb', 'tempoOn', 'tempoBpm', 'tempoLo', 'tempoHi'];
 let geomDirty = true, patchDirty = true;
 const markGeom = () => { geomDirty = true; };
@@ -172,6 +176,13 @@ function builtinSources() {
 // A layer plays one source. Parameters are kept per source, so switching back restores them.
 function newLayer(src = null) { return { id: uid(), src, params: {}, opacity: 1, blend: 'alpha', on: true }; }
 const cloneLayers = layers => JSON.parse(JSON.stringify(layers));
+// What a playlist, a cue or the timeline brings to a zone by itself is no step of undo. The last of it is noted on the zone
+// (z._auto, never saved) with when it was, as the steps of undo note when they were made (moment, counted on by each): its
+// scene (null: stopped), as it was then (look), and whose it is, its level, and the controls of effects moved in a scene (on),
+// [effect, control, value, when] each. So going back to a step from before that leaves the lights as the show has them
+// (showGoesOn), and what it moved doesn't end up in the scene (keepScenes)
+let moment = 0;
+const autoOf = z => z._auto || (z._auto = {});
 // Colour palettes: the show's colours, by name (project.palettes: [{ id, name, colors: [{ id, name, hex }] }]). A
 // colour control linked to one (L.pal[source][key] = its id; the key a control's name, or 'colors.<id>' for a fixture's
 // or a group's colour in Fixture Colors) takes that colour, and takes it again whenever it changes (paletteRepaint).
@@ -344,20 +355,25 @@ function fixOutputPlan(c) {
     if (Array.isArray(c.outUnis)) c.outUnis = c.outUnis.slice(0, 128).map(l => (Array.isArray(l) ? l.map(Number).filter(v => Number.isInteger(v) && v >= 0 && v <= 32767).slice(0, 64) : []));
     else delete c.outUnis;
   }
-  if ('uniAt' in c) {
-    if (Array.isArray(c.uniAt)) c.uniAt = c.uniAt.slice(0, 128).map(a => (a && typeof a === 'object' && Number.isFinite(Number(a.u)) ? { u: int(a.u, 0, 32767, 0), ch: int(a.ch, 1, 512, 1) } : null));
-    else delete c.uniAt;
-  }
-  if ('outAt' in c) {
-    if (Array.isArray(c.outAt)) c.outAt = c.outAt.slice(0, 128).map(a => (a && typeof a === 'object' && Number.isFinite(Number(a.u)) ? { u: int(a.u, 0, 32767, 0), ch: int(a.ch, 1, 512, 1) } : null));
-    else delete c.outAt;
+  for (const k of ['uniAt', 'outAt']) if (k in c) {
+    if (Array.isArray(c[k])) c[k] = c[k].slice(0, 128).map(a => (a && typeof a === 'object' && Number.isFinite(Number(a.u)) ? { u: int(a.u, 0, 32767, 0), ch: int(a.ch, 1, 512, 1) } : null));
+    else delete c[k];
   }
   if (c.from1) c.from1 = true; else delete c.from1;
   // the maker Discovery found it to be (a WLED patches by pixels only)
   if (!['advatek', 'enttec', 'digidot', 'madrix', 'spinode', 'wled'].includes(c.maker)) delete c.maker;
   else if (c.maker === 'wled' && c.mode === 'universes') c.mode = 'pixels';
 }
-const fxById = id => project.fixtures.find(f => f.id === id);
+// A fixture by its id, looked for first where it was the last time (fxAt): the thousands of a big import are each asked for on
+// every step of a drag. Not there any more, all are gone through, and where each is noted again
+const fxAt = new Map();
+function fxById(id) {
+  const L = project.fixtures, at = L[fxAt.get(id)];
+  if (at && at.id === id) return at;
+  const f = L.find(f => f.id === id);
+  if (f) { fxAt.clear(); for (let i = L.length; i--;) fxAt.set(L[i].id, i); }
+  return f;
+}
 const ctrlById = id => project.controllers.find(c => c.id === id);
 const srcById = id => project.sources.find(s => s.id === id);
 const selected = () => project.fixtures.filter(f => ui.sel.has(f.id));

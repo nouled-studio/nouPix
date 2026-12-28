@@ -76,8 +76,7 @@ function remoteSection() {
 
 /* ---------- HTTP triggers: the window that lists them ---------- */
 function httpDialog() {
-  const D = uiDocNow(), cfg = remote.cfg;
-  const close = () => bg.remove();
+  const cfg = remote.cfg;
   const base = () => { const st = remote.status; return (st && st.on && st.urls[0] ? st.urls[0] : `http://<this computer>:${cfg.port}/`).replace(/\/$/, ''); };
   const copy = t => navigator.clipboard.writeText(t).then(() => toast('Copied ' + (t.includes('\n') ? 'the list' : t)), () => toast(t));
   const body = h('div', { class: 'mb' });
@@ -94,13 +93,8 @@ function httpDialog() {
         h('span', null, h('span', { class: 'mono' }, base() + t.path), h('small', null, t.does)),
         h('button', { class: 'btn sm', type: 'button', onclick: () => copy(base() + t.path) }, 'Copy'))))].filter(Boolean));
   };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal wide', role: 'dialog', 'aria-label': 'HTTP triggers' },
-      h('header', null, 'HTTP triggers'), body,
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: () => copy(httpTriggers().map(t => `${base()}${t.path}\t${t.does}`).join('\n')) }, 'Copy all'),
-        h('button', { class: 'btn', type: 'button', onclick: close }, 'Done'))));
   draw();
-  D.body.append(bg);
+  openBox('HTTP triggers', body, [['Copy all', () => copy(httpTriggers().map(t => `${base()}${t.path}\t${t.does}`).join('\n')), { stay: true }], ['Done']], { cls: 'wide' });
 }
 
 /* ---------- a device: waiting, disconnected ---------- */

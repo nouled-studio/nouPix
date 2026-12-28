@@ -133,8 +133,8 @@ function remoteFromDevice(cid, role, m) {
   } else if (m.op === 'playlist' && z && PLAYLIST_DO.includes(m.do)) {
     const pl = z.playlists.find(p => String(p.id) === String(m.list)) || null;
     if (pl || !['toggle', 'start', 'play'].includes(m.do)) playlistDo(z, pl, m.do, clamp(Math.round(numOr(m.i, 0)), 0, 1e6));
-  } else if (m.op === 'opacity' && z && isFinite(m.value)) {
-    setZoneOpacity(z, clamp(+m.value, 0, 1));
+  } else if (m.op === 'opacity' && z && Number.isFinite(m.value)) {
+    setZoneOpacity(z, clamp(m.value, 0, 1));
     remoteChanged(); commitSoft();
   } else if (m.op === 'touch' && z && role !== 'http' && Array.isArray(m.pts)) {   // a finger on a pad: every device
     touchInput(z.id, m.pts, cid);
@@ -142,11 +142,11 @@ function remoteFromDevice(cid, role, m) {
     paintInput(z.id, m, cid);
   } else if (m.op === 'map' && z && role !== 'http') {   // a pad opening: where the zone's fixtures are, to draw on it
     remoteSend(cid, null, { t: 'map', zone: z.id, pts: touchMap(z) });
-  } else if (m.op === 'xfade' && isFinite(m.value) && (role !== 'remote' || project.xfade.phone)) {   // the Remote page only when it shows it
-    setXfade(+m.value);
+  } else if (m.op === 'xfade' && Number.isFinite(m.value) && (role !== 'remote' || project.xfade.phone)) {   // the Remote page only when it shows it
+    setXfade(m.value);
     remoteChanged(); commitSoft();
-  } else if (m.op === 'master' && role !== 'remote' && isFinite(m.value)) {
-    project.settings.master = clamp(+m.value, 0, 1);
+  } else if (m.op === 'master' && role !== 'remote' && Number.isFinite(m.value)) {
+    project.settings.master = clamp(m.value, 0, 1);
     $('#master').value = project.settings.master; $('#masterVal').textContent = pct(project.settings.master);
     saveSoon(); remoteLiveChanged();
   } else if (m.op === 'blackout' && role !== 'remote') {
@@ -232,7 +232,10 @@ function contentOf(data) {
   for (const z of p.zones) {
     const o = theirs.get(z.id);
     if (!o) continue;
+    const was = z.scene;
     for (const k of ['layers', 'scenes', 'scene', 'opacity', 'playlists']) if (k in o) z[k] = o[k];
+    const sc = z.scene !== was && Array.isArray(z.scenes) && z.scenes.find(s => isObj(s) && s.id === z.scene);
+    if (sc) setSpaceOf(z, sc.space);   // (another scene plays, from an undo there: with the mapping it keeps)
   }
   if (isObj(d.xfade)) p.xfade = d.xfade;
   const shaders = (Array.isArray(d.sources) ? d.sources : []).filter(s => isObj(s) && !s.builtin && s.kind === 'isf');
@@ -306,5 +309,5 @@ function remoteClientChanged() {
   if (remote.applying || !remote.loaded || remoteOut) return;
   remoteOut = setTimeout(() => { remoteOut = null; remoteOp({ op: 'project', data: serialize(false), seq: ++remote.seq }); }, 80);
 }
-function remoteOp(m) { if (bridge.connected && bridge.ws && bridge.ws.readyState === 1) bridge.ws.send(JSON.stringify(m)); }
+function remoteOp(m) { bridgeSend(m); }
 function remoteLogout() { sessionStorage.removeItem('olm.remote.token'); location.replace('/'); }

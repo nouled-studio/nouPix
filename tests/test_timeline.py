@@ -85,6 +85,10 @@ try:
     check("…in a gap: the zone dark", zone()[1] == 0, zone())
     E(f"tlSeek({T}, 3.5)"); time.sleep(0.1)
     check("…in a fade-out into a gap: the level going down", zone() == [sc(0, 1), 0.5], zone())
+    slid = "(() => { const r = $('#rightBody .layers input[type=range]'), L = project.zones[0].layers[0], was = L.opacity; r.value = '0.35'; r.dispatchEvent(new Event('input', { bubbles: true })); const now = L.opacity; L.opacity = was; return now; })()"
+    E("(() => { ui.zone = project.zones[0].id; ui.layer = null; ui.rightTab = 'content'; renderRight(); })()"); seen = []
+    for at in (3.2, 1): E(f"tlSeek({T}, {at})"); time.sleep(0.2); seen.append([zone()[0], E(slid)])
+    check("the Content tab open: it follows the clip under the playhead, its sliders moving what plays", seen == [[sc(0, 1), 0.35], [sc(0, 0), 0.35]], seen)
     E(f"tlSeek({T}, 1.6); tlPlay({T})"); time.sleep(0.75)
     f = E(f"(() => {{ const f = zoneById('{Z[0]}')._fade; return f ? [f.scene, Math.round(f.dur * 10) / 10] : null; }})()")
     check("playing into the clip just after: a crossfade over its fade-in", zone()[0] == sc(0, 1) and f and f[0] == sc(0, 1) and 0.5 <= f[1] <= 1, (zone(), f))
@@ -123,11 +127,22 @@ try:
     E("undo()"); time.sleep(0.3)
     check("undo brings it back", len(E(f"project.timelines[0].tracks['{Z[0]}']")) == n)
 
+    # ---------- an undo while it plays: the zone stays on its clip's scene and level
+    E(f"tlSeek({T}, 0.1); tlPlay({T})"); time.sleep(0.2); a = zone(); E("project.fixtures[0].name += '.'; commit(); undo()"); time.sleep(0.1); b = [zone(), E("tl.playing")]
+    check("an edit undone while it plays: the clip's scene goes on, its fade too", a[0] == sc(0, 0) and b[0][0] == sc(0, 0) and b[0][1] >= a[1] and b[1], [a, b])
+    E(f"tlPause(); tlSeek({T}, 5.5)"); time.sleep(0.1); a = zone(); E("project.fixtures[0].name += '.'; commit(); undo()"); time.sleep(0.1)
+    check("…and while it is paused", a == [sc(0, 2), 1] and zone() == a, [a, zone()])
+    E(f"(() => {{ const T = {T}, c = T.tracks['{Z[0]}'].find(c => c.start === 5); T.loop.mode = 'region'; T.loop.a = 5; T.loop.b = 6; commit(); c.scene = '{sc(0, 0)}'; tl.clips['{Z[0]}'] = undefined; commit(); tlSeek(T, 5); tlPlay(T); }})()"); time.sleep(0.3); a = zone(); E("undo()"); time.sleep(0.2); b = zone()
+    check("…a clip given another scene and undone: its own scene again at once", a[0] == sc(0, 0) and b[0] == sc(0, 2), [a, b])
+    E(f"goScene(zoneById('{Z[0]}'), zoneById('{Z[0]}').scenes[1], true); commit()"); time.sleep(0.2); a = [zone()[0], E(f"tl.free.has('{Z[0]}')")]; E("undo()"); time.sleep(0.2); b = [zone()[0], E(f"tl.free.has('{Z[0]}')"), E(f"zoneById('{Z[0]}')._by")]
+    check("…a scene picked by hand while it plays, undone: the zone is the timeline's again", a == [sc(0, 1), True] and b == [sc(0, 2), False, 'tl'], [a, b])
+    E(f"tlPause(); {T}.loop.mode = 'off'; commit()"); time.sleep(0.2)
+
     # ---------- lanes: the top lane shows over the one under, handing back to it
     E("tlPause()")
     pg.locator(f"#dockBody button[aria-label='Add a lane to {E(f'zoneById({chr(39)}{Z[0]}{chr(39)}).name')}']").click(); time.sleep(0.3)
-    check("+ on a zone's track adds a lane underneath: its clips stay where they were, on the top lane now", E(f"project.timelines[0].lanes['{Z[0]}']") == 2 and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}']").count() == 2
-          and E(f"project.timelines[0].tracks['{Z[0]}'].every(c => c.lane === 1)") and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}'][data-lane='0'] .tlclip").count() == 0)
+    check("+ on a zone's track adds a lane on top: its clips stay where they were, under it", E(f"project.timelines[0].lanes['{Z[0]}']") == 2 and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}']").count() == 2
+          and E(f"project.timelines[0].tracks['{Z[0]}'].every(c => c.lane === 0)") and pg.locator(f"#dockBody .tltrack[data-zone='{Z[0]}'][data-lane='1'] .tlclip").count() == 0)
     E(f"""(() => {{ const zid = '{Z[0]}', s = zoneById(zid).scenes, T = project.timelines[0];
       T.loop.mode = 'off'; T.length = 12; T.tracks[zid] = [newClip(s[0].id, 0, 10, {{ fadeIn: 0, fadeOut: 1, lane: 0 }}), newClip(s[1].id, 3, 3, {{ fadeIn: 1, fadeOut: 1, lane: 1 }})];
       commit(); tlStop(T); }})()"""); time.sleep(0.2)
@@ -207,6 +222,13 @@ try:
     E("setPanelPlace('timeline', 'left')"); time.sleep(0.4)
     check("sent left: a Timeline tab in the left panel, the bottom panel's goes", pg.locator("#leftHost .tlpanel .tltrack").count() == 3 and not pg.locator("#dockTabs [data-tab=timeline]").is_visible())
     E("setPanelPlace('timeline', 'bottom'); setPanelPlace('scenes', 'bottom'); ui.dockTab = 'timeline'; renderDock()"); time.sleep(0.3)
+
+    # ---------- a scene deleted, and a zone
+    said = lambda: pg.locator("#toasts .toast").last.inner_text()
+    clips = lambda zi=0: E(f"(project.timelines[0].tracks['{Z[zi]}'] || []).map(c => c.scene)"); a = clips(); gone = a[0]
+    E(f"deleteScene(project.zones[0], project.zones[0].scenes.find(s => s.id === '{gone}'))"); time.sleep(0.3); b = clips(); t = said(); E("project.fixtures[0].name = 'X'; commit(); undo()"); time.sleep(0.2); c = clips(); E("undo()"); time.sleep(0.2)
+    check("a scene deleted: its clips go with it at once, and it says how many; undone, they are back", b == [x for x in a if x != gone] == c and f"also from {a.count(gone)} clip" in t and clips() == a, [a, b, c, t])
+    E("deleteZone(project.zones[0])"); time.sleep(0.2); b = E("Object.keys(project.timelines[0].tracks)"); E("undo()"); time.sleep(0.2); check("a zone deleted: its track too; undone, it is back", Z[0] not in b and clips() == a, b)
 
     # ---------- files
     saved = json.loads(E("serialize()"))

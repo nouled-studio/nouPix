@@ -10,9 +10,12 @@ at your own controllers (in the Patch tab of the dock) before sending.
 | `02-matrix-wall.json` | Four 32 × 32 panels with snaking rows on two controllers, 28 universes. A second zone over one panel, at opacity 0: raise it to play a checkerboard there. | Project menu > Open project… |
 | `03-rings-and-arcs.json` | Full rings, half-ring arcs drawn both ways, an oval and a ring wired anticlockwise in GRB. | Project menu > Open project… |
 | `04-stage-mixed.json` | Everything together: RGBW strips (GRBW), a curved path, a matrix turned 45°, 16-bit rings (square law, and an S curve at 150 % strength) with trims and dimmer, a locked and disabled spare, gamma 2.2, pixels split across universes, an advanced patch start address, three zones with blend modes, playlists (Evening, and Party that hands back to Evening; the truss alternating on its own). | Project menu > Open project… |
-| `05-facade.svg` | A building front drawn as lines, a circle, an ellipse, rectangles and paths, with names. | Project menu > Import SVG… (or SVG… above the fixture list), then Import |
-| `06-GradientBounce.fs` | A small custom ISF shader with colour, number and on/off controls, commented, to start your own from. | Sources: + Add > ISF shader file (.fs)… |
-| `07-test-clip.webm` | A 6-second 320 × 180 test video with sound, to try trim, loop or once, and sound. | Sources: + Add > Image or video file… |
+| `05-facade.svg` | A building front drawn as lines, a circle, an ellipse, rectangles and paths, with names. | Project menu > Import SVG… (or SVG… under the fixture list), then Import |
+| `06-GradientBounce.fs` | A small custom ISF shader with colour, number and on/off controls, commented, to start your own from. | Sources: the ISF shader tile, at the end of the list |
+| `07-test-clip.webm` | A 6-second 320 × 180 test video with sound, to try trim, loop or once, and sound. | Sources: the Image / video tile, at the end of the list |
+| `08-tunnel-3d.json` | In 3D (beta): a tunnel of ten arches, 900 pixels. Three scenes unroll it, so the bars turn round every arch or run through them; one lights it straight from the front. Fade between them and the light glides from one mapping to the other. | Project menu > Open project…, then the cube on the stage bar |
+| `09-cube-3d.json` | In 3D (beta): a cube of twelve strips in four continuous runs, with a scene from the front, one wrapped round it, one from above and one from the side. Turn Wiring on to see the runs. | The same |
+| `10-dome-3d.json` | In 3D (beta): a geodesic dome of 65 struts, 1,300 pixels in runs over eight outputs, the picture wrapped round it or straight from above. | The same |
 
-The four projects are made by `tests/make_examples.py`, which builds them with the app itself so they stay in
+The projects are made by `tests/make_examples.py`, which builds them with the app itself so they stay in
 the current file format, then opens every example file and checks it (also part of `tests/run_tests.py`).

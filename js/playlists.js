@@ -41,8 +41,7 @@ function playStep(z, i) {
   i = ((i % n) + n) % n;
   const st = pl.steps[i], sc = sceneOfStep(z, st);
   Object.assign(p, { i, start: clockT, done: 0, manual: null, ended: false });
-  if (sc) recallScene(z, sc, stepFade(z, pl, st).v);
-  if (ui.zone === z.id && !z.layers.some(L => L.id === ui.layer)) ui.layer = null;
+  if (sc) autoScene(z, sc, stepFade(z, pl, st).v);
   syncMedia(); saveSoon();
   playlistChanged(z, true);
 }
@@ -70,7 +69,7 @@ function resumePlaylist(z) {
   if (p.manual) {
     p.manual = null;
     const st = pl.steps[p.i], sc = sceneOfStep(z, st);
-    if (sc) { recallScene(z, sc, stepFade(z, pl, st).v); syncMedia(); }
+    if (sc) { autoScene(z, sc, stepFade(z, pl, st).v); syncMedia(); }
     playlistChanged(z, true);
   } else playlistChanged(z);
 }
@@ -133,7 +132,7 @@ function playlistEdited(z, pl, keepId) {
 // by the playlist are not undo steps)
 function playlistChanged(z, scene = false) {
   refreshScenes();
-  if (scene) { renderSrcList(); if ((ui.rightTab === 'content' || ui.tool === 'zone') && ui.zone === z.id && !document.activeElement.closest?.('#rightBody')) renderRight(); }
+  if (scene) { renderSrcList(); refreshContent(z); }
   remoteLiveChanged();
 }
 // What every device needs to show the playlists: for each zone with a current playlist, where it is

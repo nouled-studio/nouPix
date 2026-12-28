@@ -21,8 +21,8 @@
     <input id="projName" class="projname" type="text" aria-label="Project name">
     <div class="tb-group">
       <button class="btn ghost" id="btnFile" type="button">Project ▾</button>
-      <button class="btn ghost icon" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 16 16"><path d="M6 4L2.5 7.5 6 11M3 7.5h6.5a4 4 0 010 8H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button class="btn ghost icon" id="btnRedo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 16 16"><path d="M10 4l3.5 3.5L10 11M13 7.5H6.5a4 4 0 000 8H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="btn ghost icon" id="btnUndo" type="button" title="Undo" aria-label="Undo"><svg viewBox="0 0 16 16"><path d="M6 4L2.5 7.5 6 11M3 7.5h6.5a4 4 0 010 8H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="btn ghost icon" id="btnRedo" type="button" title="Redo" aria-label="Redo"><svg viewBox="0 0 16 16"><path d="M10 4l3.5 3.5L10 11M13 7.5H6.5a4 4 0 000 8H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <div class="spacer"></div>
     <button class="btn ghost icon" id="btnTheme" type="button" aria-label="White interface" aria-pressed="false"></button>
@@ -57,7 +57,7 @@
       </section>
       <section class="sources">
         <div class="grip" id="srcGrip" title="Drag to make the sources taller or shorter; double-click for the usual height"></div>
-        <div class="phead"><h2>Sources</h2><span class="fill"></span><button class="btn sm" id="btnAddSrc" type="button">+ Add</button></div>
+        <div class="phead"><h2>Sources</h2></div>
         <div class="srcfind"><label class="srchbox"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"><circle cx="6.8" cy="6.8" r="4.3"/><path d="M10 10l4 4"/></svg><input id="srcFind" type="search" placeholder="Search" aria-label="Search sources by name or tag"></label><div class="srcfacets" id="srcFacets"></div></div>
         <div class="pbody"><div class="srcgrid" id="srcList"></div></div>
       </section>
@@ -68,21 +68,25 @@
         <div class="stagebar">
           <button class="btn sm icon" id="btnLeft" type="button" data-tip="Fixtures and sources · Shift H|Shows or hides the left panel, for more room on the stage." aria-label="Show or hide the left panel"></button>
           <span class="vsep"></span>
-          <label class="vt" data-tip="Content|What plays, shown behind the fixtures. Off: only the LEDs’ light. The slider mixes between the two."><input type="checkbox" id="vContent" aria-label="Content"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13"/><path d="M9 2.5v13"/><path d="M2.5 12.5l2.5-3 2 2 2-2.5"/><circle cx="5.6" cy="5.8" r="1" fill="currentColor" stroke="none"/><g fill="currentColor" stroke="none"><circle cx="12.25" cy="5.5" r="1.25"/><circle cx="12.25" cy="9" r="1.25"/><circle cx="12.25" cy="12.5" r="1.25"/></g></svg></label>
-          <input type="range" id="vContentOp" min="0" max="1" step="0.05" aria-label="Content opacity" data-tip="Content opacity|How strongly the content shows behind the fixtures.">
+          <div class="views" id="views" role="group" aria-label="What the stage shows"><button type="button" data-view="2d" aria-label="2D" data-tip="2D|The canvas: what plays, and where each fixture takes it."><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13"/></svg></button><button type="button" data-view="both" aria-label="2D and 3D" data-tip="2D and 3D|Side by side. Drag the line between them to give one more room."><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13"/><path d="M9 2.5v13"/></svg></button><button type="button" data-view="3d" aria-label="3D (beta)" data-tip="3D (beta)|Your rig in space. The 3D is new: try it on your lights before a show, and tell us on GitHub what you miss."><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9 1.9l6.1 3.5v7.2L9 16.1l-6.1-3.5V5.4z"/><path d="M2.9 5.4L9 9l6.1-3.6M9 9v7.1"/></svg><sup id="v3dBeta" aria-hidden="true">β</sup></button></div>
           <span class="vsep"></span>
-          <label class="vt" data-tip="Guide|Your layout image over the canvas, to trace fixtures on. Load it and set its opacity in Settings → Stage."><input type="checkbox" id="vGuide" aria-label="Guide image"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13" stroke-dasharray="2 1.6"/><path d="M5.5 12.5l7-7M10 5.5h2.5V8"/></svg></label>
-          <label class="vt" data-tip="Grid|Lines over the canvas. Their spacing is in Settings → Stage."><input type="checkbox" id="vGrid" aria-label="Grid"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 6.5h13M2.5 11.5h13M6.5 2.5v13M11.5 2.5v13"/></svg></label>
+          <label class="vt only2d" data-tip="Content|What plays, shown behind the fixtures. Off: only the LEDs’ light. The slider mixes between the two."><input type="checkbox" id="vContent" aria-label="Content"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13"/><path d="M9 2.5v13"/><path d="M2.5 12.5l2.5-3 2 2 2-2.5"/><circle cx="5.6" cy="5.8" r="1" fill="currentColor" stroke="none"/><g fill="currentColor" stroke="none"><circle cx="12.25" cy="5.5" r="1.25"/><circle cx="12.25" cy="9" r="1.25"/><circle cx="12.25" cy="12.5" r="1.25"/></g></svg></label>
+          <input type="range" id="vContentOp" class="only2d" min="0" max="1" step="0.05" aria-label="Content opacity" data-tip="Content opacity|How strongly the content shows behind the fixtures.">
+          <span class="vsep only2d"></span>
+          <label class="vt only2d" data-tip="Guide|Your layout image over the canvas, to trace fixtures on. Load it and set its opacity in Settings → Canvas."><input type="checkbox" id="vGuide" aria-label="Guide image"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="13" height="13" stroke-dasharray="2 1.6"/><path d="M5.5 12.5l7-7M10 5.5h2.5V8"/></svg></label>
+          <label class="vt only2d" data-tip="Grid|Lines over the canvas. Their spacing is in Settings → Canvas."><input type="checkbox" id="vGrid" aria-label="Grid"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 6.5h13M2.5 11.5h13M6.5 2.5v13M11.5 2.5v13"/></svg></label>
           <label class="vt" data-tip="Snap · G|Fixtures and points jump to the grid as you move them. Hold Alt to place them freely."><input type="checkbox" id="vSnap" aria-label="Snap to grid"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 4.5v5a4.5 4.5 0 009 0v-5"/><path d="M3.5 2.5h3v2.5h-3zM11.5 2.5h3v2.5h-3z" fill="currentColor" stroke="none"/></svg></label>
           <label class="vt" data-tip="Labels|Each fixture’s name on the stage."><input type="checkbox" id="vLabels" aria-label="Labels"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4.5h8.5l4.5 4.5-4.5 4.5H2.5z"/><circle cx="6" cy="9" r="1.2" fill="currentColor" stroke="none"/></svg></label>
           <label class="vt" data-tip="Wiring|Where each fixture’s data starts, which way it runs, and the cable between fixtures on one output."><input type="checkbox" id="vWiring" aria-label="Wiring"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 14.5L8 10h3l3.5-5.5"/><path d="M11.5 4.5h3v3"/><circle cx="3.5" cy="14.5" r="1.6" fill="currentColor" stroke="none"/></svg></label>
-          <label class="vt" data-tip="Zones|The zones’ outlines and names. The Zone tool (Z) shows them anyway."><input type="checkbox" id="vZones" aria-label="Zones"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="9" height="8" stroke-dasharray="2 1.6"/><rect x="6.5" y="7.5" width="9" height="8"/></svg></label>
+          <label class="vt only2d" data-tip="Zones|The zones’ outlines and names. The Zone tool (Z) shows them anyway."><input type="checkbox" id="vZones" aria-label="Zones"><svg viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="9" height="8" stroke-dasharray="2 1.6"/><rect x="6.5" y="7.5" width="9" height="8"/></svg></label>
           <span class="zoom" id="zoomLbl">100%</span>
           <button class="gbtn" id="btnFit" type="button" aria-label="Fit" data-tip="Fit · F|Shows the whole canvas."><svg class="li" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5"/><rect x="5.5" y="5.5" width="5" height="5"/></svg></button>
           <button class="btn sm icon" id="btnRight" type="button" data-tip="Side panel · H|Shows or hides the Inspector, Content and Settings." aria-label="Show or hide the right panel"></button>
         </div>
         <div class="stage" id="stage">
-          <canvas id="view"></canvas>
+          <div class="pane" id="pane"><canvas id="view"></canvas></div>
+          <div class="pane" id="pane3"><canvas id="view3"></canvas></div>
+          <div class="panegrip" id="paneGrip" data-tip="Drag|Gives one view more room. Double-click: half each."></div>
           <div class="rail" id="rail">
             <button type="button" data-tool="select" data-key="V" title="Select / move (V)" aria-label="Select tool"><svg viewBox="0 0 18 18"><path d="M4 2.5l10 6.2-4.4 1 2.6 4.8-1.9 1-2.6-4.8L4.5 14z" fill="currentColor"/></svg></button>
             <hr>
@@ -95,6 +99,7 @@
             <hr>
             <button type="button" data-tool="zone" data-key="Z" title="Zones: draw, move and resize them (Z)" aria-label="Zone tool"><svg viewBox="0 0 18 18"><rect x="2.5" y="3.5" width="13" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/><rect x="1" y="2" width="3" height="3" fill="currentColor"/><rect x="14" y="13" width="3" height="3" fill="currentColor"/></svg></button>
           </div>
+          <div class="views3" id="views3" role="group" aria-label="Point of view" hidden></div>
           <div class="hint" id="hint" hidden></div>
         </div>
       </div>
@@ -128,7 +133,7 @@
     </aside>
   </div>
 
-  <footer class="statusbar"><span id="status"></span><span class="pill" id="bridgePill" title="" hidden><span class="dot"></span><span id="bridgeText"></span></span></footer>
+  <footer class="statusbar"><button class="slowbtn" id="slowBtn" type="button" hidden>Running slow…</button><span id="status"></span><span class="pill" id="bridgePill" title="" hidden><span class="dot"></span><span id="bridgeText"></span></span></footer>
 </div>
 <div class="toasts" id="toasts"></div>
 <input type="file" id="fileOpen" class="hide-file" accept=".noupix,.noupixpkg,.json,application/json" tabindex="-1" aria-hidden="true">
@@ -136,6 +141,7 @@
 <input type="file" id="fileMedia" class="hide-file" accept=".mp4,.m4v,.mov,.webm,.mkv,.ogv,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,image/*,video/*" tabindex="-1" aria-hidden="true">
 <input type="file" id="fileSvg" class="hide-file" accept=".svg,image/svg+xml" tabindex="-1" aria-hidden="true">
 <input type="file" id="fileMad" class="hide-file" accept=".mad,.zip" tabindex="-1" aria-hidden="true">
+<input type="file" id="file3d" class="hide-file" accept=".obj,.stl,.gltf,.glb,.dxf,.csv" tabindex="-1" aria-hidden="true">
 <input type="file" id="fileGuide" class="hide-file" accept="image/*,.svg" tabindex="-1" aria-hidden="true">
 <script src="js/vendor/isf.js"></script>
 <script src="js/builtins.js"></script>
@@ -143,6 +149,9 @@
 <script src="js/model.js"></script>
 <script src="js/macros.js"></script>
 <script src="js/geometry.js"></script>
+<script src="js/space.js"></script>
+<script src="js/unroll.js"></script>
+<script src="js/shapes.js"></script>
 <script src="js/patch.js"></script>
 <script src="js/sources.js"></script>
 <script src="js/render.js"></script>
@@ -163,6 +172,8 @@
 <script src="js/ui-forms.js"></script>
 <script src="js/ui-color.js"></script>
 <script src="js/ui-stage.js"></script>
+<script src="js/ui-3d.js"></script>
+<script src="js/ui-draw3.js"></script>
 <script src="js/ui-lists.js"></script>
 <script src="js/ui-inspector.js"></script>
 <script src="js/ui-dock.js"></script>
@@ -171,6 +182,9 @@
 <script src="js/ui-timeline.js"></script>
 <script src="js/ui-menus.js"></script>
 <script src="js/madmapper.js"></script>
+<script src="js/solids.js"></script>
+<script src="js/import3d.js"></script>
+<script src="js/pixelcsv.js"></script>
 <script src="js/ui-remote.js"></script>
 <script src="js/ui-midi.js"></script>
 <script src="js/ui-bay.js"></script>

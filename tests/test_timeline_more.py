@@ -207,7 +207,9 @@ try:
     pg.locator(".menu button:has-text('Delete')").click(); time.sleep(0.3)
     check("its menu deletes it", len(E(f"{T}.markers")) == 1)
     rep = E(f"(() => {{ const p = JSON.parse(serialize()); p.timelines[0].markers.push({{ t: 999, name: 5 }}, {{ t: 'x' }}, 'y', {{ t: 2, name: 'Intro', color: 'red' }}); return hydrate(p).timelines[0].markers.map(m => [m.t, m.name, m.color]); }})()")
-    check("files keep the markers, repaired (in the timeline, a name, a known colour)", rep[0] == [2, "Intro", ""] and rep[-1][0] == 60 and len(rep) == 3, rep)
+    check("files keep the markers, repaired (a name, a known colour)", rep[0] == [2, "Intro", ""] and rep[-1] == [999, "", ""] and len(rep) == 3, rep)
+    r = E(f"(() => {{ const T = {T}, len = T.length, n = () => $$('#dockBody .tlflag').length; addMarker(T, 40, 'Late'); const a = n(); T.length = 30; commit({{ lists: false }}); refreshTimeline(); const b = n(), kept = hydrate(JSON.parse(serialize())).timelines[0].markers.some(m => m.name === 'Late' && m.t === 40); T.length = len; T.markers = T.markers.filter(m => m.name !== 'Late'); commit({{ lists: false }}); refreshTimeline(); return [a - b, kept]; }})()")
+    check("one past the end of a timeline made shorter isn't shown, and is still there, in its file too, when it is longer again", r == [1, True], r)
 
     # ---------- the audio folded, the height, Fit
     h0 = pg.locator("#dockBody .tlaudio").bounding_box()["height"]

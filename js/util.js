@@ -61,10 +61,12 @@ let uiDoc = document;
 function watchDoc(d) { for (const t of ['pointerdown', 'keydown', 'focusin']) d.addEventListener(t, () => { uiDoc = d; }, true); }
 const uiDocNow = () => (uiDoc !== document && uiDoc.defaultView && !uiDoc.defaultView.closed ? uiDoc : document);
 watchDoc(document);
-function toast(msg, kind = '') {
-  const t = h('div', { class: 'toast ' + kind, role: 'status' }, msg);
-  ($('#toasts', uiDocNow()) || $('#toasts')).append(t);
-  setTimeout(() => t.remove(), kind === 'err' ? 6000 : 3200);
+function toast(msg, kind = '', ms = kind === 'err' ? 6000 : 3200) {
+  const t = h('div', { class: 'toast ' + kind, role: 'status' }, msg), box = $('#toasts', uiDocNow()) || $('#toasts');
+  const again = $$('.toast', box).find(o => o.textContent === t.textContent);   // said again: in its place, not one over the other
+  if (again) again.replaceWith(t); else box.append(t);
+  setTimeout(() => t.remove(), ms);
+  return t;
 }
 function debounce(fn, ms) { let id; return (...a) => { clearTimeout(id); id = setTimeout(() => fn(...a), ms); }; }
 // An error in one part of a frame (a shader, the stage) must not stop the output or the stage: it is logged once
@@ -74,6 +76,13 @@ function report(where, e) {
   if (reported.has(key)) return;
   reported.add(key);
   console.error('nouPix, ' + key, e);
+}
+// A file's text, whatever saved it: UTF-16 (it says so at its start), UTF-8, or what Windows wrote before (a DXF, a CSV)
+function fileText(buf) {
+  const b = new Uint8Array(buf), as = (kind, o) => new TextDecoder(kind, o).decode(b);   // (drops the mark at the start)
+  if (b[0] === 0xff && b[1] === 0xfe) return as('utf-16le');
+  if (b[0] === 0xfe && b[1] === 0xff) return as('utf-16be');
+  try { return as('utf-8', { fatal: true }); } catch (e) { return as('windows-1252'); }
 }
 function download(name, text, type = 'application/json') {
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
@@ -140,6 +149,7 @@ const ICONS = {
   isf: '<svg viewBox="0 0 16 16"><path d="M5 4L2 8l3 4M11 4l3 4-3 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   image: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 12l3.5-4 2.5 3 1.5-1.5L13 12" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
   video: '<svg viewBox="0 0 16 16"><rect x="2" y="3.5" width="12" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 6v4l3.5-2z" fill="currentColor"/></svg>',
+  media: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><rect x="1.5" y="2.5" width="13" height="11" stroke-width="1.3"/><path d="M2 11.5l3-3.5 2.2 2.4" stroke-width="1.2"/><path d="M8.2 5.6v5l4.1-2.5z" fill="currentColor" stroke="none"/></svg>',
   screen: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 14h4M8 11v3" stroke="currentColor" stroke-width="1.4"/></svg>',
   camera: '<svg viewBox="0 0 16 16"><rect x="1.5" y="4.5" width="9.5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M11 7l3.5-2v6L11 9z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   capture: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 5.5v4M6.3 8L8 9.7 9.7 8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 13.5h6" stroke="currentColor" stroke-width="1.4"/></svg>',
@@ -179,7 +189,10 @@ const icon = name => svgEl(ICONS[name]);
 // Project files can be older, partial or edited by hand. Missing or unreadable values get their defaults,
 // so the file opens instead of stopping the app; complete files come through unchanged.
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
-const isId = v => (typeof v === 'string' && v !== '') || (typeof v === 'number' && isFinite(v));
+// (an id is a key in tables too: never the name of what every object has, 'constructor')
+const isId = v => (typeof v === 'string' && v !== '' && !(v in {})) || (typeof v === 'number' && isFinite(v));
+// a word that names something in a table (nor that)
+const isOneOf = (table, k) => typeof k === 'string' && Object.hasOwn(table, k);
 // a finite number, or a string holding one; anything else gets the default
 const numOr = (v, d) => (typeof v === 'number' ? (isFinite(v) ? v : d) : typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : d);
 
@@ -194,6 +207,9 @@ const replacer = (k, v) => (k.startsWith('_') ? undefined : v);
 // With one whole group selected, its fixtures are lined up with each other. Otherwise each whole group in the
 // selection moves as one block (a block holding a locked fixture stays put), and the other fixtures one by one.
 const r3 = v => Math.round(v * 1000) / 1000;
+// Points in space, [x, y, z]: to, the one k of the way from a to b
+const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2]), to: (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], unit: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, far: (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) };
 const fmtDur = d => !isFinite(d) ? 'live' : `${Math.floor(d / 60)}:${(d % 60).toFixed(1).padStart(4, '0')}`;
 
 /* ---------- keys ---------- */

@@ -96,7 +96,7 @@ try:
 
     # ---------- on the wire
     t0 = time.time(); time.sleep(2.5)
-    fr = wait(lambda: rx.frame(t0))
+    fr = wait(lambda: rx.frame(t0)); wait(lambda: len(rx.since(t0)) > 10)   # (a busy computer sends fewer)
     check("DDP goes out to the controller's port 4048", fr is not None and len(rx.since(t0)) > 10, len(rx.since(t0)))
     check("its two outputs as one run from channel 0, none skipped: 10 red pixels, then 10 blue", fr and fr["run"] == bytes([255, 0, 0] * 10 + [0, 0, 255] * 10), fr and fr["run"].hex())
     check("only the channels used (60), in one packet with push, RGB, to the display", fr and len(fr["packets"]) == 1 and fr["packets"][0]["offset"] == 0

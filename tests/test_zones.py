@@ -54,7 +54,7 @@ with sync_playwright() as p:
       const t0 = olm.clockT; while (olm.clockT - t0 < 0.7) await wait(20);
       const mid = col();
       olm.goScene(B, B.scenes[0], true);
-      const c0 = olm.clockT; while (olm.clockT - c0 < 0.1) await wait(20);
+      const c0 = olm.clockT, f0 = frameIndex; while (olm.clockT - c0 < 0.1 || frameIndex < f0 + 3) await wait(20);   // (the colours come a frame later, however slow the frames are)
       const afterCut = col(), stillFading = !!A._fade;
       while (A._fade) await wait(40);
       await wait(150);
@@ -114,7 +114,9 @@ with sync_playwright() as p:
     thumbs = pg.evaluate("[...document.querySelectorAll('#srcList .tile canvas')].map(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s > 0; })")
     n_builtin = pg.evaluate("BUILTINS.length")
     check("every built-in source has a thumbnail", len(thumbs) == n_builtin and all(thumbs), (sum(thumbs), n_builtin))
-    pg.hover("#srcList .tile >> nth=1"); s1 = sig("#srcList .tile:nth-child(2) canvas"); time.sleep(0.8); s2 = sig("#srcList .tile:nth-child(2) canvas")
+    pg.evaluate("document.querySelectorAll('#srcList .tile:not(.newin)')[1].id = 'second'")   # (the first, Solid color, stands still)
+    pg.hover("#second"); s1 = s2 = sig("#second canvas"); t0 = time.time()
+    while s2 == s1 and time.time() - t0 < 6: time.sleep(0.2); s2 = sig("#second canvas")   # (a busy computer draws it later)
     check("thumbnail plays while hovered", s1 != s2, (s1, s2))
     pg.mouse.move(700, 300); time.sleep(0.5)
     pg.click("#rightTabs button[data-tab=content]"); time.sleep(0.8)

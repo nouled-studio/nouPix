@@ -168,12 +168,22 @@ const speedMax = inp => Math.max(Math.abs(inp.MIN ?? 0), Math.abs(inp.MAX ?? 1))
 // faster, so a value stored before plays exactly as it did (it just reads as a third of the slider).
 const SPEED_BOOST = 3;
 const speedTop = inp => speedMax(inp) * SPEED_BOOST;
+// A number an effect only takes whole (blobs, arms, steps: floor(count + 0.5) wherever it uses it): its slider goes by ones
+function takesWhole(src, inp) {
+  const code = sourceCode(src).replace(/^\s*\/\*[\s\S]*?\*\//, ''), all = code.match(new RegExp(`\\b${inp.NAME}\\b`, 'g')) || [];
+  return all.length > 0 && (code.match(new RegExp(`\\bfloor\\(\\s*${inp.NAME}\\s*(\\+\\s*0?\\.5\\s*)?\\)`, 'g')) || []).length === all.length;
+}
 // A float called speed that the shader multiplies with TIME (every built-in one does)
 const isSpeedInput = (src, inp, code = sourceCode(src)) => inp.TYPE === 'float' && /^speed$/i.test(inp.NAME) && (!!src.builtin || SPEED_USE.test(code));
 const speedClocks = new Map();   // layer id | source id -> { tau, t }
+// While what a zone fades out from is drawn (renderOut, render.js): its own clocks, as what comes in may be the same effect at another
+// speed, and whether it follows the macros
+let goingOut = null;
+const clocksNow = layers => new Map([...speedClocks].filter(([k]) => layers.some(L => k.startsWith(L.id + '|'))).map(([k, c]) => [k, Object.assign({}, c)]));
 function speedTime(key, rate) {
-  let c = speedClocks.get(key);
-  if (!c) speedClocks.set(key, c = { tau: clockT * rate, t: clockT });
+  const clocks = goingOut ? goingOut.clocks : speedClocks;
+  let c = clocks.get(key);
+  if (!c) clocks.set(key, c = { tau: clockT * rate, t: clockT });
   else { if (clockT > c.t) c.tau += (clockT - c.t) * rate; c.t = clockT; }
   return c.tau;
 }
@@ -184,7 +194,7 @@ function applyParams(rt, L, src) {
   layerTime = null;
   // the macros, on a layer (not on a thumbnail); a control that follows Speed runs at its rate
   // (only on a zone playing a stored scene)
-  const M = macrosOf(drawZone), roles = L.id != null && (drawZone ? zoneFollows(drawZone) : true) && macroRolesOf(src, rt), rate = inp => (roles && roles[inp.NAME] === 'speed' ? M.speed.v : 1);
+  const M = macrosOf(drawZone), roles = L.id != null && (goingOut ? goingOut.follows : drawZone ? zoneFollows(drawZone) : true) && macroRolesOf(src, rt), rate = inp => (roles && roles[inp.NAME] === 'speed' ? M.speed.v : 1);
   // the music's inputs (tempo.js), real on a layer, made up on a thumbnail
   const band = rt.bandIn ? numOr(paramValue(L, src, rt.bandIn), 0) : 0;
   for (const inp of rt.audio || []) { try { rt.R.setValue(inp.NAME, audioInputValue(inp.NAME, L.id == null ? (isfTime ?? clockT) : null, isfTime != null, band)); } catch (e) { /* not used */ } }
@@ -213,6 +223,12 @@ function applyParams(rt, L, src) {
     try { rt.R.setValue(name, ph); } catch (e) { /* not used */ }
   }
 }
+// How big a picture of pw × ph is drawn in w × h: stretched to it, filling it, or all of it inside
+function fitted(fit, pw, ph, w, h) {
+  if (fit === 'stretch') return [w, h];
+  const s = (fit === 'fill' ? Math.max : Math.min)(w / pw, h / ph);
+  return [pw * s, ph * s];
+}
 function drawMedia(src, w, h) {
   const top = mediaCanvas.height - h;
   mctx.clearRect(0, top, w, h);
@@ -222,11 +238,7 @@ function drawMedia(src, w, h) {
   if (isDeviceSource(src)) return drawProcessed(el, src, w, h, top);   // a camera or video input, through its processing
   const iw = el.videoWidth || el.naturalWidth || el.width, ih = el.videoHeight || el.naturalHeight || el.height;   // a video, an image, or a stream's canvas
   if (!iw || !ih) return false;
-  let dw = w, dh = h;
-  if (src.fit !== 'stretch') {
-    const s = src.fit === 'fill' ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
-    dw = iw * s; dh = ih * s;
-  }
+  const [dw, dh] = fitted(src.fit, iw, ih, w, h);
   mctx.save(); mctx.beginPath(); mctx.rect(0, top, w, h); mctx.clip();
   let ok = true;
   try { mctx.drawImage(el, (w - dw) / 2, top + (h - dh) / 2, dw, dh); } catch (e) { ok = false; }
@@ -239,10 +251,10 @@ let drawZone = null;
 function renderSource(src, L, w, h, z) {
   if (!src) return null;
   alphaDraw = null;
-  if (src.kind === 'chase') return drawChase(src, L, w, h, z, null) ? mediaCanvas : null;
+  if (src.kind === 'chase') return drawChase(src, L, w, h, z, null);   // tempo.js
   if (src.kind === 'ambilight') { const ok = drawAmbilight(src, L, w, h, z, null); alphaDraw = null; return ok ? mediaCanvas : null; }   // videoin.js
   if (src.kind === 'paint') return drawPaint(src, L, w, h, z, null) ? mediaCanvas : null;   // paint.js
-  if (src.kind === 'fxcolor') return drawFxColors(src, L, w, h, z, null) ? mediaCanvas : null;   // tempo.js
+  if (src.kind === 'fxcolor') return drawFxColors(src, L, w, h, z, null);
   if (src.kind === 'isf') {
     const rt = runtimeOf(src);
     if (!rt.R) return null;
@@ -263,7 +275,7 @@ function renderSource(src, L, w, h, z) {
 function syncMedia() {
   loadLibraryMedia();
   const used = new Set();
-  for (const z of project.zones) for (const L of z.layers.concat(z._fade && z._fade.from || [])) if (L.on && L.src) used.add(L.src);
+  for (const z of project.zones) for (const L of z.layers.concat(z._fade ? z._fade.from.flatMap(o => o.layers) : [])) if (L.on && L.src) used.add(L.src);
   ambiUses(used);      // the pictures Ambilights follow play as if shown
   syncDevices(used);   // cameras and video inputs open while shown (videoin.js)
   for (const [id, el] of mediaEls) {
@@ -410,15 +422,15 @@ function drawThumb(src, still) {
       isfTime = null;
       img = glCanvas;
     }
-  } else if (src.kind === 'chase') { drawChase(src, { params: {} }, THUMB, THUMB, null, still ? 1.08 : clockT * 2); img = mediaCanvas; }
+  } else if (src.kind === 'chase') img = drawChase(src, { params: {} }, THUMB, THUMB, null, still ? 1.08 : clockT * 2);
   else if (src.kind === 'ambilight') { drawAmbilight(src, { params: {} }, THUMB, THUMB, null, still ? 1 : clockT); img = mediaCanvas; }
   else if (src.kind === 'paint') { drawPaint(src, { params: {} }, THUMB, THUMB, null, 0); img = mediaCanvas; }
-  else if (src.kind === 'fxcolor') { drawFxColors(src, { params: {} }, THUMB, THUMB, null, 0); img = mediaCanvas; }
+  else if (src.kind === 'fxcolor') img = drawFxColors(src, { params: {} }, THUMB, THUMB, null, 0);
   else if (drawMedia(src, THUMB, THUMB)) img = mediaCanvas;
   c._stale = !img && src.kind !== 'isf' && mediaEls.has(src.id); // media still loading: try again next frame
   if (!img) return;
   const x = c.getContext('2d');
-  x.clearRect(0, 0, THUMB, THUMB);
+  x.fillStyle = '#000'; x.fillRect(0, 0, THUMB, THUMB);   // dark where the content is see-through, not the tile's icon
   x.drawImage(img, 0, img.height - THUMB, THUMB, THUMB, 0, 0, THUMB, THUMB);
 }
 function updateThumbs() {

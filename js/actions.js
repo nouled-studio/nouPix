@@ -69,6 +69,8 @@ function zoneAbove(i) {
 function addZone(rect) {
   const z = newZone(Object.assign({ name: nextZoneName() }, rect));
   z.macros = fixMacros(project.macros);   // its macros start as All zones' are now
+  const from = selZone();
+  if (from && mapped(from)) { setSpaceOf(z, from.space); if (from.view) z.view = { ...from.view }; }   // and its mapping as the zone's it was added from
   clampZone(z);
   project.zones.unshift(z);
   ui.zone = z.id; ui.layer = null;
@@ -107,11 +109,12 @@ function duplicateZone(z) {
 function deleteZone(z) {
   if (!z) return;
   project.zones = project.zones.filter(x => x !== z);
-  keepGoneMacros(z);   // an undo brings it back with its macros where they were
+  dropZone(z);
+  keepGoneZone(z);   // an undo brings it back with what plays there and its macros as they were
   if (mixer.ok) mixer.prune(new Set(project.zones.map(x => x.id)));
   if (ui.zone === z.id) { ui.zone = null; ui.layer = null; }
   syncMedia(); commit(); renderRight(); renderSrcList();
-  toast(`${z.name} deleted. Ctrl Z brings it back.`);
+  toast(`${z.name} deleted. ${MOD}Z brings it back.`);
 }
 // The opacity of a zone is its master. Every slider for it (Content tab, Scenes tab, Inspector) stays in step. On the
 // X-Fader's zones it is the most the zone reaches: the fader mixes within it (zoneLevel).
@@ -163,23 +166,22 @@ function setXfadeOn(on) {
   commit(); renderRight();
   if (on) xfFitAdvice();
 }
+// Zones over the whole canvas
+function coverCanvas(...zs) {
+  for (const z of zs) Object.assign(z, { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH });
+  commit(); renderRight();
+}
 // The crossfader works best when A and B both cover the whole canvas, so each lights every fixture: if they don't,
 // say so, with a way to do it now
 function xfFitAdvice() {
   const p = xfZones(), s = project.settings;
   const part = p && p.filter(z => z.x !== 0 || z.y !== 0 || z.w !== s.compW || z.h !== s.compH);
   if (!part || !part.length) return;
-  const close = () => bg.remove();
-  const fill = () => { close(); for (const z of p) Object.assign(z, { x: 0, y: 0, w: s.compW, h: s.compH }); commit(); renderRight(); toast(`${p[0].name} and ${p[1].name} cover the whole canvas. ${MOD}Z undoes.`); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'X-Fader' },
-      h('header', null, 'X-Fader'),
-      h('div', { class: 'mb' },
-        h('p', null, 'The X-Fader mixes two zones with one fader: A on the left, B on the right. Live, it fades from one look to the next (a DJ set, a concert).'),
-        h('p', null, `Make ${p[0].name} (A) and ${p[1].name} (B) full size, so the fade reaches every light?`)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Not now'),
-        mappingLocked() ? null : h('button', { class: 'btn primary', type: 'button', onclick: fill }, 'Make both full size'))));
-  uiDocNow().body.append(bg);   // in the window it was asked for from
+  const fill = () => { coverCanvas(...p); toast(`${p[0].name} and ${p[1].name} cover the whole canvas. ${MOD}Z undoes.`); };
+  openBox('X-Fader', [
+    h('p', null, 'The X-Fader mixes two zones with one fader: A on the left, B on the right. Live, it fades from one look to the next (a DJ set, a concert).'),
+    h('p', null, `Make ${p[0].name} (A) and ${p[1].name} (B) full size, so the fade reaches every light?`)],
+  [['Not now'], !mappingLocked() && ['Make both full size', fill, 'main']]);
 }
 // How it fades: mix, dip or cut (XF_MODES)
 function setXfadeMode(mode) {
@@ -208,8 +210,8 @@ function fixturesInZone(z) {
   const out = [];
   let px = 0;
   for (const f of project.fixtures) {
-    const P = f._pts; let k = 0;
-    if (P) for (let i = 0; i < P.length; i += 2) if (P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) k++;
+    let k = 0;
+    eachIn(z, f, () => k++);
     if (k) { out.push(f); px += k; }
   }
   return { list: out, px };
@@ -288,6 +290,8 @@ function deleteSel() {
   markGeom(); markPatch(); computeBB();
   commit(); renderRight();
 }
+// How far a copy moves in space for so much to the right and down on the canvas: in the 3D to the right and the front, staying as high as it is
+const aside3 = (dx, dy) => (in3d() ? [dx, 0, dy] : [dx, -dy, 0]);
 // A whole group is copied as a new group. A fixture of a group copied on its own joins that group.
 // When the originals are on one output, the copies go on it after the fixtures already there, while they fit
 // (one that doesn't fit is left unpatched). When the originals are spread over several outputs, the copies are
@@ -304,6 +308,8 @@ function duplicateSel() {
       g.id = uid(); g.name = nextCopyName(f.name, names); names.add(g.name); g.locked = false; delete g.addr;
       if (ng) g.group = ng.id;
       moveFixture(g, JSON.parse(JSON.stringify(g)), off, off);
+      const K = in3d() ? null : eyeOn(f);
+      if (has3(g)) move3(g, K ? alongEye(K, off * K.s, off * K.s) : aside3(off, off));   // a copy placed in space moves as far there
       project.fixtures.push(g); out.push(g.id); pairs.push([f._patch, g]);
     }
   }
@@ -371,9 +377,9 @@ function setFixtureGroup(f, gid) {
 }
 function toggleIdentify() { toggleHighlight(); }
 function nudge(dx, dy) {
-  const sel = selected().filter(f => !f.locked);
+  const sel = movable();
   if (!sel.length) return;
-  for (const f of sel) moveFixture(f, snapshotGeom(f), dx, dy);
+  for (const f of sel) { const K = eyeOn(f), k = K ? K.s : 1; moveBy(f, snapshotGeom(f), K, dx * k, dy * k); }   // (through an eye, so much in space)
   markGeom(); syncInspector(); commitSoft();
 }
 
@@ -384,16 +390,24 @@ function boxAround(bs) {
   return o;
 }
 const boxOf = list => boxAround(list.map(fixtureBounds));
+// What is arranged, each where the canvas shows it: single fixtures and whole groups (of one group, its fixtures). Where a mapping bends
+// the picture they can't be (movable: a window says so)
 function arrangeUnits(sel = selected()) {
   const lists = wholeGroup(sel) ? sel.map(f => [f]) : selUnits(sel).map(u => u.list);
-  return lists.map(list => ({ list, locked: list.some(f => f.locked), b: boxOf(list) }));
+  return lists.map(list => ({ list, locked: list.some(f => f.locked), held: !list.every(byHand), b: boxAround(list.map(shownBox)) }));
 }
-const shiftUnit = (u, dx, dy) => u.list.forEach(f => shiftFixture(f, dx, dy));
+function freeUnits() { arrive2(); return movable().length ? arrangeUnits().filter(u => !u.locked && !u.held) : []; }
+const shiftUnit = (u, dx, dy) => { if (dx || dy) u.list.forEach(f => { const K = eyeOn(f); if (K) moveBy(f, keep3(f), K, dx, dy); else shiftFixture(f, dx, dy); }); };
 const arranged = () => { markGeom(); commit(); syncInspector(); };
+// What one alone is aligned with, and all are centred in: the canvas, or, where Flat shows them, all it shows there, which fills its zone
+function roomOf(units) {
+  const K = eyeOn(units[0].list[0]);
+  return K ? boxAround(project.fixtures.filter(f => eyeOn(f) === K).map(shownBox)) : { x0: 0, y0: 0, x1: project.settings.compW, y1: project.settings.compH };
+}
 function alignSel(edge) { // l, cx, r: left edges, centres, right edges; t, cy, b likewise vertically
-  const units = arrangeUnits(), free = units.filter(u => !u.locked);
+  const free = freeUnits(), units = arrangeUnits();
   if (!free.length) return;
-  const box = units.length > 1 ? boxAround(units.map(u => u.b)) : { x0: 0, y0: 0, x1: project.settings.compW, y1: project.settings.compH };
+  const box = units.length > 1 ? boxAround(units.map(u => u.b)) : roomOf(units);
   for (const u of free) {
     const b = u.b;
     const dx = { l: box.x0 - b.x0, cx: (box.x0 + box.x1 - b.x0 - b.x1) / 2, r: box.x1 - b.x1 }[edge] || 0;
@@ -404,7 +418,7 @@ function alignSel(edge) { // l, cx, r: left edges, centres, right edges; t, cy, 
 }
 // The first and last stay; the ones between get the same spacing between centres
 function distributeSel(axis) {
-  const free = arrangeUnits().filter(u => !u.locked);
+  const free = freeUnits();
   if (free.length < 3) return;
   const mid = b => (axis === 'x' ? b.x0 + b.x1 : b.y0 + b.y1) / 2;
   const items = free.map(u => ({ u, c: mid(u.b) })).sort((a, b) => a.c - b.c);
@@ -414,52 +428,59 @@ function distributeSel(axis) {
 }
 // Move the selection as a group, so that together they sit in the middle of the canvas
 function centreSel() {
-  const free = arrangeUnits().filter(u => !u.locked);
+  const free = freeUnits();
   if (!free.length) return;
-  const b = boxAround(free.map(u => u.b)), dx = project.settings.compW / 2 - (b.x0 + b.x1) / 2, dy = project.settings.compH / 2 - (b.y0 + b.y1) / 2;
+  const b = boxAround(free.map(u => u.b)), R = roomOf(free), dx = (R.x0 + R.x1 - b.x0 - b.x1) / 2, dy = (R.y0 + R.y1 - b.y0 - b.y1) / 2;
   free.forEach(u => shiftUnit(u, dx, dy));
   arranged();
 }
 // Several fixtures selected have a frame that turns with them: a whole group keeps its angle (in the project),
 // any other selection until the selection changes. Locked fixtures stay where they are.
-const rotatable = () => selected().filter(f => !f.locked);
-const selKey = list => list.map(f => f.id).sort().join(',');
+const rotatable = () => selected().filter(f => !f.locked && byHand(f));   // (nor where a mapping bends the picture)
+// The same for what moves and turns them at once: when a mapping holds all of them, a window says so
+const movable = () => { const list = rotatable(), held = !list.length && selected().find(f => !f.locked); if (held) placedAsk(placedBy(held)); return list; };
+const selKey = list => { const K = list.map(eyeOn).find(Boolean); return list.map(f => f.id).sort().join(',') + (K ? `|${K.a}|${K.b}` : ''); };
 // One circle or oval: its frame follows the oval's own axes
 const framed = f => f.type === 'circle' || f.type === 'path';
+// Of what a mapping shows, whose own angles are its drawing's, none until it is turned there
 function selAngle(list) {
-  if (list.length === 1 && list[0].type === 'circle') return ovalRot(list[0]);
-  const g = wholeGroup(list);
+  const drawn = !list.some(placed), g = drawn && wholeGroup(list);
+  if (drawn && list.length === 1 && list[0].type === 'circle') return ovalRot(list[0]);
   if (g) return numOr(g.rot, 0);
   return ui.selRot && ui.selRot.key === selKey(list) ? ui.selRot.a : 0;
 }
 function setSelAngle(list, a) {
-  if (list.length === 1 && list[0].type === 'circle') return;
+  const drawn = !list.some(placed), g = drawn && wholeGroup(list);
+  if (drawn && list.length === 1 && list[0].type === 'circle') return;
   a = r3(wrap180(a));
-  const g = wholeGroup(list);
   if (g) { if (a) g.rot = a; else delete g.rot; }
   else ui.selRot = { key: selKey(list), a };
 }
-const selFrame = list => frameOf(list, selAngle(list));
+const selFrame = (list, angle = selAngle(list)) => frameOf(list, angle, f => (placed(f) ? shownPts(f, angle) : outlinePts(f)));
+// How large a unit of theirs shows on the canvas: larger or smaller where Flat fits them into their zone
+function unitOf(list) { const K = list.map(eyeOn); return K[0] && K.every(k => k === K[0]) ? K[0].s : 1; }
 function rotateSel(deg) {
-  const list = rotatable();
+  arrive2();
+  const list = movable();
   if (!list.length || !deg) return;
   const F = selFrame(list), a = selAngle(list);
-  for (const f of list) rotateFixture(f, snapshotGeom(f), F.cx, F.cy, deg);
+  for (const f of list) turnBy(f, snapshotGeom(f), eyeOn(f), F.cx, F.cy, deg);
   setSelAngle(list, a + deg);
   markGeom(); commit(); renderRight();
 }
 // Locks a strip's or circle's pitch at its spacing now (snapped to whole pixels), or unlocks it
 function setPitchLock(f, on) {
-  if (on) { f.pitchLock = r3(fixturePitch(f)); fitPitch(f); } else delete f.pitchLock;
+  if (on) { f.pitchLock = r3(pitchOf(f)); fitPitch(f); } else delete f.pitchLock;
   markGeom(); commit(); renderRight();
 }
 // Resizes the selection to w × h along its frame, from its centre
 function resizeSel(w, h) {
-  const list = rotatable();
+  arrive2();
+  const list = movable();
   if (!list.length) return;
-  const F = selFrame(list), sx = F.w > 1e-6 && w > 0 ? w / F.w : 1, sy = F.h > 1e-6 && h > 0 ? h / F.h : 1;
+  const F = selFrame(list), k = unitOf(list), sx = F.w > 1e-6 && w > 0 ? w * k / F.w : 1, sy = F.h > 1e-6 && h > 0 ? h * k / F.h : 1;
   if (sx === 1 && sy === 1) return;
-  for (const f of list) scaleFixture(f, snapshotGeom(f), F, 0, 0, sx, sy);
+  for (const f of list) { const o = snapshotGeom(f), K = eyeOn(f); stretchBy(f, o, K, F, 0, 0, sx, sy); if (K) stayIn(f, o); }
   markGeom(); commit(); renderRight();
 }
 
@@ -512,7 +533,7 @@ function removeTimelineAudio(T, A) {
   const el = tlAudios.get(A.id);
   if (el) { el.pause(); el.removeAttribute('src'); tlAudios.delete(A.id); }   // (an undo makes it again)
   if (ui.tlSel === A.id) ui.tlSel = null;
-  tlAudioSync(T, tlPos(), tl.playing && tl.id === T.id);
+  tlAudioSync(T, tlPos(), tlPlaying(T));
   commit({ lists: false }); refreshTimeline();
 }
 // A clip of one of a zone's scenes at a time: as long as there is room before the next clip (8 s at most)
@@ -529,25 +550,46 @@ function addClip(T, z, sceneId, t, lane = 0) {
   commit({ lists: false }); refreshTimeline();
   return c;
 }
-// Lanes: one more under a zone's lanes, so the clips already there stay where they are (and over it); an empty lane
-// taken off, the bottom one first, else the top one
-function addLane(T, z) {
-  const lanes = T.lanes || (T.lanes = {}), n = lanes[z.id] || 1;
-  if (n >= 16) return;
-  for (const c of T.tracks[z.id] || []) c.lane = (c.lane || 0) + 1;
-  lanes[z.id] = n + 1;
-  tl.clips[z.id] = undefined;
+// A zone's lanes: another number of them (n), each clip's lane as to(lane) says; a step of undo
+const lanesOf = (T, z) => (T.lanes && T.lanes[z.id]) || 1;
+function setLanes(T, z, n, to) {
+  const lanes = T.lanes || (T.lanes = {});
+  for (const c of T.tracks[z.id] || []) c.lane = to(c.lane || 0);
+  if (n > 1) lanes[z.id] = n; else delete lanes[z.id];
   commit({ lists: false }); refreshTimeline();
 }
-function removeLane(T, z) {
-  const lanes = T.lanes || (T.lanes = {}), n = lanes[z.id] || 1, clips = T.tracks[z.id] || [];
+// One more: on top of those there are, whose clips stay where they are (it shows over them), or at a place, the ones from there up one higher
+function addLane(T, z, at = lanesOf(T, z)) {
+  const n = lanesOf(T, z);
+  if (n >= 16) { toast('A zone has 16 lanes at most.', 'warn'); return; }
+  setLanes(T, z, n + 1, k => (k >= at ? k + 1 : k));
+}
+// One put in another place, with its clips
+function moveLane(T, z, from, to) {
+  const order = [...Array(lanesOf(T, z)).keys()];
+  to = clamp(to, 0, order.length - 1);
+  if (from === to || !(from in order)) return;
+  order.splice(to, 0, ...order.splice(from, 1));
+  // (each known by where it goes, so it glides there)
+  for (const el of $$('.tlset')) if (el.dataset.zone === z.id) el.dataset.id = z.id + ':' + order.indexOf(+el.dataset.lane);
+  flipRows('.tlset', () => setLanes(T, z, order.length, k => order.indexOf(k)), [z.id + ':' + to]);
+  tlFollow(T, z);
+}
+// One taken off, with its clips; with none said, the highest empty one
+function removeLane(T, z, k) {
+  const n = lanesOf(T, z), on = j => (T.tracks[z.id] || []).filter(c => (c.lane || 0) === j);
   if (n <= 1) return;
-  const empty = k => !clips.some(c => (c.lane || 0) === k);
-  if (empty(0)) for (const c of clips) c.lane = (c.lane || 0) - 1;
-  else if (!empty(n - 1)) { toast('Its lanes all have clips: move or delete those of the top or bottom lane first.', 'warn'); return; }
-  if (n - 1 > 1) lanes[z.id] = n - 1; else delete lanes[z.id];
-  tl.clips[z.id] = undefined;
-  commit({ lists: false }); refreshTimeline();
+  if (k == null) {
+    for (k = n - 1; k >= 0 && on(k).length; k--);
+    if (k < 0) { toast('Its lanes all have clips: right-click one to delete it with them.', 'warn'); return; }
+  }
+  const gone = on(k);
+  if (gone.length) {
+    T.tracks[z.id] = T.tracks[z.id].filter(c => !gone.includes(c));
+    if (!T.tracks[z.id].length) delete T.tracks[z.id];
+    toast(`Lane ${k + 1} of ${z.name} deleted with ${gone.length === 1 ? 'its clip' : `its ${gone.length} clips`}. ${MOD}Z brings it back.`);
+  }
+  setLanes(T, z, n - 1, j => (j > k ? j - 1 : j));
 }
 function deleteClip(T, z, c) {
   const clips = T.tracks[z.id] || [];
@@ -565,6 +607,51 @@ function duplicateClip(T, z, c) {
     if (c.curves) d.curves = JSON.parse(JSON.stringify(c.curves));
     commit({ lists: false }); refreshTimeline();
   }
+}
+// A clip ({ z, c }) or an audio track ({ A }) copied, to paste at another time, on another lane, timeline or project
+const isTlCopy = d => isObj(d) && d.noupix === 'timeline' && typeof d.name === 'string' && (isObj(d.clip) || isObj(d.audio));
+function copyOnTimeline({ z, c, A }, e, done = 'Copied') {
+  if (A && !A.media) { toast(`${A.name} is still going into the media library: try again in a moment.`, 'warn'); return false; }
+  const sc = c && z.scenes.find(s => s.id === c.scene), name = A ? A.name : sc ? sc.name : '';
+  keepCopy(JSON.parse(JSON.stringify({ noupix: 'timeline', version: 1, name, ...(A ? { audio: A } : { zone: z.id, clip: c }) }, replacer)), e);
+  toast(`${done} ${name}. ${MOD}V pastes it at the playhead.`);
+  return true;
+}
+function cutOnTimeline(T, p, e) {
+  if (!copyOnTimeline(p, e, 'Cut')) return;
+  if (p.A) removeTimelineAudio(T, p.A); else deleteClip(T, p.z, p.c);
+}
+// Pasted at t, all of it: a clip on its zone (or the one given: the scene called the same, in another zone or project), on its lane
+// (or the one given), or the next one up with room for it there, a new one on top when none has; on a clip it is a copy of, after that one
+function pasteOnTimeline(T, d, t, on = null, lane = null) {
+  if (d.audio) {
+    const A = fixTlAudio({ ...d.audio, id: null, name: d.name, start: t }, T.length, new Set());
+    T.audios.push(A); ui.tlSel = A.id;
+    if (A.start + A.dur > T.length) setTimelineLength(T, Math.ceil(A.start + A.dur));
+    commit({ lists: false }); refreshTimeline();
+    return A;
+  }
+  const sceneIn = z => z && (z.scenes.find(s => s.id === d.clip.scene) || z.scenes.find(s => s.name === d.name));
+  const z = on || [zoneById(d.zone), ...project.zones].find(sceneIn), sc = sceneIn(z);
+  if (!sc) { toast(`${on ? on.name : 'No zone'} has ${on ? 'no' : 'a'} scene called ${d.name}: a clip plays a scene of its own zone.`, 'warn'); return null; }
+  const c = fixClip({ ...d.clip, id: null, scene: sc.id }, T.length, new Set()), clips = T.tracks[z.id] || [], n = lanesOf(T, z);
+  const mine = k => clips.filter(x => (x.lane || 0) === k), off = q => Math.abs(q - t);
+  let k = Math.min(lane ?? c.lane, n - 1);
+  // (a hair off another's edge: at it)
+  const edge = mine(k).flatMap(x => [x.start, tlEndOf(x)]).sort((a, b) => off(a) - off(b))[0];
+  if (tlSnap && edge != null && off(edge) < 8 / ui.tlZoom) t = edge;
+  for (let x; (x = mine(k).find(x => x.start <= t + 1e-6 && t < tlEndOf(x) - 1e-6)) && x.scene === c.scene && Math.abs(x.dur - Math.min(c.dur, T.length - x.start)) < 1e-3;) t = tlEndOf(x);
+  const dur = Math.min(c.dur, T.length - t);
+  if (dur < 0.1) { toast('There is no room at the end of the timeline: click the ruler where it goes.', 'warn'); return null; }
+  while (k < n && mine(k).some(x => x.start < t + dur - 1e-6 && t < tlEndOf(x) - 1e-6)) k++;
+  if (k > 15) { toast('No lane has room for it there.', 'warn'); return null; }
+  Object.assign(c, { start: t, dur, lane: k, fadeIn: Math.min(c.fadeIn, dur) });
+  c.fadeOut = Math.min(c.fadeOut, dur - c.fadeIn);
+  T.tracks[z.id] = clips.concat(c).sort((a, b) => a.start - b.start);
+  if (k === n) (T.lanes || (T.lanes = {}))[z.id] = n + 1;
+  ui.tlSel = c.id; tl.clips[z.id] = undefined;
+  commit({ lists: false }); refreshTimeline();
+  return c;
 }
 // Markers on the audio: a flag at a time with a name ("Drop", "Break"…) and a colour
 function addMarker(T, t, name, color = '') {
@@ -705,7 +792,7 @@ function stopZone(z) {
   tlRelease(z); z._by = null; z._stopping = null;
   if (!z.layers.length && !z.scene) return;
   startFade(z, project.settings.fade, null);
-  z.layers = []; z.scene = null; z._tlAnim = false;
+  z.layers = []; z.scene = null;
   if (ui.zone === z.id) ui.layer = null;
   syncMedia(); renderSrcList();
   if (ui.rightTab === 'content') renderRight();
@@ -715,6 +802,7 @@ function storeScene(z) {
   let n = z.scenes.length + 1;
   while (z.scenes.some(s => s.name === 'Scene ' + n)) n++;
   const sc = { id: uid(), name: 'Scene ' + n, fade: project.settings.fade, layers: snapshotLayers(z) };
+  keepSpace(z, sc);
   z.scenes.push(sc);
   if (project.settings.sceneShots) sceneShot(z, sc);
   z.scene = sc.id; ui.zone = z.id;
@@ -747,27 +835,43 @@ function takeSceneShot(z, sc) {
   toast(`${sc.name} has a snapshot now.`);
 }
 // What is changed in a zone's layers as it plays a scene, with the same contents (a speed, a colour, a layer's opacity,
-// from the Content tab or MIDI), goes into that scene, so recalling it brings it back as it was left. Other contents
-// (a source swapped, a layer added or removed) don't: the scene shows "edited", and is saved only from there or
-// ⋯ → Update; recalled meanwhile, it comes back as it was stored. Run before each step of undo is taken, so the scene
-// and its zone change together. Not while the zone fades to it, and only on the main window (a device's copy comes
-// from it).
+// from the Content tab or MIDI), goes into that scene, so recalling it brings it back as it was left. Other contents (a source
+// swapped, a layer added or removed) or another mapping don't: the scene shows "edited", and is saved only from there or ⋯ → Update;
+// recalled meanwhile, it comes back as it was stored. Run before each step of undo is taken, so the scene and its zone change
+// together. Not while the zone fades to it, and only on the main window (a device's copy comes from it).
 const sameContents = (a, b) => a.length === b.length && a.every((L, i) => (L.src || null) === (b[i].src || null));
+const sceneEdited = (z, sc) => !sameContents(sc.layers, z.layers) || !sameSpace(sc.space, z.space);
 function keepScenes() {
   if (REMOTE_CLIENT) return;
   for (const z of project.zones) {
-    // (not what a timeline's keyframes move: they would end up in the scene)
-    const sc = z.scene && !z._fade && !z._tlAnim && z.scenes.find(s => s.id === z.scene);
-    if (sc && sameContents(sc.layers, z.layers) && lookOf(sc.layers) !== lookOf(z.layers)) sc.layers = snapshotLayers(z);
+    const sc = z.scene && !z._fade && z.scenes.find(s => s.id === z.scene);
+    if (!sc || sceneEdited(z, sc)) continue;
+    const now = snapshotLayers(z);
+    // (not what a cue or a timeline's keyframes moved, where it is still as they left it: it would end up in the scene)
+    eachMoved(z, now, sc.layers, (L, was, src, ctl, v) => { if (sameVal((L.params[src] || {})[ctl], v)) { if (was === undefined) delete L.params[src][ctl]; else L.params[src][ctl] = was; } });
+    if (lookOf(now) !== lookOf(sc.layers)) sc.layers = now;
   }
+}
+// The controls a cue or the timeline moved in the scene a zone plays, in layers of that scene: fn(layer, the control's value in
+// the scene's own, the effect, the control, the value it was moved to, when)
+function eachMoved(z, layers, own, fn) {
+  const A = autoOf(z);
+  if (A.moved && A.on === z.scene) for (const [src, ctl, v, at] of A.moved.values()) layers.forEach((L, i) => { if (L.src === src && own[i]) fn(L, (own[i].params[src] || {})[ctl], src, ctl, v, at); });
 }
 // Updating a scene with the zone's layers (and its picture, with Settings → Scenes → Pictures on)
 function updateScene(z, sc) {
-  sc.layers = snapshotLayers(z); z.scene = sc.id;
+  sc.layers = snapshotLayers(z); z.scene = sc.id; keepSpace(z, sc);
   if (project.settings.sceneShots) sceneShot(z, sc);
   commit();
   syncContentSoon();
   toast(`${sc.name} updated`);
+}
+function deleteScene(z, sc) {
+  z.scenes = z.scenes.filter(x => x !== sc);
+  if (z.scene === sc.id) z.scene = null;
+  const left = dropScene(z, sc.id);
+  commit();
+  toast(`${sc.name} deleted${left ? `, also from ${left}` : ''}. ${MOD}Z brings it back.`);
 }
 // Move a scene ('zoneId:sceneId') into a zone: onto a scene it takes that scene's place, onto the row it goes last
 function moveScene(d, z, to = z.scenes.length) {
@@ -775,10 +879,12 @@ function moveScene(d, z, to = z.scenes.length) {
   const fz = zoneById(zid), moving = fz && fz.scenes.find(s => s.id === sid);
   if (!moving || (fz === z && fz.scenes[to] === moving)) return;
   fz.scenes.splice(fz.scenes.indexOf(moving), 1);
+  if (!('space' in moving) && (mapped(z) || z.scenes.some(s => 'space' in s))) moving.space = null;   // (from a zone that never had a mapping)
   z.scenes.splice(to, 0, moving);
   if (fz !== z && fz.scene === moving.id) fz.scene = null;
-  if (fz !== z) dropSceneSteps(fz, moving.id);
+  const left = fz !== z && dropScene(fz, moving.id);
   commit();
+  if (left) toast(`${moving.name} is ${z.name}’s now: gone from ${left} of ${fz.name}. ${MOD}Z brings it back.`);
 }
 
 /* ---------- macros ---------- */
@@ -909,13 +1015,33 @@ function removeStep(z, pl, st) {
   playlistEdited(z, pl, keep === st.id ? null : keep);
   commit();
 }
-// A scene that leaves its zone (deleted, or moved to another zone) leaves the zone's playlists too
-function dropSceneSteps(z, sceneId) {
+// A scene that leaves its zone (deleted, or moved to another zone) leaves all that played it there, as in a file without it: the
+// zone's playlists, the cues (what is left of their action is the zone's level) and the timelines' clips. Said: from what besides
+// the playlists
+function dropScene(z, sceneId) {
   for (const pl of z.playlists) {
     const keep = playingStepId(z, pl), n = pl.steps.length;
     pl.steps = pl.steps.filter(st => st.scene !== sceneId);
     if (pl.steps.length !== n) playlistEdited(z, pl, keep);
   }
+  const acts = project.cueLists.flatMap(L => L.cues).flatMap(c => c.actions).filter(a => a.zone === z.id && a.scene === sceneId);
+  for (const a of acts) a.scene = '';
+  let clips = 0;
+  for (const T of project.timelines) {
+    const had = T.tracks[z.id] || [], left = had.filter(c => c.scene !== sceneId);
+    clips += had.length - left.length;
+    if (left.length === had.length) continue;
+    if (left.length) T.tracks[z.id] = left; else delete T.tracks[z.id];
+    if (tl.id === T.id) tl.clips[z.id] = undefined;
+  }
+  const some = (n, what) => n && `${n} ${what}${n === 1 ? '' : 's'}`;
+  return [some(acts.length, 'cue'), some(clips, 'clip')].filter(Boolean).join(' and ');
+}
+// A zone deleted: the cues' actions on it and its track on the timelines go with it
+function dropZone(z) {
+  for (const o of [...project.cueLists, ...project.timelines]) if (o.tile) o.tile.keep = o.tile.keep.filter(id => id !== z.id);
+  for (const L of project.cueLists) for (const c of L.cues) c.actions = c.actions.filter(a => a.zone !== z.id);
+  for (const T of project.timelines) { delete T.tracks[z.id]; if (T.lanes) delete T.lanes[z.id]; }
 }
 
 /* ---------- adding sources from files and screens ---------- */
@@ -1034,20 +1160,14 @@ function setSceneOnOpen(z, sc, on) {
 // Emptying the media library of all but this project's files (other projects that use them then ask to relink)
 function cleanLibraryDialog() {
   const keep = [...new Set(project.sources.map(s => s.media).concat(project.timelines.flatMap(T => T.audios.map(A => A.media))).filter(Boolean))];
-  const close = () => bg.remove();
   const go = async () => {
-    close();
     try {
       const r = await (await fetch('/media/clean', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keep }) })).json();
       toast(`Removed ${r.removed} file${r.removed === 1 ? '' : 's'} from the media library (${fmtBytes(r.freed)}).`); renderRight();
     } catch (e) { toast('Could not clean the media library: ' + e.message, 'err'); }
   };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Clean the media library' },
-      h('header', null, 'Clean the media library'),
-      h('div', { class: 'mb' }, h('p', null, `This removes every image and video in the library that ${project.name} doesn't use. Other projects that use them will ask to relink them (or open from their package). Your original files aren't touched.`)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn danger-t', type: 'button', onclick: go }, 'Remove'))));
-  uiDocNow().body.append(bg);
+  openBox('Clean the media library', h('p', null, `This removes every image and video in the library that ${project.name} doesn't use. Other projects that use them will ask to relink them (or open from their package). Your original files aren't touched.`),
+    [['Cancel'], ['Remove', go, 'danger']]);
 }
 
 /* ---------- stacking order ---------- */
@@ -1068,9 +1188,23 @@ function restackSel(front) {
 }
 
 /* ---------- copy and paste ---------- */
-// Copied fixtures go on the system clipboard as text, so they paste into another project, another nouPix
-// window, or the desktop app; they are also kept here for "Paste here" when the clipboard can't be read.
+// What is copied (fixtures, a timeline's clip) goes on the system clipboard as text, so it pastes into another project, another
+// nouPix window, or the desktop app; it is also kept here for a menu's Paste when the clipboard can't be read.
 let clip = store.get('noupix.clip', null);
+const clipboardNow = () => uiDocNow().defaultView.navigator.clipboard;   // (of the window one works in: another's can't be used)
+function keepCopy(d, e) {
+  clip = d; store.set('noupix.clip', d);
+  const text = JSON.stringify(d);
+  if (e && e.clipboardData) e.clipboardData.setData('text/plain', text);
+  else if (clipboardNow()) clipboardNow().writeText(text).catch(() => {});
+}
+// What was copied last, given to then: from the system clipboard, or as kept here
+const readCopy = t => { let d = null; try { d = JSON.parse(t); } catch (e) { /* not ours */ } return isClip(d) || isTlCopy(d) ? d : null; };
+function fromClipboard(then) {
+  const C = clipboardNow();
+  if (!C || !C.readText) then(clip);
+  else C.readText().then(t => then(readCopy(t) || clip), () => then(clip));
+}
 const isClip = d => isObj(d) && (d.noupix === 'fixtures' || d.openledmapper === 'fixtures') && Array.isArray(d.fixtures);   // and copies from before the name
 function clipOfSel() {
   const sel = selected();
@@ -1083,10 +1217,7 @@ function clipOfSel() {
 function copySel(e) {
   const d = clipOfSel();
   if (!d) return false;
-  clip = d; store.set('noupix.clip', d);
-  const text = JSON.stringify(d);
-  if (e && e.clipboardData) e.clipboardData.setData('text/plain', text);
-  else if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  keepCopy(d, e);
   toast(d.fixtures.length === 1 ? `Copied ${d.fixtures[0].name}` : `Copied ${d.fixtures.length} fixtures`);
   return true;
 }
@@ -1095,7 +1226,7 @@ function pasteFixtures(d, point) {
   if (!isClip(d)) return;
   const ids = new Set(project.fixtures.map(f => f.id)), names = new Set(project.fixtures.map(f => f.name));
   const gnames = new Set(project.groups.map(g => groupName(g)));
-  const gmap = new Map((Array.isArray(d.groups) ? d.groups : []).filter(g => isObj(g) && isId(g.id)).map((g, i) => [String(g.id),
+  const gmap = new Map((Array.isArray(d.groups) ? d.groups : []).filter(g => isObj(g) && isId(g.id)).map(g => [String(g.id),
     { id: uid(), name: typeof g.name === 'string' && g.name ? (gnames.has(g.name) ? nextCopyName(g.name, gnames) : g.name) : nextGroupName(), tag: isTag(g.tag) ? g.tag : '', open: true,
       ...(Number.isFinite(g.rot) && g.rot ? { rot: wrap180(g.rot) } : {}) }]));
   const list = d.fixtures.filter(f => isObj(f) && TYPE_LABEL[f.type]).map((f0, i) => {
@@ -1121,7 +1252,15 @@ function pasteFixtures(d, point) {
     const off = Math.max(project.settings.grid, 10) * 2;
     for (let k = 0; k < 50 && taken(at(list[0], dx, dy)); k++) { dx += off; dy += off; }
   }
-  for (const f of list) shiftFixture(f, dx, dy);
+  // those placed in space go as far there; where Flat shows a zone, along what one sees, and pasted at a point there all of them so
+  // that they show there
+  const K = in3d() ? null : eyeOf(heldAt(...(point || [(b.x0 + b.x1) / 2 + dx, (b.y0 + b.y1) / 2 + dy])));
+  let by = K ? alongEye(K, dx * K.s, dy * K.s) : aside3(dx, dy);
+  if (K && point) {
+    const S = boxOf2(list.flatMap(f => { const P = fx3(f, computePoints(f)), out = []; for (let i = 0; i < P.length; i += 3) out.push(...seenAt(K, [P[i], P[i + 1], P[i + 2]])); return out; }));
+    by = alongEye(K, point[0] - (S.x0 + S.x1) / 2, point[1] - (S.y0 + S.y1) / 2);
+  }
+  for (const f of list) { if (has3(f) || (K && point)) move3(f, by); shiftFixture(f, dx, dy); }
   project.groups.push(...[...gmap.values()].filter(g => list.some(f => f.group === g.id)));
   project.fixtures.push(...list);
   ui.sel = new Set(list.map(f => f.id));
@@ -1129,11 +1268,7 @@ function pasteFixtures(d, point) {
   commit(); onSelection();
   toast(`Pasted ${list.length === 1 ? list[0].name : list.length + ' fixtures'}. Patch ${list.length === 1 ? 'it' : 'them'} with right-click → Patch to.`);
 }
-function pasteFromClipboard(point) {
-  const fallback = () => clip ? pasteFixtures(clip, point) : toast('Nothing to paste: copy fixtures first (right-click → Copy, or ' + MOD + 'C).');
-  if (!navigator.clipboard || !navigator.clipboard.readText) return fallback();
-  navigator.clipboard.readText().then(t => { let d = null; try { d = JSON.parse(t); } catch (e) { /* not ours */ } isClip(d) ? pasteFixtures(d, point) : fallback(); }, fallback);
-}
+const pasteFromClipboard = point => fromClipboard(d => (isClip(d) ? pasteFixtures(d, point) : toast('Nothing to paste: copy fixtures first (right-click → Copy, or ' + MOD + 'C).')));
 
 /* ---------- a controller's patch: by universes, by pixels, or manual ---------- */
 // Patch mode: universes per output, pixels per output, or manual (each fixture its own address). Into Manual, every
@@ -1244,8 +1379,8 @@ function setPaletteColor(id, hex, live = false) {
   paletteRepaint(id);
   if (live) commitSoft(); else commit({ lists: false });
 }
-function renamePalette(P, name) { if (name && name.trim()) { P.name = name.trim().slice(0, 60); commit({ lists: false }); } }
-function renamePaletteColor(c, name) { if (name && name.trim()) { c.name = name.trim().slice(0, 60); commit({ lists: false }); } }
+// A palette's name, or one of its colours'
+function renamePalette(x, name) { if (name && name.trim()) { x.name = name.trim().slice(0, 60); commit({ lists: false }); } }
 // Removed: what linked to it keeps its colour, linked to nothing
 function removePaletteColor(id) {
   const hit = palColor(id);
@@ -1291,4 +1426,117 @@ function stopRow(k) {
   for (const z of project.zones) if (z._by === k) zoneFadeStop(z, project.settings.fade);
   if (k === 'tl') tlStop(tlOf(tl.id));
   refreshScenes();
+}
+
+/* ---------- 3D ---------- */
+// The canvas smaller, with everything on it: fixtures (their drawing and their place in space), zones and the grid keep
+// their places, so the lights show the same picture from content drawn with fewer pixels. The stage looks the same
+function scaleCanvas(k) {
+  const s = project.settings, W = s.compW, H = s.compH, F = { cx: 0, cy: 0, angle: 0 };
+  s.compW = clamp(Math.round(W * k), 16, 8192); s.compH = clamp(Math.round(H * k), 16, 8192);
+  for (const f of project.fixtures) {
+    const lock = f.pitchLock;
+    delete f.pitchLock;   // its pixels stay as many as they are
+    scaleFixture(f, JSON.parse(JSON.stringify(f, replacer)), F, 0, 0, k, k);
+    if (lock) f.pitchLock = r3(lock * k);
+    if (f.type === 'dot') f.size = r3(f.size * k);
+    for (const key of ['a3', 'b3', 'p3']) if (f[key]) f[key] = f[key].map(v => r3(v * k));
+    if (f.t3) for (const q of ['x', 'y', 'z']) f.t3[q] = r3(f.t3[q] * k);
+  }
+  for (const z of project.zones) {
+    const x1 = z.x + z.w >= W ? s.compW : Math.round((z.x + z.w) * k), y1 = z.y + z.h >= H ? s.compH : Math.round((z.y + z.h) * k);
+    z.x = Math.round(z.x * k); z.y = Math.round(z.y * k); z.w = Math.max(1, x1 - z.x); z.h = Math.max(1, y1 - z.y);
+    clampZone(z);
+  }
+  s.grid = Math.max(1, r3(s.grid * k));
+  ui.view.zoom = clamp(ui.view.zoom / k, 0.05, 40);
+  if (ui.cam3) { ui.cam3.dist *= k; ui.cam3.t = ui.cam3.t.map(v => v * k); }
+  markGeom(); markPatch(); commit(); renderRight(); redrawStage();
+}
+// Half the canvas, where it still has a point of its own for each LED: its new size, or null
+function halfCanvas() {
+  const s = project.settings, W = Math.round(s.compW / 2), H = Math.round(s.compH / 2);
+  if (Math.max(W, H) < 160 || project.fixtures.some(f => f.type !== 'dot' && f._n > 1 && f._pitch / 2 < 1)) return null;
+  return [W, H];
+}
+// A zone's mapping onto its fixtures in space, or none (null), a step of undo; view: from where, for Flat's View. Each scene keeps
+// the one it has: another chosen is saved in the scene playing, or as a new one, when asked (updateScene, storeScene)
+function setSpace(space, z = selZone(), view = null) {
+  if (!z) return;
+  for (const sc of z.scenes) if (!('space' in sc)) sc.space = null;
+  z._go = null;
+  setSpaceOf(z, space);
+  if (view) z.view = fixView(view);
+  freshLayout(); commit({ lists: false }); refreshScenes();   // (the scene playing: edited, or no more)
+  redrawStage(); renderRight();
+}
+// A scene's mapping, as its zone has it now (nothing in a zone where none ever had one)
+function keepSpace(z, sc) { if (mapped(z) || z.scenes.some(s => 'space' in s)) sc.space = fixSpace(z.space); }
+// A ready-made shape (shapes.js), its strips a group in space, beside the rig where one stands there, and sketched on the
+// canvas
+function addShape(id, given) {
+  const { S, set, strips } = shapeStrips(id, given);
+  if (geomDirty) rebuildGeometry();
+  const list = shapeFixtures(strips, set.px, besideRig(boxOf3(strips.flatMap(s => s.p)), floorY()));
+  const same = new RegExp(`^${S.name}( \\d+)?$`), n = Math.max(0, ...project.groups.concat(project.fixtures).filter(x => same.test(x.name)).map(x => +(/\d+$/.exec(x.name) || [1])[0])), name = S.name + (n ? ` ${n + 1}` : '');
+  if (list.length > 1) { const g = { id: uid(), name, tag: '', open: false }; project.groups.push(g); for (const f of list) f.group = g.id; } else list[0].name = name;
+  project.fixtures.push(...list);
+  ui.sel = new Set(list.map(f => f.id));
+  markGeom(); rebuildGeometry(); commit(); renderRight();
+  if (shows3()) fit3d(); else redrawStage();   // (the whole rig in view, with what came)
+  toast(`${name} added: ${list.length === 1 ? `one strip of ${fmtN(set.px)} pixels.` : `${list.length} strips of ${fmtN(set.px)} pixels.`}` + (shows3() ? '' : ' 3D on the stage bar shows it in space.'));
+}
+function move3Sel(d) {
+  const list = selected().filter(f => !f.locked);
+  if (!list.length) return;
+  for (const f of list) move3(f, d);
+  markGeom();
+}
+// The selection turned by deg about an axis through its middle in space
+function turn3Sel(axis, deg) {
+  const list = selected().filter(f => !f.locked), B = bounds3(list);
+  if (!B) return;
+  for (const f of list) turn3(f, axis, deg, B.c);
+  markGeom(); commit({ lists: false }); renderRight();
+}
+function layFlatSel() {
+  const list = selected().filter(f => has3(f));
+  if (!list.length) return;
+  list.forEach(f => { layFlat(f); fitPitch(f); });   // (a locked pitch: as many pixels as its drawing takes)
+  markGeom(); commit({ lists: false }); renderRight();
+  toast(list.length === 1 ? `${list[0].name} lies flat again, as drawn.` : `${list.length} fixtures lie flat again, as drawn.`);
+}
+// In runs: the fixtures given (or every one) split into one continuous run per output of the controller, each fixture
+// turned the way its run goes
+function suggestRunsOn(c, base = project.fixtures) {
+  if (!c) return;
+  if (c.mode === 'manual') { toast(`${c.name} is patched by hand (Manual): give it outputs to patch in runs.`); return; }
+  const list = base.filter(f => f.enabled && f._n);
+  if (!list.length) { toast('Nothing to patch in runs: select fixtures, or add some.'); return; }
+  // what each output takes, its pixels or its universes' worth of these fixtures' pixels, less what else is on it; the empty
+  // ones alone while all of these fit there
+  const w = BPP(list[0]), ids = new Set(list.map(f => f.id)), takes = o => (c.mode === 'pixels' ? pxOutOf(c, o) : c.split ? Math.floor(upoOf(c, o) * 512 / w) : upoOf(c, o) * Math.floor(512 / w));
+  const outs = c.chains.map((ch, o) => { const other = ch.map(fxById).filter(f => f && !ids.has(f.id)); return { o, empty: !other.length, px: takes(o) - other.reduce((a, f) => a + pixelCount(f), 0) }; }).filter(r => r.px > 0);
+  if (!outs.length) { toast(`${c.name} has no room left on its outputs.`, 'warn'); return; }
+  const sum = (l, px) => l.reduce((a, x) => a + px(x), 0), empty = outs.filter(r => r.empty), use = empty.length && sum(empty, r => r.px) >= sum(list, f => f._n) ? empty : outs;
+  const runs = suggestRuns(list, use.length, use.map(r => r.px));
+  for (const f of list) unassign(f.id);
+  runs.forEach((run, k) => run.forEach(s => { if (s.flip) s.f.reverse = !s.f.reverse; c.chains[use[k].o].push(s.f.id); }));
+  markGeom(); markPatch(); rebuildGeometry(); commit(); renderRight();
+  ensurePatch();
+  const used = runs.filter(r => r.length), jumps = countJumps(c), over = list.filter(f => f._patch && f._patch.overflow).length, long = Math.min(over, list.filter(f => f._n > Math.max(...use.map(r => takes(r.o)))).length);
+  toast(`${list.length} fixtures in ${used.length} run${used.length === 1 ? '' : 's'} on ${c.name}: ${used.map(r => r.length).join(', ')}.`
+    + (jumps ? ` ${jumps} jump${jumps === 1 ? '' : 's'} need a longer cable.` : ' Every run is continuous.')
+    + (long ? ` ${long} ${long === 1 ? 'is' : 'are'} longer than an output takes: split ${long === 1 ? 'it' : 'them'}, or give the output more pixels.` : over ? ` ${over} ${over === 1 ? 'doesn’t' : 'don’t'} fit on its outputs.` : ''), over ? 'warn' : undefined);
+}
+// Where one fixture's data ends far from where the next one on its output begins: a longer cable there
+function countJumps(c) {
+  let n = 0;
+  for (const chain of c.chains) chain.map(fxById).filter(f => f && f._n).forEach((f, k, L) => { if (k && jumpBetween(L[k - 1], f)) n++; });
+  return n;
+}
+function jumpBetween(a, b) {
+  const P = a._p3 || fx3(a, a._pts), Q = b._p3 || fx3(b, b._pts), n = P.length / 3, d = Math.hypot(P[3 * n - 3] - Q[0], P[3 * n - 2] - Q[1], P[3 * n - 1] - Q[2]);
+  const step = R => (R.length >= 6 ? Math.hypot(R[3] - R[0], R[4] - R[1], R[5] - R[2]) : 0);   // its pixels' spacing in space
+  return d > Math.max(1, Math.max(step(P), step(Q)) * 3);
 }

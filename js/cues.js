@@ -6,6 +6,8 @@
 // Each list's state while it runs, by its id: the cue played last (cur), the one on standby, when the last GO was
 // (at, on the frame clock), and a cue to go by itself (auto: { cue, at })
 const cueRun = new Map();
+// Another project opened (or the same one again): every list from its first cue, nothing left to go by itself
+function cuesForget() { cueRun.clear(); cueFades = []; }
 const cueListOf = id => project.cueLists.find(L => L.id === id) || null;
 const cueOf = (L, id) => (L ? L.cues.find(c => c.id === id) || null : null);
 function cueState(L) {
@@ -37,7 +39,7 @@ function cueGo(L, c) {
 }
 // Its actions: scenes fade in over their action's fade, levels move there over it
 function playCue(c) {
-  let scenes = false;
+  const came = [];   // (the zones another scene came to)
   // scenes first, so a control set by the same cue lands on the layers they bring
   const acts = c.actions.filter(a => a.kind !== 'param').concat(c.actions.filter(a => a.kind === 'param'));
   for (const a of acts) {
@@ -48,13 +50,13 @@ function playCue(c) {
     tlRelease(z); z._by = 'cues';
     if (a.kind === 'stop') { zoneFadeStop(z, a.fade, a.level); continue; }
     const sc = a.scene && z.scenes.find(s => s.id === a.scene);
-    if (sc) { playlistManual(z, sc.id); recallScene(z, sc, a.fade); scenes = true; }
+    if (sc) { playlistManual(z, sc.id); autoScene(z, sc, a.fade); came.push(z); }
     if (a.level != null) {
-      if (a.fade > 0.01) z._lvl = { from: z.opacity, to: a.level, start: clockT, dur: a.fade, set: z.opacity };
-      else { z._lvl = null; setZoneOpacity(z, a.level); }
+      if (a.fade > 0.01) { z._lvl = { from: z.opacity, to: a.level, start: clockT, dur: a.fade, set: z.opacity }; autoLevel(z, z.opacity); }
+      else { z._lvl = null; autoLevel(z, a.level); }
     }
   }
-  if (scenes) { syncMedia(); refreshScenes(); renderSrcList(); }
+  if (came.length) { syncMedia(); renderSrcList(); refreshContent(...came); }   // (the scenes: cueGo)
   remoteLiveChanged();
 }
 // A control of an effect, in a zone's layers that play it: where it is now, and set
@@ -67,6 +69,15 @@ function cueParamSet(z, src, ctl, v) {
   const s = srcById(src);
   if (s) for (const L of z.layers) if (L.src === src) setParam(L, s, ctl, Array.isArray(v) ? v.slice() : v);
 }
+// A level or a control set by a cue or the timeline, not by hand (autoOf)
+function autoLevel(z, v) { setZoneOpacity(z, v); Object.assign(autoOf(z), { level: v, levelAt: ++moment }); }
+function autoControl(z, src, ctl, v) {
+  const A = autoOf(z);
+  cueParamSet(z, src, ctl, v);
+  if (!A.moved || A.on !== z.scene) Object.assign(A, { moved: new Map(), on: z.scene });
+  A.moved.set(src + '|' + ctl, [src, ctl, v, ++moment]);
+  syncContentSoon();   // (the Content tab's controls follow)
+}
 // Controls on their way to a cue's value: { zone, src, ctl, from, to, start, dur, set }
 let cueFades = [];
 const sameVal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -78,7 +89,7 @@ function cueParam(z, a) {
   const fades = smooth && a.fade > 0.01 && from !== undefined && (typeof from === 'number' && typeof to === 'number'
     || Array.isArray(from) && Array.isArray(to) && from.length === to.length);
   if (fades) cueFades.push({ zone: z.id, src: a.src, ctl: a.ctl, from: Array.isArray(from) ? from.slice() : from, to, start: clockT, dur: a.fade, set: from, whole: inp.TYPE === 'int' });
-  else cueParamSet(z, a.src, a.ctl, to);
+  else autoControl(z, a.src, a.ctl, to);
 }
 const lerpVal = (a, b, k) => (Array.isArray(a) ? a.map((x, i) => x + (b[i] - x) * k) : a + (b - a) * k);
 // Back: the cue before the one on standby goes on standby (nothing plays)
@@ -113,18 +124,16 @@ function cueStop(L) {
 function zoneFadeStop(z, dur, level = null) {
   stopPlaylist(z);
   z._lvl = null;
-  if (!z.layers.length && !z.scene) { z._stopping = null; if (level != null) setZoneOpacity(z, level); return; }
+  if (!z.layers.length && !z.scene) { z._stopping = null; if (level != null) autoLevel(z, level); return; }
   if (!(dur > 0.01)) { zoneStopNow(z, level); return; }
   if (!z._stopping) z._stopping = { start: clockT, dur, level };
   else if (level != null) z._stopping.level = level;
 }
 function zoneStopNow(z, level = z._stopping ? z._stopping.level : null) {
   z._stopping = null; z._fade = null; z._by = null;
-  z.layers = []; z.scene = null; z._tlAnim = false;
-  if (ui.zone === z.id) ui.layer = null;
-  syncMedia(); refreshScenes(); renderSrcList();
-  if (ui.rightTab === 'content' && ui.zone === z.id) renderRight();
-  if (level != null) setZoneOpacity(z, level);
+  z.layers = []; z.scene = null; Object.assign(autoOf(z), { scene: null, sceneAt: ++moment, by: null, moved: null, look: null });
+  syncMedia(); refreshScenes(); renderSrcList(); refreshContent(z);
+  if (level != null) autoLevel(z, level);
   remoteLiveChanged();
 }
 // Every zone but these stops over the fade (a cue list or a timeline played from the Scenes panel, with Stop the other
@@ -146,10 +155,10 @@ function cueTick() {
     const f = z._lvl;
     if (!f) continue;
     // moved by hand (a slider, MIDI, a device) meanwhile: the hand wins
-    if (Math.abs(z.opacity - f.set) > 1e-6) { z._lvl = null; continue; }
+    if (Math.abs(z.opacity - f.set) > 1e-6) { z._lvl = null; autoOf(z).level = f.to; continue; }   // (that hand undone: where it was going)
     const k = clamp((clockT - f.start) / f.dur, 0, 1);
     f.set = f.from + (f.to - f.from) * k;
-    setZoneOpacity(z, f.set);
+    autoLevel(z, f.set);
     if (k >= 1) z._lvl = null;
   }
   // controls: moved meanwhile by hand (the Content tab, MIDI), or gone with their layer, the fade lets go
@@ -159,7 +168,7 @@ function cueTick() {
     const k = clamp((clockT - f.start) / f.dur, 0, 1);
     f.set = k >= 1 ? f.to : lerpVal(f.from, f.to, k);
     if (f.whole) f.set = Math.round(f.set);
-    cueParamSet(z, f.src, f.ctl, f.set);
+    autoControl(z, f.src, f.ctl, f.set);
     f.set = cueParamNow(z, f.src, f.ctl);
     return k < 1;
   });

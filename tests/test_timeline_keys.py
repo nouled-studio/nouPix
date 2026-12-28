@@ -102,7 +102,7 @@ try:
     E(f"{C}.curves[1].keys[0].ease = 'linear'; commit({{ lists: false }})")
     check("the zone shows the clip's scene", E(f"zoneById('{Z}').scene") == E(f"{C}.scene"))
     at(2 + 2); E("commit({ lists: false })")
-    keep = E(f"(() => {{ const z = zoneById('{Z}'), sc = z.scenes.find(s => s.id === z.scene), L = sc.layers.find(l => l.src === '{S}'); return [L.params['{S}'] && L.params['{S}']['{F}'], z._tlAnim]; }})()")
+    keep = E(f"(() => {{ const z = zoneById('{Z}'), sc = z.scenes.find(s => s.id === z.scene), L = sc.layers.find(l => l.src === '{S}'); return [L.params['{S}'] && L.params['{S}']['{F}'], !!z._auto.moved]; }})()")
     check("the scene playing doesn't take what its keys move (a step of undo after)", keep[0] is None or abs(keep[0] - (lo + hi) / 2) > 1e-6, keep)
 
     # ---------- the level on the picture

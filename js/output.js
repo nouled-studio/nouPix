@@ -155,7 +155,7 @@ function layoutFrame() {
   }
   outFrame = { buf, u8, count: list.length, sacn: list.filter(U => U.sacn).length };
 }
-const outStats = { frames: 0, fps: 0, lastT: performance.now(), lastFrames: 0, dropped: 0, universes: 0 };
+const outStats = { frames: 0, fps: 0, lastT: performance.now(), lastFrames: 0, rate: 0, lastIndex: 0, dropped: 0, universes: 0 };
 function frameFlags() {
   const s = project.settings;
   if (outFrame.sacn && bridge.priority !== s.sacnPriority) { bridge.priority = s.sacnPriority; bridgeSend({ t: 'sacn', priority: s.sacnPriority }); }
@@ -196,11 +196,12 @@ function tick() {
   clockDT = Math.min(0.25, (now - lastTick) / 1000);
   lastTick = now; clockT += clockDT; frameIndex++;
   if (!project) return;
-  if (geomDirty) rebuildGeometry();
+  freshLayout();
   ensurePatch();
   if (!REMOTE_CLIENT) try { playlistTick(); } catch (e) { report('playlists', e); }   // on a device the main computer plays them
   if (!REMOTE_CLIENT) try { cueTick(); } catch (e) { report('cues', e); }
   if (!REMOTE_CLIENT) try { tlTick(); } catch (e) { report('timeline', e); }
+  freshLayout();   // (a scene they brought in may need its fixtures' points apart: byFixture)
   sizeContent();
   if (ui.outputMode === 'content' || ui.showContent) try { renderContent(); } catch (e) { report('content', e); }
   if (ui.outputMode !== 'content') testPattern(ui.outputMode);
@@ -212,7 +213,7 @@ function tick() {
   lastTickEnd = performance.now(); lastTickTook = lastTickEnd - now;
   tickCost = tickCost * 0.9 + lastTickTook * 0.1;
   const el = now - outStats.lastT;
-  if (el > 1000) { outStats.fps = (outStats.frames - outStats.lastFrames) * 1000 / el; outStats.lastFrames = outStats.frames; outStats.lastT = now; }
+  if (el > 1000) { outStats.fps = (outStats.frames - outStats.lastFrames) * 1000 / el; outStats.lastFrames = outStats.frames; outStats.rate = (frameIndex - outStats.lastIndex) * 1000 / el; outStats.lastIndex = frameIndex; outStats.lastT = now; }
 }
 // The frames are timed in a worker, whose timers keep going while the window is in the background. It sends one
 // frame at a time: the next waits until this page has taken the last one, so frames can't pile up behind a slow

@@ -78,7 +78,7 @@ function tempoFrame(now, force) {
     L.state.textContent = ui.tempoSrc === 'tap' ? (tempo.taps.length ? `${tempo.taps.length} tap${tempo.taps.length === 1 ? '' : 's'}` : 'Tap the beat')
       : !tempo.on ? 'Not listening' : !tempo.locked ? 'Listening…' : tempo.holding ? 'Holding: no clear beat' : 'Following';
   }
-  if (L.spec.isConnected && tempo.on && now - L.drawn > 33) { L.drawn = now; drawSpectrum(L.spec); drawTrace(L.trace, now); }
+  if (L.spec.isConnected && tempo.on && now - L.drawn > 33) { L.drawn = now; drawSpectrum(L.spec); drawTrace(L.trace); }
   if (L.meter.isConnected) {
     const w = db => clamp((db + 60) / 60, 0, 1) * 100;
     L.meter.children[1].style.left = w(tempo.on ? tempo.level : -100) + '%';   // the scale shows up to the level
@@ -132,7 +132,7 @@ function drawSpectrum(c) {
 }
 // The last 4 s of the band's hits (as the tracker hears them), and the beats the clock counts: a tick on each, red on
 // the bar's 1; dimmed while it holds
-function drawTrace(c, now) {
+function drawTrace(c) {
   const r = fitCanvas(c), W = c.width, H = c.height, g = c.getContext('2d'), T = tempo.tracker;
   g.clearRect(0, 0, W, H);
   g.fillStyle = cssVar('--bg2'); g.fillRect(0, 0, W, H);
@@ -222,7 +222,7 @@ function tempoNote(sound) {
 function chaseSection(L, src) {
   const p = chaseParams(L, src), z = selZone();
   // a setting changed: kept on the layer, a step of undo, and the panel drawn again (wr: while dragging, kept only)
-  const wr = (k, v) => { (L.params[src.id] = Object.assign({}, L.params[src.id] || {}))[k] = v; };
+  const wr = (k, v) => setParam(L, src, k, v);
   const put = (k, v, redraw = true) => { wr(k, v); commit(); if (redraw) renderRight(); };
   const all = chaseSteps(Object.assign({}, p, { skip: [] }), z);
   const name = s => (p.by === 'groups' && project.groups.length ? groupName(groupById(s.id)) : s.fx[0].name);

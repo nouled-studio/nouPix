@@ -47,7 +47,7 @@ import urllib.parse
 import uuid
 import webbrowser
 
-VERSION = "1.7.2"
+VERSION = "1.8.0"
 HERE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 ARTNET_PORT = 6454
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -266,8 +266,11 @@ class ArtNet:
         pkt = (ARTNET_ID + struct.pack("<H", OP_DMX) + bytes((0, 14, seq, 0, universe & 0xFF, (universe >> 8) & 0x7F))
                + struct.pack(">H", n) + data)
         self.sent[universe & 0x7FFF] = pkt[18:]   # what went out last on it: DMX in knows its own packets by it
+        self._send(pkt, ip, ARTNET_PORT)
+
+    def _send(self, pkt, ip, port):
         try:
-            self.sock.sendto(pkt, (ip, ARTNET_PORT))
+            self.sock.sendto(pkt, (ip, port))
             self.packets += 1
         except OSError as e:
             self.errors += 1
@@ -285,24 +288,13 @@ class ArtNet:
         kind = DDP_RGBW if any(r for _, _, r in parts) else DDP_RGB
         for at in range(0, max(end, 1), DDP_CHUNK):
             chunk = bytes(run[at:min(end, at + DDP_CHUNK)])
-            last = at + DDP_CHUNK >= end
-            try:
-                self.sock.sendto(ddp_packet(at, chunk, seq, kind, last), (ip, DDP_PORT))
-                self.packets += 1
-            except OSError as e:
-                self.errors += 1
-                self.last_error = "%s: %s" % (ip, e.strerror or e)
+            self._send(ddp_packet(at, chunk, seq, kind, at + DDP_CHUNK >= end), ip, DDP_PORT)
 
     def send_sacn(self, key, data, priority, options=0):
         dest, universe = key
         seq = (self.sacn_seq.get(key, -1) + 1) & 0xFF
         self.sacn_seq[key] = seq
-        try:
-            self.sock.sendto(sacn_packet(universe, data, seq, priority, options), (dest, SACN_PORT))
-            self.packets += 1
-        except OSError as e:
-            self.errors += 1
-            self.last_error = "%s: %s" % (dest, e.strerror or e)
+        self._send(sacn_packet(universe, data, seq, priority, options), dest, SACN_PORT)
 
     def _end_stream(self, key):
         # E1.31 6.2.6: three packets with Stream_Terminated, so receivers let go now instead of after 2.5 s
@@ -320,22 +312,12 @@ class ArtNet:
     def send_sacn_discovery(self, universes):
         pages = [universes[i:i + 512] for i in range(0, len(universes), 512)] or [[]]
         for i, page in enumerate(pages):
-            try:
-                self.sock.sendto(sacn_discovery(page, i, len(pages) - 1), (SACN_DISCOVERY, SACN_PORT))
-                self.packets += 1
-            except OSError as e:
-                self.errors += 1
-                self.last_error = "%s: %s" % (SACN_DISCOVERY, e.strerror or e)
+            self._send(sacn_discovery(page, i, len(pages) - 1), SACN_DISCOVERY, SACN_PORT)
 
     def send_sync(self, ips):
         pkt = ARTNET_ID + struct.pack("<H", OP_SYNC) + bytes((0, 14, 0, 0))
         for ip in ips:
-            try:
-                self.sock.sendto(pkt, (ip, ARTNET_PORT))
-                self.packets += 1
-            except OSError as e:
-                self.errors += 1
-                self.last_error = "%s: %s" % (ip, e.strerror or e)
+            self._send(pkt, ip, ARTNET_PORT)
 
     def poll(self, address, again=True):
         pkt = ARTNET_ID + struct.pack("<H", OP_POLL) + bytes((0, 14, 0, 0))
@@ -902,27 +884,41 @@ def parse_mdns(d):
     return out
 
 
+def setting(o, path):
+    """What a device's settings say at a path ("if.live.dmx"); None when there is nothing."""
+    for k in path.split("."):
+        o = o.get(k) if isinstance(o, dict) else None
+    return o
+
+
+def setting_int(o, path, most, usual):
+    """A whole number of them, from 0 to the most it can be, whatever the device says; usual when it says none."""
+    try:
+        return max(0, min(most, int(setting(o, path))))
+    except (TypeError, ValueError, OverflowError):
+        return usual
+
+
 def wled_node(ip, info, cfg):
     """A WLED's settings as a node, like an ArtPoll reply: its universes as nouPix counts them (from 0, sACN's one
     lower), and what the page needs to make a controller of it (LED count, channels per LED, start address)."""
-    live = ((cfg.get("if") or {}).get("live") or {}) if isinstance(cfg, dict) else {}
-    dmx = live.get("dmx") or {}
-    port = int(live.get("port") or 5568)
-    proto = WLED_PROTOS.get(port, "sacn" if port == 5568 else "artnet")
-    leds = int(((info.get("leds") or {}).get("count")) or 0)
+    proto = WLED_PROTOS.get(setting_int(cfg, "if.live.port", 65535, 5568) or 5568, "artnet")
+    leds = setting_int(info, "leds.count", 65535, 0)
     # its universe as WLED shows it: Art-Net's can be 0 (and is at first), so 0 is a universe, not a missing one
-    uni = int(dmx["uni"]) if dmx.get("uni") is not None else 1
-    addr, mode = int(dmx.get("addr") or 1), int(dmx.get("mode") if dmx.get("mode") is not None else 4)
+    uni = setting_int(cfg, "if.live.dmx.uni", 63999, 1)
+    start = addr = setting_int(cfg, "if.live.dmx.addr", 512, 1) or 1
+    mode, on = setting_int(cfg, "if.live.dmx.mode", 255, 4), setting(cfg, "if.live.en")
+    receiving = on is None or bool(on)
     first = max(0, uni - 1) if proto == "sacn" else uni   # nouPix counts universes from 0 as Art-Net does
     cpl, per = WLED_PIXEL_MODES.get(mode, (3, 170))
     if proto == "ddp":   # DDP says what the pixels are itself: WLED's DMX mode doesn't apply, its LEDs do
-        cpl, per, mode, addr = (4 if (info.get("leds") or {}).get("rgbw") else 3), 0, 4, 1
+        cpl, per, mode, addr = (4 if setting(info, "leds.rgbw") else 3), 0, 4, 1
     if mode == 5:
         addr += 1   # the dimmer takes the first channel
     in_first = max(0, (513 - addr) // cpl)
     count = 1 + (max(0, leds - in_first) + per - 1) // per if leds and per else 1
     notes = []
-    if not live.get("en", True):
+    if not receiving:
         notes.append("Receiving is off in WLED (Sync Interfaces, Realtime: Receive UDP realtime).")
     if proto == "ddp":
         pass
@@ -931,7 +927,7 @@ def wled_node(ip, info, cfg):
     elif mode == 5:
         notes.append("Dimmer + Multi RGB: the first channel is WLED's dimmer.")
     led_text = "%d LED%s, %s" % (leds, "" if leds == 1 else "s", "RGBW" if cpl == 4 else "RGB")
-    where = "DDP" if proto == "ddp" else "%s universe %d from channel %d" % ({"sacn": "sACN", "artnet": "Art-Net"}[proto], uni, int(dmx.get("addr") or 1))
+    where = "DDP" if proto == "ddp" else "%s universe %d from channel %d" % ({"sacn": "sACN", "artnet": "Art-Net"}[proto], uni, start)
     return {
         "ip": ip, "from": ip, "shortName": str(info.get("name") or "WLED")[:40], "longName": "WLED " + str(info.get("ver") or ""),
         "report": " ".join([led_text + ", " + where + "."] + notes), "ports": 1,
@@ -939,7 +935,7 @@ def wled_node(ip, info, cfg):
         "mac": ":".join(re.findall("..", str(info.get("mac") or "").lower())) if info.get("mac") else "",
         "bindIndex": -1, "sacn": proto == "sacn", "canSwitch": True, "seen": time.time(),
         "wled": {"proto": proto, "leds": leds, "chPx": cpl, "universe": first, "address": addr, "mode": mode,
-                 "multicast": bool(live.get("mc")), "receiving": bool(live.get("en", True)), "pixels": mode in WLED_PIXEL_MODES},
+                 "multicast": bool(setting(cfg, "if.live.mc")), "receiving": receiving, "pixels": mode in WLED_PIXEL_MODES},
     }
 
 
@@ -2305,9 +2301,8 @@ class Handler(MediaHandler, http.server.BaseHTTPRequestHandler):
         host = urllib.parse.urlparse(origin).hostname or ""
         return host in ("localhost", "127.0.0.1", "::1") or urllib.parse.urlparse(origin).netloc == self.headers.get("Host")
 
-    def websocket(self):
-        if not self.origin_ok():
-            return self.send_error(403, "Origin not allowed")
+    def upgrade(self):
+        """Answers a WebSocket's opening; the connection carries its messages from then on"""
         key = self.headers.get("Sec-WebSocket-Key", "")
         accept = base64.b64encode(hashlib.sha1(key.encode() + WS_GUID).digest()).decode()
         self.send_response(101, "Switching Protocols")
@@ -2316,9 +2311,13 @@ class Handler(MediaHandler, http.server.BaseHTTPRequestHandler):
         self.send_header("Sec-WebSocket-Accept", accept)
         self.end_headers()
         self.close_connection = True
+        return WebSocket(self.rfile, self.wfile, self.connection)
 
+    def websocket(self):
+        if not self.origin_ok():
+            return self.send_error(403, "Origin not allowed")
+        ws = self.upgrade()
         art = self.server.artnet
-        ws = WebSocket(self.rfile, self.wfile, self.connection)
         first = not self.server.seen_window   # the first window since the bridge started opens the startup project
         self.server.window_count(+1)
         on_node = lambda msg: ws.send_json(msg)
@@ -2736,15 +2735,7 @@ class RemoteHandler(Handler):
         if not self.same_origin():
             return self.send_error(403, "Origin not allowed")
         token = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("token") or [""])[0]
-        key = self.headers.get("Sec-WebSocket-Key", "")
-        accept = base64.b64encode(hashlib.sha1(key.encode() + WS_GUID).digest()).decode()
-        self.send_response(101, "Switching Protocols")
-        self.send_header("Upgrade", "websocket")
-        self.send_header("Connection", "Upgrade")
-        self.send_header("Sec-WebSocket-Accept", accept)
-        self.end_headers()
-        self.close_connection = True
-        ws = WebSocket(self.rfile, self.wfile, self.connection)
+        ws = self.upgrade()
         remote = self.server.remote
         c = remote.join(token, ws, self.connection, self.client_address[0])
         if not c:

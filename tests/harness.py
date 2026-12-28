@@ -1,5 +1,5 @@
 # Shared test harness: fake Art-Net node + nouPix bridge + headless Chromium
-import socket, struct, subprocess, sys, tempfile, threading, time, os
+import atexit, socket, struct, subprocess, sys, tempfile, threading, time, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the repo: the app is in its root
 WEFT = os.environ.get("WEFT", ROOT)
 
@@ -64,7 +64,16 @@ def bridge_script(build):
         if os.path.exists(p): return p
     return os.path.join(build, "weft.py")
 
+def answers(port):
+    try: socket.create_connection(("127.0.0.1", port), 0.3).close(); return True
+    except OSError: return False
+
 def start_bridge(port=8099, extra=()):
+    # one left there by a test that was stopped would answer in its place, with another version's page
+    end = time.time() + 3
+    while answers(port):
+        if time.time() > end: sys.exit("FAILED: something answers on port %d already: a bridge left by a test that was stopped?" % port)
+        time.sleep(0.1)
     # the startup project of this computer's nouPix never reaches the tests: each bridge has its own (none) unless one is given
     env = dict(os.environ)
     env.setdefault("NOUPIX_STARTUP_FILE", os.path.join(tempfile.gettempdir(), "noupix-test-startup-%d.noupix" % port))
@@ -74,6 +83,7 @@ def start_bridge(port=8099, extra=()):
         except OSError: pass
     p = subprocess.Popen([sys.executable, bridge_script(WEFT), "--no-browser", "--bind-port", "0", "--port", str(port), *extra],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    atexit.register(lambda: p.poll() is None and p.terminate())   # a test that breaks off leaves none behind
     time.sleep(0.8)
     return p
 

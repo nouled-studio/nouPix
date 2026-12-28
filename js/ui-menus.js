@@ -19,8 +19,7 @@ function highlightMenu(anchor) {
 function streamPicker(src, only = src ? null : '') {
   let timer = 0;
   const list = h('div', { class: 'vlist', role: 'listbox', 'aria-label': 'Streams' });
-  const close = () => { clearInterval(timer); streams.onFound = null; bg.remove(); };
-  const pick = s => { close(); setStreamSource(src, s.proto, s.name); };
+  const pick = s => { box.close(); setStreamSource(src, s.proto, s.name); };
   const draw = () => {
     // only: the stream kind asked for (an NDI or OMT tile), or every kind
     const kinds = Object.keys(STREAM_PROTOS).filter(p => !only || p === only);
@@ -35,16 +34,12 @@ function streamPicker(src, only = src ? null : '') {
       class: 'vrow' + (src && src.stream === s.name ? ' on' : ''), type: 'button', role: 'option', onclick: () => pick(s) },
       h('span', { class: 'ic' }, icon('stream')), h('span', { class: 'nm' }, s.name), h('span', { class: 'meta' }, STREAM_PROTOS[s.proto]))), ...missing);
   };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal vmodal', role: 'dialog', 'aria-label': 'Stream' },
-      h('header', null, src ? 'Stream for ' + src.name : only ? `Add an ${STREAM_PROTOS[only]} stream` : 'Add an NDI or OMT stream'),
-      h('div', { class: 'mb' }, list,
-        h('p', { class: 'note' }, `Programs sending ${only ? STREAM_PROTOS[only] : 'NDI or OMT'} show here.`)),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'))));
+  const done = () => { clearInterval(timer); streams.onFound = null; };
+  const box = openBox(src ? 'Stream for ' + src.name : only ? `Add an ${STREAM_PROTOS[only]} stream` : 'Add an NDI or OMT stream',
+    [list, h('p', { class: 'note' }, `Programs sending ${only ? STREAM_PROTOS[only] : 'NDI or OMT'} show here.`)], [['Cancel']], { cls: 'vmodal', label: 'Stream', onClose: done });
   streams.onFound = draw;
   draw(); findStreams();
-  timer = setInterval(() => { if (!bg.isConnected) close(); else findStreams(); }, 1500);
-  uiDocNow().body.append(bg);
+  timer = setInterval(() => { if (!box.el.isConnected) done(); else findStreams(); }, 1500);
 }
 
 /* ---------- exporting a package ---------- */
@@ -64,35 +59,23 @@ async function packageDialog() {
   });
   const missing = list.filter(s => sizes[s.media] == null);
   const fname = fileName().replace(/\.noupix$/, '.noupixpkg');
-  const close = () => bg.remove();
-  const go = async () => { btn.disabled = true; try { if (await exportPackage(fname)) close(); else btn.disabled = false; } catch (e) { toast('Could not export: ' + e.message, 'err'); btn.disabled = false; } };
-  const btn = h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Export');
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal pkmodal', role: 'dialog', 'aria-label': 'Export package' },
-      h('header', null, 'Export package'),
-      h('div', { class: 'mb' },
-        h('p', null, 'One file with the project and its images and videos, to open on another computer: ' + fname),
-        h('div', { class: 'pklist' }, h('div', { class: 'pkrow' }, h('span', { class: 'ic' }, icon('isf')), h('span', { class: 'nm' }, 'The project, with its shaders'), h('span', { class: 'meta' }, fmtBytes(proj))), ...rows),
-        h('div', { class: 'pkrow total' }, h('span'), h('span', { class: 'nm' }, 'Total'), h('span', { class: 'meta', 'data-total': '' }, fmtBytes(total))),
-        missing.length ? h('p', { class: 'note warn' }, `${missing.map(s => s.name).join(', ')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the media library, so ${missing.length === 1 ? 'it doesn’t' : 'they don’t'} go in the package: relink ${missing.length === 1 ? 'it' : 'them'} first (right-click → Relink file…).`) : null),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), btn)));
-  uiDocNow().body.append(bg);
+  const go = async btn => { btn.disabled = true; try { if (await exportPackage(fname)) box.close(); else btn.disabled = false; } catch (e) { toast('Could not export: ' + e.message, 'err'); btn.disabled = false; } };
+  const box = openBox('Export package', [
+    h('p', null, 'One file with the project and its images and videos, to open on another computer: ' + fname),
+    h('div', { class: 'pklist' }, h('div', { class: 'pkrow' }, h('span', { class: 'ic' }, icon('isf')), h('span', { class: 'nm' }, 'The project, with its shaders'), h('span', { class: 'meta' }, fmtBytes(proj))), ...rows),
+    h('div', { class: 'pkrow total' }, h('span'), h('span', { class: 'nm' }, 'Total'), h('span', { class: 'meta', 'data-total': '' }, fmtBytes(total))),
+    missing.length ? h('p', { class: 'note warn' }, `${missing.map(s => s.name).join(', ')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the media library, so ${missing.length === 1 ? 'it doesn’t' : 'they don’t'} go in the package: relink ${missing.length === 1 ? 'it' : 'them'} first (right-click → Relink file…).`) : null],
+  [['Cancel'], ['Export', go, { main: true, stay: true }]], { cls: 'pkmodal' });
 }
 
 /* ---------- SVG import dialog ---------- */
 function importSvgDialog(file) {
   const opt = { fixtures: true, guide: true, pitch: 10 };
-  const close = () => bg.remove();
-  const go = async () => { close(); await importSvg(file, opt); };
-  const bg = h('div', { class: 'modal-bg', onclick: e => { if (e.target === bg) close(); } },
-    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Import SVG' },
-      h('header', null, 'Import ' + file.name),
-      h('div', { class: 'mb' },
-        checkRow('Create fixtures from the shapes', opt, 'fixtures'),
-        checkRow('Also use the SVG as the guide image', opt, 'guide'),
-        tipRow(numRow('Pixel pitch', opt, 'pitch', { min: 0.5, max: 500, step: 0.5 }), 'The spacing between LEDs: it sets each fixture\'s pixel count, which you can change afterwards.')),
-      h('footer', null, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Import'))));
-  document.body.append(bg);
+  openBox('Import ' + file.name, [
+    checkRow('Create fixtures from the shapes', opt, 'fixtures'),
+    checkRow('Also use the SVG as the guide image', opt, 'guide'),
+    tipRow(numRow('Pixel pitch', opt, 'pitch', { min: 0.5, max: 500, step: 0.5 }), 'The spacing between LEDs: it sets each fixture\'s pixel count, which you can change afterwards.')],
+  [['Cancel'], ['Import', () => importSvg(file, opt), 'main']], { label: 'Import SVG', doc: document });
 }
 
 /* ---------- menus ---------- */
@@ -113,6 +96,8 @@ function menu(anchor, items) {
     const m = h('div', { class: 'menu', role: 'menu' }, list.map(it => {
       if (it === '-') return h('hr');
       if (it.head) return h('div', { class: 'mh' }, it.head);
+      // pictures with their names, side by side: { grid: [[name, what a click does, the picture]…], shown: once they are on the page }
+      if (it.grid) return h('div', { class: 'mgrid' }, it.grid.map(([name, fn, pic]) => h('button', { type: 'button', role: 'menuitem', onclick: () => { close(); fn(); } }, pic, name)));
       const o = it[2] || {};
       const b = h('button', { type: 'button', role: 'menuitem', class: o.danger ? 'danger' : '', disabled: !!o.disabled, title: o.title, 'aria-haspopup': o.sub ? 'menu' : null },
         it[0], o.sub ? h('span', { class: 'sm' }, '▸') : o.key ? h('span', { class: 'mk' }, o.key) : null);
@@ -123,6 +108,7 @@ function menu(anchor, items) {
     }));
     D.body.append(m);
     open.push(m);
+    for (const it of list) if (it.shown) it.shown();
     const w = m.offsetWidth, ht = m.offsetHeight;
     if (level > 0) {   // beside the item it opens from
       const r = from.getBoundingClientRect();
@@ -169,12 +155,14 @@ function fixtureMenu(e, f, pick) {
     '-',
     [allOn ? 'Disable' : 'Enable', () => { sel.forEach(x => { x.enabled = !allOn; }); commit(); renderRight(); }],
     [allLocked ? 'Unlock' : 'Lock', toggleLockSel, { key: MOD + 'L' }],
+    one && pixelCount(one) > 1 && [pxShown(one) ? 'Hide its pixels' : 'Show its pixels', () => showPixels(one, !pxShown(one)), { title: 'In the fixture list: the universe and channels of each' }],
     lines.length && ['Reverse direction', () => { lines.forEach(x => { x.reverse = !x.reverse; }); markGeom(); commit(); renderRight(); }],
     [ui.outputMode !== 'content' ? 'Stop highlight' : 'Highlight', toggleIdentify, { key: 'I' }],
     '-',
-    ['Bring to front', () => restackSel(true)],
-    ['Send to back', () => restackSel(false)],
-    [one ? 'New zone around it' : 'New zone around them', () => addZone(fixtureRect(sel, 6))],
+    // (the canvas's own: what lies over what, and zones)
+    !in3d() && ['Bring to front', () => restackSel(true)],
+    !in3d() && ['Send to back', () => restackSel(false)],
+    !in3d() && !sel.some(placed) && [one ? 'New zone around it' : 'New zone around them', () => addZone(fixtureRect(sel, 6))],
     '-',
     ['Patch to', null, { sub: patchToItems(sel) }],
     patched.length && ['Show in Patch', () => showInPatch(patched[0])],
@@ -200,7 +188,7 @@ function groupMenu(e, g, m) {
     '-',
     ['Bring to front', () => restackSel(true)],
     ['Send to back', () => restackSel(false)],
-    ['New zone around it', () => addZone(fixtureRect(m, 6))],
+    !m.some(placed) && ['New zone around it', () => addZone(fixtureRect(m, 6))],
     ['Patch to', null, { sub: patchToItems(m) }],
     '-',
     ['Delete group and its fixtures', deleteSel, { key: 'Del', danger: true, disabled: m.every(f => f.locked) }],
@@ -213,8 +201,7 @@ document.addEventListener('cut', e => { if (typingIn(e.target) || $('.modal-bg')
 document.addEventListener('paste', e => {
   if (mappingLocked()) return;
   if (typingIn(e.target) || $('.modal-bg')) return;
-  let d = null;
-  try { d = JSON.parse(e.clipboardData.getData('text/plain')); } catch (err) { /* not fixtures */ }
+  const d = readCopy(e.clipboardData.getData('text/plain'));
   if (!isClip(d)) return;
   e.preventDefault();
   pasteFixtures(d, null);
@@ -226,7 +213,11 @@ function patchToItems(list) {
   if (!project.controllers.length) return [['No controllers yet: add one…', () => { ui.dockTab = 'patch'; ui.dockCollapsed = false; renderDock(); }]];
   if (geomDirty) rebuildGeometry();
   ensurePatch();
-  const ids = list.map(f => f.id);
+  // in the 3D view, in the order they were picked (clicked in cable order); on the canvas in the list's order
+  const ids = in3d() ? [...ui.sel].filter(id => list.some(f => f.id === id)) : list.map(f => f.id);
+  if (ids.length < list.length) ids.push(...list.map(f => f.id).filter(id => !ids.includes(id)));
+  // several: or in runs, one per output, each continuous where they meet end to end, turned the way it runs
+  const runs = c => (list.length > 1 && c.mode !== 'manual' && c.outputs > 1 ? ['-', [`In runs over its ${c.outputs} outputs`, () => suggestRunsOn(c, list), { key: 'continuous where they meet' }]] : []);
   const outs = c => c.chains.map((chain, o) => {
     const L = ctrlOuts(c)[o];
     const here = ids.every(id => chain.includes(id));
@@ -236,8 +227,8 @@ function patchToItems(list) {
     return [`${here ? '✓ ' : ''}OUT ${o + 1}  ·  ${uniRange(c, L)}`, () => patchTo(ids, c, o),
       { key: fits ? (used ? `${fmtN(used)} px on it` : 'empty') : "won't fit" }];
   });
-  if (project.controllers.length === 1) { const c = project.controllers[0]; return [{ head: `${c.name} · ${c.ip}` }, ...outs(c)]; }
-  return project.controllers.map(c => [`${ctrlLetter(c)} · ${c.name}`, null, { sub: [{ head: c.ip }, ...outs(c)] }]);
+  if (project.controllers.length === 1) { const c = project.controllers[0]; return [{ head: `${c.name} · ${c.ip}` }, ...outs(c), ...runs(c)]; }
+  return project.controllers.map(c => [`${ctrlLetter(c)} · ${c.name}`, null, { sub: [{ head: c.ip }, ...outs(c), ...runs(c)] }]);
 }
 function patchTo(ids, c, o) {
   for (const id of ids) assign(id, c, o, -1);
@@ -253,15 +244,12 @@ function showInPatch(f) {
   if (ui.foldOuts) ui.foldOuts.delete(f._patch.ctrl.id + ':' + f._patch.out);
   renderDock(); revealInPatch();
 }
+const selectAll = () => { ui.sel = new Set(project.fixtures.filter(f => !f.locked).map(f => f.id)); onSelection(); };
 function canvasMenu(e, x, y) {
   if (mappingLocked()) return;   // the operator's mapping is locked
   const W = project.settings.compW, H = project.settings.compH;
   const px = clamp(Math.round(snapV(x)), 0, W), py = clamp(Math.round(snapV(y)), 0, H);
-  const add = type => () => {
-    const f = defaultFixtureAt(type, px, py);
-    f.name = nextName(type);
-    addFixture(f);
-  };
+  const add = type => () => { const held = heldAt(px, py); if (held && !eyeOf(held)) placedAsk(held); else addAt(type, px, py); };
   const z = hitZone(x, y);
   menu(at(e), [
     ['Paste here', () => pasteFromClipboard([px, py]), { key: MOD + 'V' }],
@@ -273,12 +261,25 @@ function canvasMenu(e, x, y) {
     ['Draw a path', () => setTool('path'), { key: 'P' }],
     ['Draw with the pen', () => setTool('pen'), { key: 'N' }],
     '-',
-    ['Select all', () => { ui.sel = new Set(project.fixtures.filter(f => !f.locked).map(f => f.id)); onSelection(); }, { key: MOD + 'A' }],
+    ['Select all', selectAll, { key: MOD + 'A' }],
     ['Fit to view', fitView, { key: 'F' }],
     '-',
     z && [`Zone: ${z.name}…`, () => zoneMenu(e, z)],
     ['Import SVG…', () => $('#fileSvg').click()],
-    ['Import .mad file (beta)…', () => $('#fileMad').click()],
+  ]);
+}
+// The same in the 3D view: shapes to add, what to import
+function spaceMenu(e) {
+  if (mappingLocked()) return;
+  menu(at(e), [
+    ['Add a shape…', () => shapeMenu(at(e))],
+    ['Paste', () => pasteFromClipboard(), { key: MOD + 'V' }],
+    '-',
+    ['Select all', selectAll, { key: MOD + 'A' }],
+    ['Fit to view', fit3d, { key: 'F' }],
+    '-',
+    ['Import 3D model (beta)…', () => pickFile3d(MODEL_KINDS)],
+    ['Import pixels (CSV)…', () => pickFile3d('.csv')],
   ]);
 }
 function zoneMenu(e, z) {
@@ -288,7 +289,7 @@ function zoneMenu(e, z) {
   menu(at(e), [
     { head: z.name },
     ['Edit layers', () => { ui.rightTab = 'content'; showRight(true); renderRight(); }],
-    ['Rename, color, area…', () => renameZone(z)],
+    ['Rename, colour, area…', () => renameZone(z)],
     ['Store a scene', () => storeScene(z)],
     ['Stop: fade to black', () => stopZone(z), { disabled: !z.layers.length && !z.scene }],
     ['Playlists', null, { sub: [
@@ -299,7 +300,7 @@ function zoneMenu(e, z) {
     '-',
     [hidden ? 'Show (opacity 100%)' : 'Hide (opacity 0)', () => { setZoneOpacity(z, hidden ? 1 : 0); commit(); }],
     ['Fit to selected fixtures', () => fitZone(z), { disabled: !ui.sel.size }],
-    ['Cover the whole canvas', () => { Object.assign(z, { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH }); commit(); renderRight(); }],
+    ['Cover the whole canvas', () => coverCanvas(z)],
     '-',
     ['Move up', () => moveZone(z, 1), { disabled: i === last }],
     ['Move down', () => moveZone(z, -1), { disabled: i === 0 }],
@@ -393,26 +394,24 @@ function projectMenu(anchor) {
     (window.showSaveFilePicker || /Electron/.test(navigator.userAgent)) && !REMOTE_CLIENT && [ui.autosave ? 'Autosave: on' : 'Autosave: off', () => setAutosave(!ui.autosave), { title: 'Every change goes to the project file a moment later' }],
     !REMOTE_CLIENT && ['Export package…', packageDialog, { title: 'The project and its images and videos in one file, to take it to another computer' }],
     ['Export patch list (CSV)', exportCSV],
+    ['Export pixels (CSV)', exportPixels, { title: 'Every pixel with its place, color order, universe and channel; MADRIX reads it too' }],
     '-',
     m && ['Import SVG…', () => $('#fileSvg').click()],
+    m && ['Import 3D model (beta)…', () => pickFile3d(MODEL_KINDS), { title: 'OBJ, STL, glTF or DXF: its lines and edges as strips, its points as dots' }],
+    m && ['Import pixels (CSV)…', () => pickFile3d('.csv'), { title: 'A list of pixels from MADRIX, ELM or nouPix, or from a spreadsheet: each one’s place, universe and channel' }],
     m && ['Import .mad file (beta)…', () => $('#fileMad').click(), { title: 'Its fixtures, and its patch as Manual controllers. Pick the .mad file inside the .madproject folder.' }],
     m && ['Load guide image…', () => $('#fileGuide').click()],
   ]);
 }
+// + Add under the fixtures: in the 3D view, ready-made shapes instead (shapeMenu, ui-3d.js)
 function addFixtureMenu(anchor) {
   const mk = type => () => {
     const W = project.settings.compW, H = project.settings.compH;
-    const [cx, cy] = VW ? toC(VW / 2, VH / 2) : [W / 2, H / 2];
-    const x = clamp(Math.round(cx), 0, W), y = clamp(Math.round(cy), 0, H);
-    const f = defaultFixtureAt(type, x, y);
-    f.name = nextName(type);
-    addFixture(f);
+    const { w, h: hh } = PANES[0], [cx, cy] = w ? toC(w / 2, hh / 2) : [W / 2, H / 2];
+    addAt(type, clamp(Math.round(cx), 0, W), clamp(Math.round(cy), 0, H));
   };
-  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')], '-', ['Import from SVG…', () => $('#fileSvg').click()], ['Import from .mad file (beta)…', () => $('#fileMad').click()]]);
+  menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')]]);
 }
-function addSourceMenu(anchor) {
-  // files: the live inputs (screen, streams, camera, video input) are tiles among the sources (INPUT_TILES); files play
-  // on the main computer: a device can't hand it a file of its own
-  const here = REMOTE_CLIENT ? { disabled: true, title: 'Add videos and images on the main computer.' } : null;
-  menu(anchor, [['ISF shader file (.fs)…', () => $('#fileIsf').click()], ['Image or video file…', () => pickMedia(null), here || { title: MEDIA_FORMATS }]]);
-}
+// A 3D model or a list of pixels, of the kinds given
+const MODEL_KINDS = '.obj,.stl,.gltf,.glb,.dxf';
+function pickFile3d(kinds) { const f = $('#file3d'); f.accept = kinds; f.click(); }

@@ -16,7 +16,7 @@
     for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
     return e;
   };
-  let ws = null, token = sessionStorage.getItem('olm.remote.token'), role = null, state = null, stateAt = 0, hostOn = false, bye = '', retry = null, relogged = false;
+  let ws = null, token = sessionStorage.getItem('olm.remote.token'), state = null, stateAt = 0, hostOn = false, bye = '', retry = null, relogged = false;
   const ICON = {
     // the same shapes as the app's ICONS (util.js), scaled from its 16 grid to 24
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.75 4.2v15.6L19.5 12z"/></svg>',
@@ -86,11 +86,10 @@
     clearInterval(pad.keep);
     if (pad.paint) pad.paint.destroy();
     pad.box.remove();
-    if (pad.fingers.size) send({ op: 'touch', zone: pad.zone, pts: [] });
+    if (pad.fingers.size) { pad.fingers.clear(); send({ op: 'touch', zone: pad.zone, pts: [] }); }   // (what is still on its way says so too)
     pad = null;
   }
   const fmtClock = s => { s = Math.max(0, Math.ceil(s - 1e-6)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-  const dragging = new Map();   // zone id -> the level being dragged here (the main computer's echo waits)
 
   function wait(text) { $('#wait').hidden = !text; if (text) $('#waitMsg').textContent = text; $('#wait').querySelector('.spin').hidden = !!bye; }
   function conn(ok, text) { $('#conn').classList.toggle('ok', ok); $('#conn span').textContent = text; $('#conn').title = text; $('#conn').setAttribute('aria-label', text); }
@@ -115,7 +114,7 @@
     ws.onopen = status;
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.t === 'hello') { role = m.role; hostOn = m.host; relogged = false; status(); }
+      if (m.t === 'hello') { hostOn = m.host; relogged = false; status(); }
       else if (m.t === 'denied') { token = null; sessionStorage.removeItem('olm.remote.token'); if (!relogged) { relogged = true; ws.onclose = null; ws.close(); connect(); } }
       else if (m.t === 'host') { hostOn = m.on; status(); }
       else if (m.t === 'bye') { bye = m.reason || 'Disconnected.'; token = null; sessionStorage.removeItem('olm.remote.token'); status(); }
@@ -144,9 +143,29 @@
     // cards move only when the zones change order: moving a card would stop a finger dragging its dimmer
     if (order.length !== zones.children.length || order.some((c, i) => zones.children[i] !== c)) zones.replaceChildren(...order);
   }
+  // A slider under a finger: its value goes to the computer live, about 15 times a second, and once more when it is let
+  // go. A moment later it shows the computer's value again (what the computer still sends of the way there doesn't pull
+  // it back), also when that came meanwhile; taken again before that, it stays with the finger. Gives whether it is held
+  function liveSlider(range, paint, tell) {
+    let v = null, last = 0, pending = null, letGo = null;
+    const out = () => { clearTimeout(pending); pending = null; last = Date.now(); tell(v); };
+    range.addEventListener('input', () => {
+      clearTimeout(letGo); letGo = null;
+      paint(v = range.value / range.max);
+      if (Date.now() - last > 60) out(); else if (!pending) pending = setTimeout(out, 60);
+    });
+    const done = () => {
+      if (v == null || letGo) return;   // (the finger up and the value changed: both are said)
+      out();
+      const at = performance.now();
+      letGo = setTimeout(() => { letGo = v = null; if (stateAt > at) render(); }, 400);
+    };
+    for (const e of ['change', 'pointerup', 'pointercancel']) range.addEventListener(e, done);
+    return () => v != null;
+  }
   // The X-Fader, when the main computer shows it here: whether it is on (turned on and off there only), and while it
   // is on, the fader between A's zone on the left and B's on the right
-  let xfDrag = null;
+  let xfHeld = null;
   function renderXfade(x) {
     const card = $('#xfade');
     card.hidden = !x;
@@ -154,16 +173,7 @@
     if (!card.firstChild) {
       const sw = el('span', { class: 'xsw', role: 'status' }, el('i'), el('span'));
       const range = el('input', { type: 'range', min: 0, max: 1000, step: 1, 'aria-label': 'X-Fader' });
-      let last = 0, pending = null;
-      const out = () => { pending = null; last = Date.now(); send({ op: 'xfade', value: xfDrag }); };
-      range.addEventListener('input', () => {
-        xfDrag = range.value / 1000;
-        range.style.setProperty('--p', range.value / 10 + '%');
-        if (Date.now() - last > 60) out(); else if (!pending) pending = setTimeout(out, 60);   // live, about 15 times a second
-      });
-      const done = () => { if (xfDrag == null) return; clearTimeout(pending); out(); setTimeout(() => { xfDrag = null; }, 400); };
-      range.addEventListener('change', done);
-      range.addEventListener('pointerup', done);
+      xfHeld = liveSlider(range, v => range.style.setProperty('--p', v * 100 + '%'), v => send({ op: 'xfade', value: v }));
       card.append(el('div', { class: 'xhead' }, el('b', null, 'X-Fader'), sw), el('div', { class: 'xrow' }, el('span', { class: 'xa' }), range, el('span', { class: 'xb' })));
     }
     const sw = card.querySelector('.xsw');
@@ -173,22 +183,12 @@
     card.querySelector('.xrow').hidden = !x.on;
     card.querySelector('.xa').textContent = x.a;
     card.querySelector('.xb').textContent = x.b;
-    if (xfDrag == null) { const r = card.querySelector('input'); r.value = Math.round(x.x * 1000); r.style.setProperty('--p', x.x * 100 + '%'); }
+    if (!xfHeld()) { const r = card.querySelector('input'); r.value = Math.round(x.x * 1000); r.style.setProperty('--p', x.x * 100 + '%'); }
   }
   function makeCard(z) {
     const range = el('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': z.name + ' level' });
     const pc = el('span', { class: 'pc' });
-    let last = 0, pending = null;
-    const out = () => { pending = null; last = Date.now(); send({ op: 'opacity', zone: card.dataset.id, value: dragging.get(card.dataset.id) }); };
-    range.addEventListener('input', () => {
-      const v = range.value / 100;
-      dragging.set(card.dataset.id, v);
-      paintLevel(card, v);
-      if (Date.now() - last > 60) out(); else if (!pending) pending = setTimeout(out, 60);   // live, about 15 times a second
-    });
-    const done = () => { if (!dragging.has(card.dataset.id)) return; clearTimeout(pending); out(); setTimeout(() => dragging.delete(card.dataset.id), 400); };
-    range.addEventListener('change', done);
-    range.addEventListener('pointerup', done);
+    const held = liveSlider(range, v => paintLevel(card, v), v => send({ op: 'opacity', zone: z.id, value: v }));
     // the playlist playing: play or pause it, skip to its next step
     const playing = () => card._z && card._z.play;
     const bar = el('div', { class: 'pplay', hidden: true },
@@ -205,6 +205,7 @@
       el('div', { class: 'plists' }),
       bar,
       el('div', { class: 'scenes' }));
+    card._held = held;
     return card;
   }
   function paintLevel(card, v) {
@@ -223,7 +224,7 @@
     const sc = z.scenes.find(s => s.id === z.scene);
     const now = card.querySelector('.now');
     now.replaceChildren(sc ? el('em', null, sc.name) : el('em', null, 'Live look'), z.content.length ? ' · ' + z.content.join(' + ') : ' · Black');
-    if (!dragging.has(z.id)) { card.querySelector('.dim input').value = Math.round(z.opacity * 100); paintLevel(card, z.opacity); }
+    if (!card._held()) { card.querySelector('.dim input').value = Math.round(z.opacity * 100); paintLevel(card, z.opacity); }
     // on the X-Fader: the most this zone reaches, the fader mixing within it
     const dim = card.querySelector('.dim input');
     dim.title = z.xf ? 'The most this zone reaches: the X-Fader mixes within it' : '';

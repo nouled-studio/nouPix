@@ -63,6 +63,9 @@ function tlPlay(T) {
   tlAudioSync(T, tl.pos, true);
   refreshTimeline(); refreshScenes();
 }
+// Whether this one plays now; and what its button and Space do
+const tlPlaying = T => tl.playing && tl.id === T.id;
+function tlToggle(T) { if (tlPlaying(T)) tlPause(); else tlPlay(T); }
 function tlPause() {
   if (!tl.playing) return;
   tl.pos = tlPos(); tl.playing = false;
@@ -93,6 +96,15 @@ function tlStop(T) {
   refreshTimeline(); refreshScenes();
 }
 function tlHalt() { for (const a of tlAudios.values()) a.pause(); tl.playing = false; }
+// Another project opened (or the same one again): none plays, each from its start
+function tlForget() { tlHalt(); Object.assign(tl, { id: null, pos: 0, at: 0, clips: {}, free: new Set() }); }
+// Another copy of the project (an undo, a device's change): where the clip showing now plays another scene, it is applied again
+function tlAgain() {
+  const T = tl.id && tlOf(tl.id);
+  if (T) for (const z of project.zones) { const c = tlWinner(T.tracks[z.id] || [], tlPos()); if (c && c.scene !== z.scene) { tl.clips[z.id] = undefined; tlFollow(T, z); } }
+}
+// Paused, a zone that shows what is at the playhead goes on showing it after a change there (playing, the next frame does)
+function tlFollow(T, z) { if (tl.id === T.id && !tl.playing && z._by === 'tl') tlApply(T, tlPos(), false, z.id); }
 // The playhead put somewhere (the ruler clicked or dragged): what is there shows at once
 function tlSeek(T, t) {
   if (!T || REMOTE_CLIENT) return;
@@ -254,14 +266,11 @@ function tlDetectBeat(buf) {
   const bar = 4 * 60 / fine, lat = (N / 2 - hop / 2) / sr, t0 = (((ph + j0 * P) * hop / sr + lat) % bar + bar) % bar;
   return { bpm: fine, t0: Math.round(t0 * 1000) / 1000, conf, weak: conf < 1.6 };
 }
-// The grid in bars: beats from the timeline's first downbeat (beat0), 4 to the bar
-const tlBeat = T => 60 / T.bpm;
 // Keyframes: a clip's curves, each the clip's level ({ kind: 'level' }) or a control of an effect of its scene
 // ({ kind: 'param', src, ctl }), with keys { t (seconds from the clip's start), v, ease: 'linear' | 'ease' | 'in' | 'out' |
 // 'hold' }. Numbers, colours and points move from key to key (straight; eased in and out; ease in, starting slowly;
 // ease out, ending slowly); switches and lists step at each key, as does a key on Hold. Before the first key and after
 // the last, the curve stays at their values.
-const TL_EASES = ['linear', 'ease', 'in', 'out', 'hold'];
 // A share of the way from one key to the next (or through a fade) as its ease shapes it
 function tlEaseF(e, f) {
   if (e === 'ease') return f * f * (3 - 2 * f);
@@ -271,7 +280,6 @@ function tlEaseF(e, f) {
 }
 // A clip's fades, each shaped as a key's ease (c.fadeInEase, c.fadeOutEase: 'linear' when absent): how much of its level
 // shows t seconds into it (0 at its edges)
-const TL_FADE_EASES = ['linear', 'ease', 'in', 'out'];
 const tlFadeIn = (c, t) => (c.fadeIn > 0 ? tlEaseF(c.fadeInEase, clamp(t / c.fadeIn, 0, 1)) : 1);
 const tlFadeOut = (c, t) => (c.fadeOut > 0 ? 1 - tlEaseF(c.fadeOutEase, clamp(1 - (c.dur - t) / c.fadeOut, 0, 1)) : 1);
 const tlFadeAt = (c, t) => Math.min(tlFadeIn(c, t), tlFadeOut(c, t));
@@ -295,12 +303,12 @@ function tlCurveAt(cv, t, inp = tlCurveInput(cv)) {
   return a.v;
 }
 const tlSortKeys = cv => cv.keys.sort((a, b) => a.t - b.t);
-// Each zone with clips: the clip showing at the playhead, its scene and its level
-function tlApply(T, p, jump) {
-  let scenes = false;
+// Each zone with clips (or only one): the clip showing at the playhead, its scene and its level
+function tlApply(T, p, jump, only = null) {
+  const came = [];   // (the zones another scene came to)
   for (const [zid, clips] of Object.entries(T.tracks)) {
     const z = zoneById(zid);
-    if (!z || !clips.length || tl.free.has(zid)) continue;
+    if (!z || !clips.length || tl.free.has(zid) || (only && zid !== only)) continue;
     z._by = 'tl';
     const c = tlWinner(clips, p), prevId = tl.clips[zid] ?? undefined;
     if ((c ? c.id : null) !== prevId) {
@@ -309,7 +317,7 @@ function tlApply(T, p, jump) {
         // from the clip that showed: up a lane over this one's fade-in, back down over that one's fade-out, along a
         // lane over this one's fade-in; jumped to, or from nothing: a cut
         const d = !jump && old ? (c.lane < old.lane ? Math.max(0, tlEndOf(old) - p) : c.fadeIn) : 0;
-        playlistManual(z, sc.id); recallScene(z, sc, Math.min(d, Math.max(0, tlEndOf(c) - p))); scenes = true;
+        playlistManual(z, sc.id); autoScene(z, sc, Math.min(d, Math.max(0, tlEndOf(c) - p))); came.push(z);
       }
       tl.clips[zid] = c ? c.id : null;
     }
@@ -328,12 +336,12 @@ function tlApply(T, p, jump) {
         const inp = tlCurveInput(cv), v = inp ? tlCurveAt(cv, t, inp) : undefined;
         if (v === undefined) continue;
         if (cv.kind === 'level') lv *= clamp(+v || 0, 0, 1);
-        else if (!sameVal(cueParamNow(z, cv.src, cv.ctl), v)) { cueParamSet(z, cv.src, cv.ctl, v); z._tlAnim = true; }
+        else if (!sameVal(cueParamNow(z, cv.src, cv.ctl), v)) autoControl(z, cv.src, cv.ctl, v);
       }
     }
-    if (Math.abs(z.opacity - lv) > 1e-4) setZoneOpacity(z, lv);
+    if (Math.abs(z.opacity - lv) > 1e-4) autoLevel(z, lv); else Object.assign(autoOf(z), { level: z.opacity, levelAt: ++moment });
   }
-  if (scenes) { syncMedia(); refreshScenes(); renderSrcList(); remoteLiveChanged(); }
+  if (came.length) { syncMedia(); refreshScenes(); renderSrcList(); refreshContent(...came); remoteLiveChanged(); }
 }
 // Every frame on the main window: the playing timeline moves on, loops or ends
 function tlTick() {

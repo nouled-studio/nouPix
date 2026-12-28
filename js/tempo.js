@@ -491,7 +491,7 @@ function chaseParams(L, src) {
 // Its steps, in the fixture list's order: each a list of fixtures (a group's, or one); by groups with no groups,
 // each fixture. Only those with a pixel in the zone, when there is one.
 function chaseSteps(p, z) {
-  const fx = project.fixtures.filter(f => f._pts && (!z || chaseInZone(z).has(f)));
+  const inside = z && chaseInZone(z), fx = project.fixtures.filter(f => f._pts && (!z || inside.has(f)));
   let steps;
   if (p.by === 'groups' && project.groups.length) {
     const seen = new Map();
@@ -502,16 +502,51 @@ function chaseSteps(p, z) {
 }
 // The fixtures with a pixel in a zone: every pixel looked at only when the layout or the zone changes (z._chaseIn)
 function chaseInZone(z) {
-  const key = [geomVersion, z.x, z.y, z.w, z.h, project.fixtures.length].join('|');
+  const key = [geomVersion, mapVersion, z.x, z.y, z.w, z.h, project.fixtures.length].join('|');
   if (z._chaseIn && z._chaseIn.key === key) return z._chaseIn.set;
   const set = new Set();
-  for (const f of project.fixtures) {
-    const P = f._pts;
-    if (!P) continue;
-    for (let i = 0; i < P.length; i += 2) if (P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) { set.add(f); break; }
-  }
+  for (const f of project.fixtures) eachIn(z, f, () => set.add(f));
   z._chaseIn = { key, set };
   return set;
+}
+// Where a fixture's pixels take their colours in the zone drawn (none: a thumbnail's whole canvas), and how large a dot to draw
+// at each: one size for all, or, where each has a point of its own, as much as there is room for (ownPoints, space.js), but in a
+// picture only looked at (largeDots: a layer's preview, a scene's snapshot), where one behind another is to be seen too
+let dotsLarge = false;
+function largeDots(draw) { dotsLarge = true; try { return draw(); } finally { dotsLarge = false; } }
+function dotsOf(z, f) {
+  if (!z || !zoneMaps.has(z.id)) return [f._pts, dotSize(f)];
+  const P = placesIn(z, f), R = zoneRoom.get(z.id);
+  return [P, (R && !dotsLarge && R.get(f)) || stepIn(P)];
+}
+// Fixtures as dots, each in its colour (lit: the fixture, r, g, b, a, in turn), over a background, or cut out of it (cut: a
+// see-through colour shows the layers below there, not the background), at w × h for zone z (none: a thumbnail, the whole canvas).
+// A layer's stays on a canvas of its own (the last DOT_PICS of them), drawn again only when something of it changes: a look
+// that stays costs no more than a picture
+const DOT_PICS = 6, dotPics = new Map();   // by layer, the one used longest ago first
+const cssRgba = c => `rgba(${c.slice(0, 3).map(v => Math.round(clamp(v, 0, 1) * 255)).join()},${clamp(numOr(c[3], 1), 0, 1)})`;
+function dotPicture(L, w, h, z, background, lit, cut) {
+  const area = z || { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH }, W = mediaCanvas.width, H = mediaCanvas.height;
+  const key = [W, H, w, h, area.x, area.y, area.w, area.h, geomVersion, mapVersion, background].join();
+  const keeps = z && !dotsLarge;
+  let K = keeps && dotPics.get(L);
+  const same = K && K.key === key && K.lit.length === lit.length && lit.every((v, i) => v === K.lit[i]);
+  if (keeps && !K) {
+    if (dotPics.size >= DOT_PICS) { const [old, was] = dotPics.entries().next().value; dotPics.delete(old); K = was; }
+    else { K = { cv: document.createElement('canvas') }; K.cv.addEventListener('contextrestored', () => dotPics.clear()); }   // (the GPU started again: their pictures are gone)
+  }
+  if (keeps) { dotPics.delete(L); dotPics.set(L, K); if (same) return K.cv; Object.assign(K, { key, lit }); }
+  const cv = keeps ? K.cv : mediaCanvas, g = cv.getContext('2d'), top = H - h, sx = w / area.w, sy = h / area.h, k = Math.min(sx, sy);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  g.clearRect(0, top, w, h);
+  g.fillStyle = cssRgba(background); g.fillRect(0, top, w, h);
+  for (let i = 0; i < lit.length; i += 5) {
+    const [P, D] = dotsOf(z, lit[i]);
+    const dots = draw => { for (let j = 0; j < P.length; j += 2) { const d = D.length ? D[j >> 1] * k : Math.max(2, D * k); if (d > 0) g[draw]((P[j] - area.x) * sx - d / 2, top + (P[j + 1] - area.y) * sy - d / 2, d, d); } };
+    if (cut) dots('clearRect');
+    g.fillStyle = cssRgba(lit.slice(i + 1, i + 5)); dots('fillRect');
+  }
+  return cv;
 }
 const chaseHash = k => { let x = (k * 2654435761) >>> 0; x ^= x >>> 15; x = Math.imul(x, 2246822519) >>> 0; return (x ^ (x >>> 13)) >>> 0; };
 // Which steps are lit, and how much, at a beat count b
@@ -524,35 +559,19 @@ function chaseLit(p, n, b) {
   else out.set(at(m), glow);
   return out;
 }
-// Draws it into the media canvas at w × h for zone z (none: the whole canvas, as on its thumbnail); t: a thumbnail's
-// beat count, or null for the beat clock
+// Its picture at w × h for zone z (none: the whole canvas, as on its thumbnail); t: a thumbnail's beat count, or null for
+// the beat clock
 function drawChase(src, L, w, h, z, t) {
-  const top = mediaCanvas.height - h, p = chaseParams(L, src), area = z || { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH };
-  mctx.save();
-  // its background, see-through as its alpha says (black by default); a lit step over it as its colour at its fade
-  const rgb = c => c.slice(0, 3).map(v => Math.round(clamp(v, 0, 1) * 255)).join(','), al = c => clamp(numOr(c[3], 1), 0, 1);
-  mctx.clearRect(0, top, w, h);
-  mctx.fillStyle = `rgba(${rgb(p.background)},${al(p.background)})`; mctx.fillRect(0, top, w, h);
-  const b = t != null ? t : tempoAt().beat, sx = w / area.w, sy = h / area.h, col = rgb(p.color), ca = al(p.color);
-  const steps = chaseSteps(p, z);
+  const p = chaseParams(L, src), b = t != null ? t : tempoAt().beat, steps = chaseSteps(p, z), lit = [];
   if (!steps.length && t != null) {
     // a thumbnail with nothing to chase yet: four bars taking turns
-    const lit = chaseLit(p, 4, b);
-    for (let i = 0; i < 4; i++) { const v = lit.get(i) || 0; mctx.fillStyle = `rgba(${col},${v * ca})`; mctx.fillRect(w * (0.1 + i * 0.21), top + h * 0.2, w * 0.15, h * 0.6); }
-  } else {
-    const lit = chaseLit(p, steps.length, b);
-    for (const [i, v] of lit) {
-      const s = steps[i];
-      if (!s || !(v > 0.002)) continue;
-      mctx.fillStyle = `rgba(${col},${v * ca})`;
-      for (const f of s.fx) {
-        const P = f._pts, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
-        for (let i2 = 0; i2 < P.length; i2 += 2) mctx.fillRect((P[i2] - area.x) * sx - d / 2, top + (P[i2 + 1] - area.y) * sy - d / 2, d, d);
-      }
-    }
+    const top = mediaCanvas.height - h, on = chaseLit(p, 4, b);
+    mctx.fillStyle = cssRgba(p.background); mctx.clearRect(0, top, w, h); mctx.fillRect(0, top, w, h);
+    for (let i = 0; i < 4; i++) { mctx.fillStyle = cssRgba([...p.color.slice(0, 3), (on.get(i) || 0) * numOr(p.color[3], 1)]); mctx.fillRect(w * (0.1 + i * 0.21), top + h * 0.2, w * 0.15, h * 0.6); }
+    return mediaCanvas;
   }
-  mctx.restore();
-  return true;
+  for (const [i, v] of chaseLit(p, steps.length, b)) if (steps[i] && v > 0.002) for (const f of steps[i].fx) lit.push(f, p.color[0], p.color[1], p.color[2], v * numOr(p.color[3], 1));
+  return dotPicture(L, w, h, z, p.background, lit, false);
 }
 // Fixture Colors: a colour of its own for each group or fixture, as a lighting console gives them (by groups or by
 // fixtures, as the Fixture Chase steps through them); one with none, and the background, see-through at first, so the
@@ -586,32 +605,17 @@ function fxColorParams(L, src) {
   return p;
 }
 function drawFxColors(src, L, w, h, z, t) {
-  const top = mediaCanvas.height - h, area = z || { x: 0, y: 0, w: project.settings.compW, h: project.settings.compH };
-  const rgba = c => `rgba(${c.slice(0, 3).map(v => Math.round(clamp(v, 0, 1) * 255)).join(',')},${clamp(numOr(c[3], 1), 0, 1)})`;
-  mctx.save();
-  mctx.clearRect(0, top, w, h);
   if (t != null) {
     // a thumbnail: four fixtures as columns of pixels, each its colour, in nouPix's own white and red
-    const r = Math.max(1.5, w * 0.045);
+    const r = Math.max(1.5, w * 0.045), top = mediaCanvas.height - h;
+    mctx.clearRect(0, top, w, h);
     ['#f0f0f0', '#ff3b3b', '#f0f0f0', '#ff3b3b'].forEach((c, i) => {
       mctx.fillStyle = c;
       for (let j = 0; j < 6; j++) { mctx.beginPath(); mctx.arc(w * (0.2 + i * 0.2), top + h * (0.18 + j * 0.128), r, 0, Math.PI * 2); mctx.fill(); }
     });
-  } else {
-    const p = fxColorParams(L, src), sx = w / area.w, sy = h / area.h;
-    mctx.fillStyle = rgba(p.background); mctx.fillRect(0, top, w, h);
-    for (const s of chaseSteps(p, z)) {
-      const c = p.colors[s.id];
-      if (!c) continue;
-      for (const f of s.fx) {
-        const P = f._pts, d = Math.max(2, (f._pitch || 4) * Math.min(sx, sy));
-        // its pixels cut out of the background first, so a see-through colour shows the layers below, not the background
-        for (let i = 0; i < P.length; i += 2) mctx.clearRect((P[i] - area.x) * sx - d / 2, top + (P[i + 1] - area.y) * sy - d / 2, d, d);
-        mctx.fillStyle = rgba(c);
-        for (let i = 0; i < P.length; i += 2) mctx.fillRect((P[i] - area.x) * sx - d / 2, top + (P[i + 1] - area.y) * sy - d / 2, d, d);
-      }
-    }
+    return mediaCanvas;
   }
-  mctx.restore();
-  return true;
+  const p = fxColorParams(L, src), lit = [];
+  for (const s of chaseSteps(p, z)) { const c = p.colors[s.id]; if (c) for (const f of s.fx) lit.push(f, c[0], c[1], c[2], numOr(c[3], 1)); }
+  return dotPicture(L, w, h, z, p.background, lit, true);
 }

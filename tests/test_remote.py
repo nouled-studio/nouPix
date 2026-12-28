@@ -164,6 +164,12 @@ try:
     check("the patch is shown locked", O("[...document.querySelectorAll('#dockBody .ctrl-edit input')].every(e => e.disabled)") and "can see the patch" in op.inner_text("#dockBody"))
     op.locator("#view").click(button="right", position={"x": 300, "y": 200}); time.sleep(0.2)
     check("no right-click menu on the stage", op.locator(".menu").count() == 0)
+    # a rig in space: the operator looks at it in the 3D view, its mapping locked too
+    H("move3(olm.project.fixtures[0], [0, 0, 5]); markGeom(); commit()"); until(op, "has3(olm.project.fixtures[0])")
+    O("ui.seen3 = true; set3dView(true); ui.sel = new Set([olm.project.fixtures[0].id]); onSelection(); ui.rightTab = 'content'; renderRight()"); time.sleep(0.4); at = O("olm.project.fixtures[0].t3.z")
+    op.locator("#view").hover(); op.keyboard.press("PageUp"); time.sleep(0.2)
+    check("in the 3D view the Mapping is shown locked, and Page Up moves nothing", op.locator("#mapping").count() == 1 and op.locator("#mapping").is_disabled() and O("olm.project.fixtures[0].t3.z") == at, at)
+    O("set3dView(false); ui.sel.clear(); onSelection()"); H("layFlat(olm.project.fixtures[0]); markGeom(); commit()"); time.sleep(0.4)
     op.click("#btnFile"); items = op.locator(".menu button").all_inner_texts(); op.keyboard.press("Escape")
     check("the Project menu only saves and exports", not any("New" in i or "Open" in i or "Import" in i for i in items) and any("Save" in i for i in items), items)
     # content: allowed, reaches the main computer
@@ -171,8 +177,9 @@ try:
     sel = op.locator("#rightBody .row:has-text('Source') select").first
     sel.select_option("b-rainbow")
     check("operator: changing a layer's source reaches the main computer", until(host, "olm.project.zones.at(-2).layers.some(L => L.src === 'b-rainbow')"), H("olm.project.zones.at(-2).layers.map(L => L.src)"))
-    O("(() => { const z = olm.project.zones.at(-2); storeScene(z); })()")
+    k = O("(() => { const z = olm.project.zones.at(-2), k = hist.idx; storeScene(z); return k; })()")
     check("operator: storing a scene", until(host, "olm.project.zones.at(-2).scenes.length === 5"))
+    time.sleep(1); check("one step of undo there, also once the main computer's copy is back", O("hist.idx") == k + 1, [k, O("hist.idx")])
     O("(() => { const z = olm.project.zones.at(-2); goScene(z, z.scenes[2]); })()")
     check("operator: playing a scene fades on the main computer", until(host, "(() => { const z = olm.project.zones.at(-2); return z.scene === z.scenes[2].id; })()"))
     rng = op.locator(f"#rightBody input[data-zone-op]").first
@@ -219,9 +226,8 @@ try:
     check("a programmer's project can't move the main window's Art-Net connection", until(host, "olm.project.name === 'Renamed by the programmer'") and H("olm.project.settings.bridgeUrl") == "", H("olm.project.settings.bridgeUrl"))
     H("(() => { olm.project.fixtures[1].name = 'Renamed here'; commit(); })()")
     check("a change on the main computer reaches the programmer", until(pr, "olm.project.fixtures[1].name === 'Renamed here'"))
-    pr.click("#btnAddSrc"); items = pr.locator(".menu button").evaluate_all("l => l.map(b => [b.textContent, b.disabled])"); pr.keyboard.press("Escape")
-    check("videos and screen capture are added on the main computer only", any("ISF" in t and not d for t, d in items) and all(d for t, d in items if "video" in t or "Screen" in t)
-          and pr.locator("#srcList .tile.newin").count() == 0, items)
+    items = pr.locator("#srcList .tile.newin .nm").all_inner_texts()
+    check("videos, images and the live inputs are added on the main computer only: a device has the shader's tile alone", items == ["ISF shader"], items)
     H("setOutput(false)"); P_("setOutput(true)"); time.sleep(0.6)   # the main window sends from the start: off first
     check("a device can't switch Art-Net on", not H("ui.outputOn"))
     H("setOutput(true)")

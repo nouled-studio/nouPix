@@ -42,6 +42,8 @@ void main() {
   // so only the pixels come back from the GPU, not the whole area the fixtures cover
   const SAMPLE_VS = 'attribute vec4 p; uniform vec2 dsz; varying highp vec2 uv;\nvoid main() { uv = p.zw; gl_Position = vec4((p.xy + 0.5) / dsz * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }';
   const SAMPLE_FS = 'precision highp float; varying highp vec2 uv; uniform sampler2D frame;\nvoid main() { gl_FragColor = texture2D(frame, uv); }';
+  // the same from a zone's picture, laid over the zones below as MIX does; out of the picture (uv under 0) it is dark
+  const LED_FS = 'precision highp float; varying highp vec2 uv; uniform sampler2D frame; uniform float k; uniform int keepA;\nvoid main() { vec4 c = uv.x < 0.0 ? vec4(0.0) : texture2D(frame, uv); gl_FragColor = keepA == 1 ? c * k : vec4(c.rgb, 1.0); }';
   const program = (vs, fs) => {
     const p = g.createProgram();
     for (const [type, code] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]]) { const s = g.createShader(type); g.shaderSource(s, code); g.compileShader(s); g.attachShader(p, s); }
@@ -86,18 +88,18 @@ void main() {
     g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true); // textures upright in GL terms, like the canvas that is read back
     g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
-    slots = [[target(), target()], [target(), target()]]; // ping-pong pairs: 0 = a zone's current look, 1 = the look it fades from
-    cur = [0, 0]; area = [[1, 1], [1, 1]];                 // area = the zone size accumulated in each slot
+    slots = [0, 1, 2].map(() => [target(), target()]);      // ping-pong pairs: 0 = a zone's current look, 1 = what it fades from, 2 = one more look of that (fold)
+    cur = [0, 0, 0]; area = [[1, 1], [1, 1], [1, 1]];       // area = the zone size accumulated in each slot
     upload = texture(); uploadA = texture();
-    zones = new Map();                                      // zone id -> { out: its picture, frozen: a copy to fade from }
+    zones = new Map();                                      // zone id -> { out: its picture }
     TW = 1; TH = 1; CW = 0; CH = 0;
     small = null;                                           // a zone's picture made small, for a preview (thumb)
     // Exact sampling needs full float precision in fragment shaders; without it the area is read back instead.
     smp = null;
     const hp = g.getShaderPrecisionFormat(g.FRAGMENT_SHADER, g.HIGH_FLOAT);
     if (hp && hp.precision >= 23) {
-      const prog = program(SAMPLE_VS, SAMPLE_FS), maxT = g.getParameter(g.MAX_TEXTURE_SIZE), maxV = g.getParameter(g.MAX_VIEWPORT_DIMS);
-      if (prog.ok) smp = { prog, buf: g.createBuffer(), frame: texture(), fw: 0, fh: 0, dst: target(), W: Math.min(1024, maxT, maxV[0]), maxRows: Math.min(maxT, maxV[1]), rows: 0, count: 0, n: -1, version: -1, out: null };
+      const prog = program(SAMPLE_VS, SAMPLE_FS), led = program(SAMPLE_VS, LED_FS), maxT = g.getParameter(g.MAX_TEXTURE_SIZE), maxV = g.getParameter(g.MAX_VIEWPORT_DIMS);
+      if (prog.ok && led.ok) smp = { prog, led, buf: g.createBuffer(), frame: texture(), fw: 0, fh: 0, dst: target(), W: Math.min(1024, maxT, maxV[0]), maxRows: Math.min(maxT, maxV[1]), rows: 0, count: 0, n: -1, version: -1, out: null };
     }
   }
   init();
@@ -112,18 +114,68 @@ void main() {
   };
   const bindTex = (unit, t, loc) => { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, t); g.uniform1i(loc, unit); };
   const pass = (fb, x, y, w, h, prog, set) => { g.bindFramebuffer(g.FRAMEBUFFER, fb); g.viewport(x, y, w, h); g.useProgram(prog.p); set(prog.u); g.drawArrays(g.TRIANGLES, 0, 6); };
+  // A zone laid over the ones below at its level: as a solid picture (black where its content is see-through), or, set to show
+  // the zones below (z.through), as see-through as its content is
+  const over = (z, opacity, draw) => {
+    g.enable(g.BLEND); g.colorMask(true, true, true, false);
+    if (z.through) g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+    else { g.blendColor(0, 0, 0, opacity); g.blendFunc(g.CONSTANT_ALPHA, g.ONE_MINUS_CONSTANT_ALPHA); }
+    draw();
+    g.disable(g.BLEND); g.colorMask(true, true, true, true);
+  };
+  // the small target of the LEDs' colours, made for n of them from their points; false when it would be too large
+  const ledTarget = (S, n, version, order, pts, count) => {
+    const rows = Math.max(1, Math.ceil(n / S.W)), size4 = S.W * rows * 4;
+    if (rows > S.maxRows) return false;
+    g.bindBuffer(g.ARRAY_BUFFER, S.buf); g.bufferData(g.ARRAY_BUFFER, pts, g.STATIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, quad);
+    Object.assign(S, { count, rows, n, version, order, out: S.out && S.out.length === size4 ? S.out : new Uint8Array(size4) });
+    size(S.dst, S.W, rows);
+    return true;
+  };
+  const ledPoints = (S, prog, first, count) => {
+    g.useProgram(prog.p);
+    g.uniform1i(prog.u.frame, 0); g.uniform2f(prog.u.dsz, S.W, S.rows);
+    g.bindBuffer(g.ARRAY_BUFFER, S.buf); g.vertexAttribPointer(0, 4, g.FLOAT, false, 0, 0);
+    g.drawArrays(g.POINTS, first, count);
+    g.bindBuffer(g.ARRAY_BUFFER, quad); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+  };
+  const ledClear = S => { g.bindFramebuffer(g.FRAMEBUFFER, S.dst.fb); g.viewport(0, 0, S.W, S.rows); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); };
+  // With WebGL2 the colours are read into a buffer on the GPU, and picked up on the next frame: by then the GPU has
+  // long finished that frame, so the page doesn't wait for this one. Waiting for this frame meant waiting for all
+  // the GPU's work queued with it (the stage, the panels, the previews), and every move in the interface delayed
+  // the output. The lights are a frame behind the picture (25 ms at 40 a second). Just after the layout changes the
+  // colours are read at once, so they always belong to the fixtures as they are; but not at each step of a drag, or
+  // on the way from one mapping to another, where the same pixels only move: that would wait for the GPU on every one. (No fences: Chrome updates them
+  // only now and then for a canvas that isn't on screen.)
+  const ledRead = S => {
+    g.bindFramebuffer(g.FRAMEBUFFER, S.dst.fb);
+    const layout = (drag || moving3() || gliding() ? 'drag|' + S.order : S.version) + '|' + S.n;
+    if (!gl2) { g.readPixels(0, 0, S.W, S.rows, g.RGBA, g.UNSIGNED_BYTE, S.out); return S.out; }
+    if (!S.pbo) S.pbo = g.createBuffer();
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, S.pbo);
+    const ready = S.pend === layout && S.have === layout;
+    if (ready) g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, S.out);
+    else { g.bindBuffer(g.PIXEL_PACK_BUFFER, null); g.readPixels(0, 0, S.W, S.rows, g.RGBA, g.UNSIGNED_BYTE, S.out); g.bindBuffer(g.PIXEL_PACK_BUFFER, S.pbo); S.have = layout; }
+    if (S.pboSize !== S.out.length) { S.pboSize = S.out.length; g.bufferData(g.PIXEL_PACK_BUFFER, S.out.length, g.STREAM_READ); }
+    g.readPixels(0, 0, S.W, S.rows, g.RGBA, g.UNSIGNED_BYTE, 0);
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
+    S.pend = layout;
+    g.flush();
+    return S.out;
+  };
   return {
     ok: true, canvas,
     lost: () => g.isContextLost(),
     sampling: () => !!smp,
     // textures match the source canvases (tw × th); the output canvas is the composition (cw × ch)
     resize(tw, th, cw, ch) {
-      if (tw !== TW || th !== TH) { TW = tw; TH = th; for (const pair of slots) for (const t of pair) size(t, tw, th); }
+      TW = tw; TH = th;
       if (cw !== CW || ch !== CH) { CW = canvas.width = cw; CH = canvas.height = ch; }
     },
     clear() { g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, CW, CH); g.clearColor(0, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); },
     begin(slot, w, h) {
       cur[slot] = 0; area[slot] = [w, h];
+      for (const t of slots[slot]) size(t, TW, TH);
       g.bindFramebuffer(g.FRAMEBUFFER, slots[slot][0].fb);
       g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);   // black, and nothing covered yet
     },
@@ -137,38 +189,53 @@ void main() {
       pass(to.fb, 0, 0, w, h, blendP, u => { bindTex(0, from.tex, u.base); bindTex(1, upload, u.top); bindTex(2, uploadA, u.topA); g.uniform1i(u.useA, ai ? 1 : 0); g.uniform2f(u.scale, w / TW, h / TH); g.uniform1f(u.opacity, opacity); g.uniform1i(u.mode, mode); });
       cur[slot] = 1 - cur[slot];
     },
-    // The zone's picture: its current look, crossfaded by t from slot 1 or from its frozen frame (from = null: no fade)
-    zone(z, from, t) {
-      let Z = zones.get(z.id);
-      if (!Z) zones.set(z.id, Z = { out: target(), frozen: null });
-      size(Z.out, z.w, z.h);
-      const b = slots[0][cur[0]].tex, bw = area[0][0] / TW, bh = area[0][1] / TH;
-      const [a, aw, ah] = from === 1 ? [slots[1][cur[1]].tex, area[1][0] / TW, area[1][1] / TH] : from === 'frozen' && Z.frozen ? [Z.frozen, 1, 1] : [b, bw, bh];
-      pass(Z.out.fb, 0, 0, z.w, z.h, mixP, u => { bindTex(0, a, u.a); bindTex(1, b, u.b); g.uniform2f(u.sa, aw, ah); g.uniform2f(u.sb, bw, bh); g.uniform1f(u.t, from == null ? 1 : t); g.uniform1i(u.keepA, 1); g.uniform1f(u.k, 1); });
+    // The look in slot 2 laid over what is in slot 1, by t
+    fold(t) {
+      const a = slots[1][cur[1]], b = slots[2][cur[2]], to = slots[1][1 - cur[1]], [w, h] = area[1];
+      pass(to.fb, 0, 0, w, h, mixP, u => { bindTex(0, a.tex, u.a); bindTex(1, b.tex, u.b); g.uniform2f(u.sa, w / TW, h / TH); g.uniform2f(u.sb, w / TW, h / TH); g.uniform1f(u.t, t); g.uniform1i(u.keepA, 1); g.uniform1f(u.k, 1); });
+      cur[1] = 1 - cur[1];
     },
-    // Keep a copy of the zone's picture, to fade from when a fade is interrupted by another
-    freeze(z) {
-      const Z = zones.get(z.id);
-      if (!Z || !Z.out.w) return false;
-      if (!Z.frozen) Z.frozen = texture();
-      g.bindFramebuffer(g.FRAMEBUFFER, Z.out.fb);
-      g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, Z.frozen);
-      g.copyTexImage2D(g.TEXTURE_2D, 0, g.RGBA, 0, 0, Z.out.w, Z.out.h, 0);
-      return true;
+    // The zone's picture: its current look, crossfaded by t over what it fades from, in slot 1 (t 1: no fade)
+    zone(z, t = 1) {
+      let Z = zones.get(z.id);
+      if (!Z) zones.set(z.id, Z = { out: target() });
+      size(Z.out, z.w, z.h);
+      const [[a, aw, ah], [b, bw, bh]] = [t < 1 ? 1 : 0, 0].map(k => [slots[k][cur[k]].tex, area[k][0] / TW, area[k][1] / TH]);
+      pass(Z.out.fb, 0, 0, z.w, z.h, mixP, u => { bindTex(0, a, u.a); bindTex(1, b, u.b); g.uniform2f(u.sa, aw, ah); g.uniform2f(u.sb, bw, bh); g.uniform1f(u.t, t); g.uniform1i(u.keepA, 1); g.uniform1f(u.k, 1); });
     },
     // Lay the zone's picture onto the output at its place, over what is there, by its opacity; only inside r
-    // (composition pixels, y down) when given
-    // A zone laid over the output at its level: as a solid picture (black where its content is see-through), or,
-    // set to show the zones below (z.through), as see-through as its content is. The output stays solid.
+    // (composition pixels, y down) when given. The output stays solid.
     composite(z, opacity, r) {
-      const Z = zones.get(z.id), through = !!z.through;
-      g.enable(g.BLEND); g.colorMask(true, true, true, false);
-      if (through) g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
-      else { g.blendColor(0, 0, 0, opacity); g.blendFunc(g.CONSTANT_ALPHA, g.ONE_MINUS_CONSTANT_ALPHA); }
+      const Z = zones.get(z.id);
       if (r) { g.enable(g.SCISSOR_TEST); g.scissor(r.x, CH - r.y - r.h, r.w, r.h); }
-      pass(null, z.x, CH - z.y - z.h, z.w, z.h, mixP, u => { bindTex(0, Z.out.tex, u.a); bindTex(1, Z.out.tex, u.b); g.uniform2f(u.sa, 1, 1); g.uniform2f(u.sb, 1, 1); g.uniform1f(u.t, 1); g.uniform1i(u.keepA, through ? 1 : 0); g.uniform1f(u.k, opacity); });
-      g.disable(g.BLEND); g.disable(g.SCISSOR_TEST); g.colorMask(true, true, true, true);
+      over(z, opacity, () => pass(null, z.x, CH - z.y - z.h, z.w, z.h, mixP, u => { bindTex(0, Z.out.tex, u.a); bindTex(1, Z.out.tex, u.b); g.uniform2f(u.sa, 1, 1); g.uniform2f(u.sb, 1, 1); g.uniform1f(u.t, 1); g.uniform1i(u.keepA, z.through ? 1 : 0); g.uniform1f(u.k, opacity); }));
+      g.disable(g.SCISSOR_TEST);
     },
+    // The LEDs' colours zone by zone, when a zone is mapped from space: each zone's picture is laid over the LEDs drawn in it
+    // just as composite lays it over the canvas, but read where the zone's mapping puts each LED, so what a zone plays
+    // reaches only what is drawn in it. leds: how many there are, a key of their layout, and what makes their points when it
+    // changed (zonePoints); then ledsZone for each zone, from the bottom (both: only those also in the crossfader's upper
+    // zone); then ledsRead: 4 bytes for each. False when this GPU can't read exactly
+    leds(n, key, make) {
+      const S = smp;
+      if (!S) return false;
+      if (S.version !== key || S.n !== n) {
+        const { pts, at, order } = make(S.W);
+        if (!ledTarget(S, n, key, order, pts, pts.length / 4)) return false;
+        S.at = at;
+      }
+      ledClear(S);
+      return true;
+    },
+    ledsZone(z, opacity, both) {
+      const S = smp, Z = zones.get(z.id), [first, two, end] = S.at.get(z.id) || [0, 0, 0], from = both ? two : first;
+      if (!Z || end <= from) return;
+      g.bindFramebuffer(g.FRAMEBUFFER, S.dst.fb); g.viewport(0, 0, S.W, S.rows);
+      g.useProgram(S.led.p); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, Z.out.tex);
+      g.uniform1i(S.led.u.keepA, z.through ? 1 : 0); g.uniform1f(S.led.u.k, opacity);
+      over(z, opacity, () => ledPoints(S, S.led, from, end - from));
+    },
+    ledsRead: () => ledRead(smp),
     // The zone's last picture, small, into a 2D canvas (a preview): drawn at the canvas's size and read back, which
     // is little data. False when the zone has no picture yet.
     thumb(z, c) {
@@ -223,7 +290,7 @@ void main() {
     prune(ids) {
       for (const [id, Z] of zones) {
         if (ids.has(id)) continue;
-        g.deleteTexture(Z.out.tex); g.deleteFramebuffer(Z.out.fb); if (Z.frozen) g.deleteTexture(Z.frozen);
+        g.deleteTexture(Z.out.tex); g.deleteFramebuffer(Z.out.fb);
         zones.delete(id);
       }
     },
@@ -237,8 +304,6 @@ void main() {
       for (const f of list) n += f._n;
       const rw = bb.x1 - bb.x0 + 1, rh = bb.y1 - bb.y0 + 1;
       if (S.version !== version || S.n !== n) {
-        const rows = Math.max(1, Math.ceil(n / S.W));
-        if (rows > S.maxRows) return null;
         const pts = new Float32Array(n * 4);
         let q = 0, c = 0;
         for (const f of list) {
@@ -249,69 +314,48 @@ void main() {
             pts[c++] = q % S.W; pts[c++] = Math.floor(q / S.W); pts[c++] = (x - bb.x0 + 0.5) / rw; pts[c++] = (bb.y1 - y + 0.5) / rh;
           }
         }
-        g.bindBuffer(g.ARRAY_BUFFER, S.buf);
-        g.bufferData(g.ARRAY_BUFFER, pts.subarray(0, c), g.STATIC_DRAW);
-        g.bindBuffer(g.ARRAY_BUFFER, quad);
-        const size4 = S.W * rows * 4;
-        Object.assign(S, { count: c / 4, rows, n, version, order: list.map(f => f.id + ':' + f._n).join(), out: S.out && S.out.length === size4 ? S.out : new Uint8Array(size4) });
-        size(S.dst, S.W, rows);
+        if (!ledTarget(S, n, version, list.map(f => f.id + ':' + f._n).join(), pts.subarray(0, c), c / 4)) return null;
       }
       // copy the area out of the output canvas, then read it at each pixel
       g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, S.frame);
       if (S.fw !== rw || S.fh !== rh) { S.fw = rw; S.fh = rh; g.texImage2D(g.TEXTURE_2D, 0, g.RGB, rw, rh, 0, g.RGB, g.UNSIGNED_BYTE, null); }
       g.bindFramebuffer(g.FRAMEBUFFER, null);
       g.copyTexSubImage2D(g.TEXTURE_2D, 0, 0, 0, bb.x0, CH - 1 - bb.y1, rw, rh);
-      g.bindFramebuffer(g.FRAMEBUFFER, S.dst.fb);
-      g.viewport(0, 0, S.W, S.rows);
-      g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);
-      if (S.count) {
-        g.useProgram(S.prog.p);
-        g.uniform1i(S.prog.u.frame, 0); g.uniform2f(S.prog.u.dsz, S.W, S.rows);
-        g.bindBuffer(g.ARRAY_BUFFER, S.buf); g.vertexAttribPointer(0, 4, g.FLOAT, false, 0, 0);
-        g.drawArrays(g.POINTS, 0, S.count);
-        g.bindBuffer(g.ARRAY_BUFFER, quad); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
-      }
-      // With WebGL2 the colours are read into a buffer on the GPU, and picked up on the next frame: by then the GPU has
-      // long finished that frame, so the page doesn't wait for this one. Waiting for this frame meant waiting for all
-      // the GPU's work queued with it (the stage, the panels, the previews), and every move in the interface delayed
-      // the output. The lights are a frame behind the picture (25 ms at 40 a second). Just after the layout changes the
-      // colours are read at once, so they always belong to the fixtures as they are; but not at each step of a drag, where
-      // the same pixels only move: that would wait for the GPU on every one. (No fences: Chrome updates them
-      // only now and then for a canvas that isn't on screen.)
-      const layout = (drag ? 'drag|' + S.order : version) + '|' + n;
-      if (gl2) {
-        if (!S.pbo) S.pbo = g.createBuffer();
-        g.bindBuffer(g.PIXEL_PACK_BUFFER, S.pbo);
-        const ready = S.pend === layout && S.have === layout;
-        if (ready) g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, S.out);
-        else { g.bindBuffer(g.PIXEL_PACK_BUFFER, null); g.readPixels(0, 0, S.W, S.rows, g.RGBA, g.UNSIGNED_BYTE, S.out); g.bindBuffer(g.PIXEL_PACK_BUFFER, S.pbo); S.have = layout; }
-        if (S.pboSize !== S.out.length) { S.pboSize = S.out.length; g.bufferData(g.PIXEL_PACK_BUFFER, S.out.length, g.STREAM_READ); }
-        g.readPixels(0, 0, S.W, S.rows, g.RGBA, g.UNSIGNED_BYTE, 0);
-        g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
-        S.pend = layout;
-        g.flush();
-        return S.out;
-      }
-      g.readPixels(0, 0, S.W, S.rows, g.RGBA, g.UNSIGNED_BYTE, S.out);
-      return S.out;
+      ledClear(S);
+      if (S.count) ledPoints(S, S.prog, 0, S.count);
+      return ledRead(S);
     },
     read(x, y, w, h, buf) { g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(x, y, w, h, g.RGBA, g.UNSIGNED_BYTE, buf); },
   };
 })();
 
 /* ---------- zones, looks and fades ---------- */
-// Crossfade a zone from what it shows now to whatever its layers become next
+// Crossfade a zone from what it shows now to whatever its layers become next. What goes out keeps moving as it did: its layers as
+// they were, with clocks of their own, following the macros or not, each from as much as it showed (share) down to nothing on its own
+// time (start, dur); what comes in takes the light they leave. So one picked while the fade before is still on its way stops nothing:
+// what was going goes on going, and what was coming goes out from where it had got to
+const LOOKS_OUT = 3;   // how many are drawn going out at once; of more, the one that shows the least goes sooner
+const fadeAt = f => clamp((clockT - f.start) / f.dur, 0, 1), stillOut = o => o.share * (1 - fadeAt(o));
 function startFade(z, dur, scene = null) {
   if (!(dur > 0.01) || !mixer.ok) { z._fade = null; return; }
-  const frozen = !!z._fade && mixer.freeze(z); // a fade is already running: continue from exactly what the zone shows now
-  z._fade = { from: frozen ? null : cloneLayers(z.layers), start: clockT, dur, scene };
+  const from = (z._fade ? z._fade.from : []).filter(o => stillOut(o) > 0), now = 1 - from.reduce((a, o) => a + stillOut(o), 0);
+  const within = (o, s) => { if (o.start + o.dur > clockT + s) Object.assign(o, { share: stillOut(o), start: clockT, dur: s }); };
+  for (const o of from) within(o, dur);
+  if (now > 0.004) from.push({ layers: cloneLayers(z.layers), clocks: clocksNow(z.layers), follows: zoneFollows(z), share: now, start: clockT, dur });
+  const SOON = 0.3, least = from.filter(o => o.start + o.dur > clockT + SOON).sort((a, b) => stillOut(a) - stillOut(b));
+  for (const o of least.slice(0, Math.max(0, least.length - LOOKS_OUT))) within(o, SOON);
+  while (from.length > 2 * LOOKS_OUT) from.splice(from.indexOf(from.reduce((a, o) => (stillOut(o) < stillOut(a) ? o : a))), 1);
+  z._fade = { from, start: clockT, dur, scene, own: byFixture(z) };   // (own: what it fades from has points of its own)
 }
 // Change a zone to one of its scenes, crossfading over fade seconds (0 cuts)
 function recallScene(z, sc, fade) {
   startFade(z, fade, sc.id);
+  takeSpace(z, sc.space, z._fade ? fade : 0);   // its mapping, the LEDs travelling there meanwhile
   z.layers = cloneLayers(sc.layers).map(L => Object.assign(L, { src: srcById(L.src) ? L.src : null }));
-  z.scene = sc.id; z._tlAnim = false; z._stopping = null;
+  z.scene = sc.id; z._stopping = null;
 }
+// The same by itself, not by hand: a playlist's, a cue's or the timeline's (autoOf)
+function autoScene(z, sc, fade) { recallScene(z, sc, fade); Object.assign(autoOf(z), { scene: sc.id, sceneAt: ++moment, by: z._by, moved: null, look: sc }); }
 // Play a source in a layer of the selected zone (the selected layer by default), crossfading over the transition time
 function loadSource(id, L = selLayer()) {
   const z = selZone();
@@ -335,23 +379,40 @@ function hiddenZone(i) {
 let preview = null; // { layer, canvas }: the Content tab's live picture of the selected layer
 function renderLook(layers, slot, z) {
   mixer.begin(slot, z.w, z.h);
-  const level = zoneFollows(z) ? macrosOf(z).intensity.v : 1;   // the zone's Intensity macro, on scenes
+  const level = (goingOut ? goingOut.follows : zoneFollows(z)) ? macrosOf(z).intensity.v : 1;   // the zone's Intensity macro, on scenes
   for (const L of layers) {
     if (!L.on || !(L.opacity > 0)) continue;
-    const c = renderSource(srcById(L.src), L, z.w, z.h, z);
+    const src = srcById(L.src), mine = slot === 0 && preview && preview.layer === L, apart = mine && zoneRoom.has(z.id) && src && BY_FIXTURE.has(src.kind);
+    if (apart && viewFrame()) largeDots(() => drawPreview(renderSource(src, L, z.w, z.h, z), z));
+    const c = renderSource(src, L, z.w, z.h, z);
     if (!c) continue;
     // the layer's see-through colours drawn once, for the mixer and for its preview
-    const shows = slot === 0 && preview && preview.layer === L && drawPreview(c, z), A = alphaDraw;
+    const shows = mine && !apart && drawPreview(c, z), A = alphaDraw;
     let a = null;
     mixer.layer(slot, c, BLEND_IDX[L.blend] || 0, L.opacity * level, A && (() => (a = A())));
     if (shows && a) previewAlpha(a, z);
   }
 }
+// What a zone fades out (startFade), into slot 1, each as much as it still shows. Gives how much what comes in shows
+function renderOut(from, z) {
+  let sum = 0;
+  try {
+    for (const o of from) {
+      const k = stillOut(o);
+      if (!(k > 0)) continue;
+      goingOut = o; renderLook(o.layers, sum ? 2 : 1, z);
+      if (sum) mixer.fold(k / (sum + k));
+      sum += k;
+    }
+  } finally { goingOut = null; }
+  return 1 - sum;
+}
 // Everything that only shows the picture (the stage, a layer's preview, the source under the mouse, the X-Fader's
 // previews) is drawn on the same output frames, the view frames: every one up to 60 a second (as many as a screen
 // shows), every second one above that. So a strobe or a fast line looks the same in all of them and as the LEDs get
 // it, frame for frame, where each drawing at a rate of its own beat against the output in its own way.
-const viewEvery = () => Math.max(1, Math.ceil(1000 / tickPeriod / 60));
+// Performance mode (ui.perf) draws them 20 times a second.
+const viewEvery = () => Math.max(1, Math.ceil(1000 / tickPeriod / (ui.perf ? 20 : 60) - 1e-6));
 const viewFrame = () => frameIndex % viewEvery() === 0;
 function drawPreview(c, z) {
   const p = preview.canvas;
@@ -383,8 +444,9 @@ function previewAlpha(a, z) {
 function zonePicture(z, w, hh, fresh) {
   if (!mixer.ok || mixer.lost()) return null;
   const i = project.zones.indexOf(z);
-  // (drawn now: a zone the output leaves out, or other layers than it shows, as a scene's own; the next frame draws it again)
-  if (fresh || (i >= 0 && hiddenZone(i))) { renderLook(z.layers, 0, z); mixer.zone(z, null, 1); }
+  // (drawn now: a zone the output leaves out, or other layers than it shows, as a scene's own, or its fixtures' dots as large as
+  // they go; the next frame draws it again)
+  if (fresh || zoneRoom.has(z.id) || (i >= 0 && hiddenZone(i))) { largeDots(() => renderLook(z.layers, 0, z)); mixer.zone(z); }
   return mixer.grab(z, w, hh);
 }
 function renderContent() {
@@ -396,26 +458,52 @@ function renderContent() {
   // The crossfader's zones: the lower one is laid on whole where the upper one covers it, so the upper one's level
   // (x) alone mixes the two there, and the light stays even across the fade (not darker in the middle)
   const xf = xfZones(), zs = project.zones, lo = xf && (zs.indexOf(xf[0]) < zs.indexOf(xf[1]) ? xf[0] : xf[1]), up = xf && (lo === xf[0] ? xf[1] : xf[0]);
+  // a zone mapped from space, or with points of its own: the LEDs take their colours zone by zone, not off the canvas (mixer.leds)
+  const byZone = zoneMaps.size > 0 && mixer.leds(project.fixtures.reduce((n, f) => n + f._n, 0), `${geomVersion}.${mapVersion}${lo ? `|${lo.id}|${up.id}` : ''}`, W => zonePoints(W, lo, up));
   zs.forEach((z, i) => {
-    let t = 1;
-    if (z._fade) { t = (clockT - z._fade.start) / z._fade.dur; if (t >= 1) { z._fade = null; syncMedia(); } }
+    if (z._fade && fadeAt(z._fade) >= 1) { z._fade = null; syncMedia(); }
     const show = !hiddenZone(i);
     // Hidden zones are not drawn. The selected one still is while its layer preview is on screen, and while it
     // fades, so a fade interrupted by another scene continues from its current picture; the crossfader's two are
     // always, for their previews and so the one faded out is ready.
     if (!show && !(z === sel && (pv || z._fade)) && !(xf && xf.includes(z))) return;
-    const f = z._fade;
     renderLook(z.layers, 0, z);
-    if (f && f.from) renderLook(f.from, 1, z);
-    mixer.zone(z, f ? (f.from ? 1 : 'frozen') : null, t);
+    mixer.zone(z, z._fade ? renderOut(z._fade.from, z) : 1);
     if (!show) return;
     mixer.composite(z, zoneLevel(z));
+    if (byZone) mixer.ledsZone(z, zoneLevel(z));
     if (z === lo && zoneLevel(up) > 0) {
+      if (byZone) mixer.ledsZone(z, 1, true);
       const x0 = Math.max(z.x, up.x), y0 = Math.max(z.y, up.y), x1 = Math.min(z.x + z.w, up.x + up.w), y1 = Math.min(z.y + z.h, up.y + up.h);
       if (x1 > x0 && y1 > y0) mixer.composite(z, 1, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
     }
   });
-  sampleMix();
+  if (byZone) takeColors(mixer.ledsRead()); else sampleMix();
+}
+// The LEDs of each zone for mixer.leds: where each stands in the small target (W wide) and where it takes its colour in the
+// zone's picture (under 0: out of it, a mapping scaled down); by zone, its first, the first of those that are also in the
+// crossfader's upper zone (of the lower one, lo), and its end
+function zonePoints(W, lo, up) {
+  const zs = project.zones, list = project.fixtures, n = list.reduce((a, f) => a + f._n, 0), pts = new Float32Array(4 * n * zs.length), two = new Float32Array(lo ? 4 * n : 0), at = new Map();
+  let c = 0;
+  for (const z of zs) {
+    const first = c / 4;
+    let q = 0, t = 0;   // the LED's number among all of them; how many are in both
+    for (const f of list) {
+      const P = placesIn(z, f), U = z === lo ? placesIn(up, f) : null;
+      for (let i = 0; i < f._n; i++, q++) {
+        if (!ledIn(z, P, i)) continue;
+        const x = Math.floor(P[2 * i]) - z.x, y = Math.floor(P[2 * i + 1]) - z.y, out = x < 0 || y < 0 || x >= z.w || y >= z.h;
+        const both = U && ledIn(up, U, i), A = both ? two : pts, k = both ? t : c;
+        A[k] = q % W; A[k + 1] = Math.floor(q / W); A[k + 2] = out ? -1 : (x + 0.5) / z.w; A[k + 3] = out ? -1 : 1 - (y + 0.5) / z.h;
+        if (both) t += 4; else c += 4;
+      }
+    }
+    const mid = c / 4;
+    pts.set(two.subarray(0, t), c); c += t;
+    at.set(z.id, [first, mid, c / 4]);
+  }
+  return { pts: pts.subarray(0, c), at, order: list.map(f => f.id + ':' + f._n).join() };
 }
 
 /* ---------- sampling, highlight and test patterns ---------- */
@@ -428,18 +516,21 @@ const samplePick = { gpu: true, version: -1, at: -1e9 };
 function sampleMix() {
   const bb = fixtureBB;
   if (!bb) { for (const f of project.fixtures) f._col.fill(0); return; }
-  if (mixer.sampling() && samplePick.version !== geomVersion && !drag && performance.now() - samplePick.at > 3000) pickSampling(bb);
+  if (mixer.sampling() && samplePick.version !== geomVersion && !drag && !moving3() && performance.now() - samplePick.at > 3000) pickSampling(bb);
   if (!(samplePick.gpu && sampleGpu(bb))) sampleArea(bb);
 }
 function sampleGpu(bb) {
   const got = mixer.sample(bb, project.fixtures, geomVersion);
-  if (!got) return false;
+  if (got) takeColors(got);
+  return !!got;
+}
+// The colours read back, 4 bytes for each LED in the fixtures' order, into the fixtures
+function takeColors(got) {
   let k = 0;
   for (const f of project.fixtures) {
     const out = f._col, n = f._n;
     for (let i = 0, j = 0; i < n; i++, j += 3, k += 4) { out[j] = got[k]; out[j + 1] = got[k + 1]; out[j + 2] = got[k + 2]; }
   }
-  return true;
 }
 function sampleArea(bb) {
   const H = project.settings.compH;
@@ -468,6 +559,7 @@ function pickSampling(bb) {
 // selected fixtures, or all of them when none is selected.
 const HL_MODES = [
   ['trace', 'Trace', 'wiring: first red, last blue, a green runner'],
+  ['run', 'Output run', 'a dot runs along each output, fixture after fixture'],
   ['flood', 'Flood', 'full white'],
   ['color', 'Color check', 'red, green, blue, white in turn'],
   ['spot', 'Spotlight', 'selected yellow, the rest blue'],
@@ -479,6 +571,7 @@ function testPattern(mode) {
   const all = !ui.sel.size, phase = Math.floor(clockT) % 4;
   const rgbw = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]][phase];
   const pick = ui.pickPx && fxById(ui.pickPx.fid) ? ui.pickPx : null;
+  if (mode === 'run') { outputRun(); return; }
   for (const f of project.fixtures) {
     const c = f._col, n = f._n;
     if (mode === 'spot') { const k = ui.sel.has(f.id) ? [255, 190, 0] : [0, 40, 255]; for (let i = 0; i < n; i++) c.set(k, 3 * i); continue; }
@@ -494,10 +587,26 @@ function testPattern(mode) {
     c.set([255, 0, 0], 0);
   }
 }
+// Output run: along each controller output, a white dot with a red tail runs from its first pixel through every
+// fixture on it in order, once every 4 s, so the order on the real rig can be checked against the patch
+function outputRun() {
+  for (const f of project.fixtures) f._col.fill(0);
+  const t = (clockT / 4) % 1;
+  for (const c of project.controllers) for (const chain of c.chains) {
+    const list = chain.map(fxById).filter(f => f && f._col), total = list.reduce((a, f) => a + f._n, 0);
+    if (!total) continue;
+    const at = Math.floor(t * total);
+    for (let k = 0; k < 6; k++) {
+      let p = at - k;
+      if (p < 0) continue;
+      for (const f of list) { if (p < f._n) { f._col.set(k ? [Math.round(255 * (1 - k / 6)), 0, 0] : [255, 255, 255], 3 * p); break; } p -= f._n; }
+    }
+  }
+}
 function setHighlight(on, mode = ui.hlMode) {
   ui.hlMode = mode;
   ui.outputMode = on ? mode : 'content';
-  if (!on || mode !== 'pixel') ui.pickPx = null;
+  if ((!on || mode !== 'pixel') && !(ui.pickPx && ui.pxOpen.has(ui.pickPx.fid))) ui.pickPx = null;   // (one picked in the list stays)
   updateHighlightUI(); savePrefs();
   if (ui.rightTab === 'inspector') renderRight();
   if (on && mode === 'pixel') toast('Pixel finder: click a pixel on the stage to light just that one. ← → step to the next pixel.');
