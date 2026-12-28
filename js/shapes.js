@@ -108,11 +108,13 @@ function shapeFixtures(strips, pixels, by = [0, 0, 0]) {
     return newFixture('path', { name: s.name, pts: s.p.flatMap(flat), closed: !!s.closed, pixels, p3: s.p.flatMap(there) });
   });
 }
-// How far to move something new, as big as the box lo to hi, so it stands beside the rig (on its right, on its floor)
-// and not inside it; not at all where there is room
-function besideRig({ lo, hi }) {
+// How far to move something new, as big as the box lo to hi, so it stands on the floor (y: how high that is, where one shows)
+// and not inside the rig: beside it, on its right, unless there is room where it is. The first of a rig stays where it is
+function besideRig({ lo, hi }, y) {
   const list = project.fixtures.filter(f => f._pts && f._pts.length), R = boxOf3(list.flatMap(f => { const P = f._p3 || fx3(f, f._pts), out = []; for (let i = 0; i < P.length; i += 3) out.push([P[i], P[i + 1], P[i + 2]]); return out; }));
-  if (!list.length || [0, 1, 2].some(q => lo[q] > R.hi[q] || hi[q] < R.lo[q])) return [0, 0, 0];
+  if (!list.length) return [0, 0, 0];
+  const up = r3((y ?? groundOf(R.lo[1])) - lo[1]);
+  if ([0, 1, 2].some(q => lo[q] + (q === 1 ? up : 0) > R.hi[q] || hi[q] + (q === 1 ? up : 0) < R.lo[q])) return [0, up, 0];
   const gap = Math.max(40, 0.15 * Math.max(hi[0] - lo[0], R.hi[0] - R.lo[0]));
-  return [R.hi[0] + gap - lo[0], R.lo[1] - lo[1], (R.lo[2] + R.hi[2]) / 2 - (lo[2] + hi[2]) / 2].map(r3);
+  return [R.hi[0] + gap - lo[0], up, (R.lo[2] + R.hi[2]) / 2 - (lo[2] + hi[2]) / 2].map(r3);
 }

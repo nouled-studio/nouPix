@@ -227,7 +227,7 @@ function importPixels(file, data, runs, split, opt) {
   // as large in space as it is drawn on the canvas
   const { k, at } = sketch3(all), flat = r => at(up(r.p)), place = p => up(p).map((v, q) => r3((v - mid[q]) * k));
   if (geomDirty) rebuildGeometry();
-  const by = deep ? besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }) : [0, 0, 0], there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
+  const by = deep ? besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }, floorY()) : [0, 0, 0], there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
   const names = new Set(project.fixtures.map(f => f.name)), groups = new Map(), ctrls = new Map(), made = [], homes = new Set(data.rows.filter(r => r.u != null && r.proto !== 'kinet').map(r => `${r.ip}|${r.proto}`));
   const last = new Map();   // each name's last number
   const nameFor = run => {

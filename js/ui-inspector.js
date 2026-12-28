@@ -38,6 +38,7 @@ const geoIn = () => markGeom();
 const geo = (extra = {}) => Object.assign({ onInput: geoIn, onCommit: commit }, extra);
 function renderInspector(body) {
   if (ui.tool === 'zone') return renderZoneInspector(body);
+  if (mapped()) freshLayout();   // (what a mapping shows, as it is by now)
   const sel = selected();
   if (!sel.length) {
     const px = project.fixtures.reduce((a, f) => a + pixelCount(f), 0);
@@ -55,26 +56,24 @@ function renderInspector(body) {
     project.groups.length ? row('Group', selectEl([['', 'None'], ...project.groups.map(g => [g.id, groupName(g)])], f.group ?? '', v => setFixtureGroup(f, v), { aria: 'Group' })) : null,
     h('div', { style: { display: 'flex', gap: '16px' } }, checkRow('Enabled', f, 'enabled', () => { commit(); }), checkRow('Locked', f, 'locked', () => { commit(); renderRight(); }))));
   if (ui.pickPx && ui.pickPx.fid === f.id && ui.pickPx.i < f._n) body.append(pixelSection(f, ui.pickPx.i));
-  // in the 3D view, or where its zone's mapping puts it on the canvas, its place in space only: Arrange, and where it is drawn
-  // (Geometry), are for what is placed by hand
-  const flat = !in3d() && !placed(f);
-  if (flat) body.append(arrangeSection([f]));
-  const space = space3Section([f]);   // none for a flat fixture on the canvas
-  if (space) body.append(space);
+  // by the view one works in: in the 3D its place in space; in the 2D what the canvas has, Arrange and where it is drawn (Geometry; not
+  // where a mapping shows it elsewhere: there it has its size, and a strip its angle as it shows)
+  const flat = !in3d() && !placed(f), K = eyeOn(f);
+  body.append(in3d() ? space3Section([f]) : arrangeSection([f]));
 
   const G = [], centre = () => { if (flat) G.push(row('Centre', numInput(f, 'cx', geo({ prefix: 'X' })), numInput(f, 'cy', geo({ prefix: 'Y' })))); };
-  if (f.type === 'line' && flat) {
+  if (f.type === 'line' && !in3d()) {
     // Start, length and angle, and end, kept in step. A strip with its pitch locked snaps to whole pixels: typing its
     // start keeps its end, anything else keeps its start.
     const live = keep => () => { fitPitch(f, keep); markGeom(); syncInspector(); };
-    const S = { get length() { return r3(fixtureLength(f)); }, set length(v) { setLineLength(f, v); },
+    const S = placed(f) ? strip3Of(f) : { get length() { return r3(fixtureLength(f)); }, set length(v) { setLineLength(f, v); },
       get angle() { return r3(lineAngle(f)); }, set angle(v) { setLineAngle(f, v); } };
-    G.push(row('Start', numInput(f, 'x1', geo({ prefix: 'X', onInput: live('end') })), numInput(f, 'y1', geo({ prefix: 'Y', onInput: live('end') }))));
+    if (flat) G.push(row('Start', numInput(f, 'x1', geo({ prefix: 'X', onInput: live('end') })), numInput(f, 'y1', geo({ prefix: 'Y', onInput: live('end') }))));
     G.push(numRow('Length', S, 'length', geo({ min: 0, step: 1, onInput: live('start') })));
     const ang = numRow('Angle °', S, 'angle', geo({ min: -360, max: 360, step: 1, onInput: live('start') }));
     ang.firstChild.dataset.tip = 'Angle|The strip\'s direction: 0° points right, and angles go clockwise. Typing one turns the strip around its start; Rotate turns it around its middle.';
-    G.push(ang);
-    G.push(row('End', numInput(f, 'x2', geo({ prefix: 'X', onInput: live('start') })), numInput(f, 'y2', geo({ prefix: 'Y', onInput: live('start') }))));
+    if (flat || K) G.push(ang);
+    if (flat) G.push(row('End', numInput(f, 'x2', geo({ prefix: 'X', onInput: live('start') })), numInput(f, 'y2', geo({ prefix: 'Y', onInput: live('start') }))));
   } else if (f.type === 'circle') {
     centre();
     const oval = isOval(f), R = { get ry() { return ryOf(f); }, set ry(v) { f.ry = v; } };
@@ -372,7 +371,7 @@ function pixelSection(f, i) {
   const at = { get n() { return ui.pickPx ? ui.pickPx.i + 1 : i + 1; }, set n(v) { ui.pickPx = { fid: f.id, i: v - 1 }; } }, p = f._patch, lin = p && f._out ? f._out.lin[i] : -1, a = lin >= 0 ? addrOf(p, lin) : null;
   const w = fxBits(f) === 16 ? 2 : 1, ch0 = a && (isDdp(p.ctrl) ? a.u * 512 + a.ch : a.ch), text = t => h('span', { class: 'readonly' }, t);
   const letters = isTunable(f.order) ? [...f.order].map(c => (c === 'W' ? 'Warm' : 'Cold')) : [...f.order];
-  const v = f._p3 ? [...f._p3.slice(3 * i, 3 * i + 3)] : [f._pts[2 * i], f._pts[2 * i + 1]], lit = ui.outputMode === 'pixel';
+  const v = in3d() ? [...f._p3.slice(3 * i, 3 * i + 3)] : [...placeOf2(f).slice(2 * i, 2 * i + 2)], lit = ui.outputMode === 'pixel';
   return sec('Pixel',
     row('Number', numInput(at, 'n', { int: true, min: 1, max: f._n, aria: 'Pixel number', onCommit: () => showPixel(f, at.n - 1) }), text(`of ${fmtN(f._n)}`)),
     a ? [isDdp(p.ctrl) ? null : row('Universe', text(String(uniLabel(a.u, p.ctrl)))),
@@ -401,8 +400,7 @@ function renderMulti(body, sel) {
         h('button', { class: 'btn', type: 'button', onclick: () => { sel.forEach(f => { f.enabled = false; }); commit(); } }, 'Disable all'),
         h('button', { class: 'btn', type: 'button', onclick: () => { sel.forEach(f => { if (strung(f)) f.reverse = !f.reverse; }); markGeom(); commit(); } }, 'Flip direction'),
         h('button', { class: 'btn', type: 'button', title: `${MOD}L, or the lock button above the fixture list`, onclick: toggleLockSel }, lockAction(sel) === 'unlock' ? (g ? 'Unlock group' : 'Unlock all') : (g ? 'Lock group' : 'Lock all')))),
-    in3d() || sel.some(placed) ? null : arrangeSection(sel),   // (the canvas's)
-    space3Section(sel),
+    in3d() ? space3Section(sel) : arrangeSection(sel),   // (by the view one works in)
     outputSection(sel),
     sec(null, selectionActions())].filter(Boolean));
 }
@@ -886,11 +884,11 @@ function rotateRow(sel) {
 // Several fixtures: their size together, along their frame. With Keep proportions, one value sets both.
 function sizeRows(sel) {
   const list = sel.filter(f => !f.locked);
-  if (!list.length || (list.length === 1 && list[0].type !== 'path')) return [];   // a circle has its radii, a line and a matrix their own sizes
-  const F = selFrame(list), tmp = { w: r3(F.w), h: r3(F.h) };
+  if (!list.length || !list.every(byHand) || (list.length === 1 && list[0].type !== 'path')) return [];   // a circle has its radii, a line and a matrix their own sizes
+  const F = selFrame(list), u = unitOf(list), was = { w: F.w / u, h: F.h / u }, tmp = { w: r3(was.w), h: r3(was.h) };
   const apply = which => {
     let { w, h: hh } = tmp;
-    if (ui.keepRatio !== false) { const k = which === 'w' ? (F.w > 1e-6 ? w / F.w : 1) : (F.h > 1e-6 ? hh / F.h : 1); w = F.w * k; hh = F.h * k; }
+    if (ui.keepRatio !== false) { const k = was[which] > 1e-6 ? tmp[which] / was[which] : 1; w = was.w * k; hh = was.h * k; }
     resizeSel(w, hh);
   };
   const sw = numInput(tmp, 'w', { prefix: 'W', min: 0.1, step: 1, aria: 'Width of the selection', onCommit: () => apply('w') });

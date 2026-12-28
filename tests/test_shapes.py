@@ -63,7 +63,7 @@ try:
     check("a second one stands beside the first, on the same floor, with a name of its own", b[0][0] > a[1][0] and abs(b[0][1] - a[0][1]) < .01 and abs(b[0][2] - a[0][2]) < .01, [a, b])
     ev("undo()"); wait(); check("one step of undo takes it away", ev("[project.fixtures.length, project.groups.length]") == [8, 1])
     ev("() => { project.fixtures.forEach(f => move3(f, [0, 0, 5000])); markGeom(); commit(); }"); shape('Cube'); pg.click('#shapeOk'); wait(150)
-    c = box('Cube'); check("where there is room it stays in the middle", c == [[-200, -200, -200], [200, 200, 200]], c)
+    c = box('Cube'); y = ev("floor3.y"); check("where there is room it stays in the middle, on the floor there was", c == [[-200, y, -200], [200, y + 400, 200]] and y == a[0][1], [c, y])
 
     # ---- 3. every shape: its strips, its size, its sketch, what a file keeps
     want = { 'cube': (12, 'line', [400, 400, 400]), 'pyramid': (8, 'line', [400, 300, 400]), 'diamond': (12, 'line', [300, 500, 300]), 'frames': (6, 'path', [400, 300, 600]), 'arches': (6, 'path', [400, 350, 600]), 'rings': (5, 'path', [400, 300, 400]),

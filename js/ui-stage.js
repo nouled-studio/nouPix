@@ -143,23 +143,42 @@ function zoomAt(sx, sy, factor) {
 }
 
 /* ---------- where the 2D shows each fixture ---------- */
-// Where it is drawn, or, in a zone with a mapping, where that puts its LEDs in the zone's picture (f._at, space.js): there the
-// 3D says where it goes, not the hand. With the Zone tool always where it is drawn, as that says which zone it is in
-const placed = f => !!f._at && f._at !== f._pts && ui.tool !== 'zone';
-const shownAt = f => (f._fly && f._fly.length === f._pts.length ? f._fly : placed(f) ? f._at : f._pts);
-// Moved or drawn by hand where a mapping says where everything goes: a window says why nothing happens, and gives the way out
+// Where it is drawn, or, in a zone with a mapping, where that puts its LEDs in the zone's picture (f._at, space.js). With the Zone
+// tool always where it is drawn, as that says which zone it is in
+const placed = f => !!f._at && f._at !== f._pts && ui.tool !== 'zone', placeOf2 = f => (placed(f) ? f._at : f._pts);
+const shownAt = f => (f._fly && f._fly.length === f._pts.length ? f._fly : placeOf2(f));   // (or on its way there)
+// The zone on top at a place of the canvas; the one whose mapping places a fixture, and the one that would place what is drawn somewhere
+const zoneOn = (x, y) => [...project.zones].reverse().find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h);
+// (just outside: of one that Flat shows, whose rig reaches its edges, within 10 pixels on screen)
+const zoneBy = (x, y) => { const t = 10 / ui.view.zoom; return [...project.zones].reverse().find(z => eyeOf(z) && x >= z.x - t && y >= z.y - t && x < z.x + z.w + t && y < z.y + z.h + t) || null; };
+const placedBy = f => [...project.zones].reverse().find(z => mapped(z) && placesIn(z, f).some(v => v > -Infinity));
+const heldAt = (x, y) => { const z = zoneOn(x, y); return z && mapped(z) ? z : null; };
+// The hand works on them there as anywhere on the canvas where Flat shows them, seen straight from a side: what it does is done in
+// space, through the eye that sees them (eyeOf, space.js; eyeOn: a fixture's, null where it is drawn). Where a mapping goes round
+// something nothing can be moved by hand (byHand): a window says why, and gives the way out
+const eyeOn = f => (placed(f) ? eyeOf(placedBy(f)) : null), byHand = f => !placed(f) || !!eyeOn(f);
 let placedBox = null;
 function placedAsk(z) {
   if (!z || (placedBox && placedBox.el.isConnected)) return;
   const name = spaceMapOf(spaceOf(z).map).name;
   placedBox = openBox('Placed by its mapping', [
-    h('p', null, `${z.name} has the ${name} mapping. With it, the 2D shows where each fixture takes its picture, and you can’t move or draw them there.`),
-    h('p', null, 'To do it by hand, choose No mapping. In the 3D you can always move them.')],
-  [['Cancel'], ['Use No mapping', () => setSpace(null, z), 'main']], { cls: 'tell', enter: true });
+    h('p', null, `${z.name} has the ${name} mapping: its picture goes round the fixtures, and the 2D shows where each takes it. They can’t be moved or drawn by hand there.`),
+    h('p', null, 'With Flat, the 2D shows them as they look from the front, and you can. In the 3D you can always move them.')],
+  [['Cancel'], ['Use Flat', () => setSpace({ map: 'flat' }, z), 'main']], { cls: 'tell', enter: true });
 }
-// The zone whose mapping places a fixture, and the one that would place what is drawn somewhere: the one on top there
-const placedBy = f => [...project.zones].reverse().find(z => mapped(z) && placesIn(z, f).some(v => v > -Infinity));
-const heldAt = (x, y) => { const z = [...project.zones].reverse().find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h); return z && mapped(z) ? z : null; };
+// What the hand does to a fixture (o: as it was): to its drawing or, through an eye (K), to its place in space
+const moveBy = (f, o, K, dx, dy) => (K ? put2(f, o, K, (x, y) => [x + dx, y + dy]) : moveFixture(f, o, dx, dy));
+const turnBy = (f, o, K, px, py, deg) => (K ? put2(f, o, K, turning(px, py, deg), deg) : rotateFixture(f, o, px, py, deg));
+const stretchBy = (f, o, K, ...how) => (K ? stretch2(f, o, K, ...how) : scaleFixture(f, o, ...how));
+// Fixtures as they are when a drag begins, each with its eye, and each of them with that as the drag goes on
+const asTheyAre = list => new Map(list.map(f => [f.id, { o: snapshotGeom(f), K: eyeOn(f) }]));
+const eachOf = (origs, fn) => { for (const [id, { o, K }] of origs) { const f = fxById(id); if (f) fn(f, o, K); } };
+// Before something is done to them: all worked out, and those on their way to where they are now shown there
+function arrive2() { freshLayout(); flight2 = 0; for (const f of project.fixtures) f._fly = null; }
+// While something is dragged, what Flat shows stays as large and where it was (z._held), so it stays under the pointer: held as the
+// drag begins; let go, the picture is fitted around them again (whether anything was held)
+function holdEyes() { arrive2(); for (const z of project.zones) z._held = eyeOf(z); }
+const freeEyes = () => project.zones.filter(z => { const held = z._held; z._held = null; return held; }).length > 0;
 // What is worked out from places, kept with them: the box around them, the step most take to the next, and the line through them
 const kept2 = new WeakMap();
 function keep2(P) { let k = kept2.get(P); if (!k) kept2.set(P, k = {}); return k; }
@@ -176,21 +195,32 @@ function stepOf2(P) {
 const jump2 = P => Math.max(4, 6 * stepOf2(P));   // a step this long is no strip: the mapping goes over its seam there
 const lineOf2 = f => { const P = shownAt(f), k = keep2(P); return k.line || (k.line = linePath(f, P, P.length / 2, 4, jump2(P))); };
 const shownBox = f => (placed(f) ? boxOf2(shownAt(f)) : fixtureBounds(f));
+// Points around a placed fixture, for a frame turned by angle: the corners of the box around it, or, turned, all its LEDs
+function shownPts(f, angle) {
+  const P = shownAt(f), b = boxOf2(P);
+  return angle ? Array.from({ length: P.length / 2 }, (_, i) => [P[2 * i], P[2 * i + 1]]) : [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
+}
 // How far a point is from a placed fixture's line, or its nearest LED
 function distPlaced(f, x, y, tol) {
   const P = shownAt(f), b = boxOf2(P), far = jump2(P);
   if (x < b.x0 - tol || x > b.x1 + tol || y < b.y0 - tol || y > b.y1 + tol) return Infinity;
   let best = Math.hypot(P[0] - x, P[1] - y);
+  const K = f.type === 'matrix' && eyeOn(f);
+  if (K) {
+    const C = matrixCorners(f).map(p => seenAt(K, placeOf3(f, ...p))), side = C.map(([x0, y0], i) => { const [x1, y1] = C[(i + 1) % 4]; return Math.sign((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)); });
+    if (Math.abs(side[0] + side[1] + side[2] + side[3]) === 4) best = Math.min(best, tol * 0.9);   // (weak: lines on top of it win)
+  }
   for (let i = 2; i < P.length; i += 2) best = Math.min(best, Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1]) < far ? distSeg(x, y, P[i - 2], P[i - 1], P[i], P[i + 1]) : Math.hypot(P[i] - x, P[i + 1] - y));
   return best;
 }
-// When a mapping is chosen by hand, undone, or the Zone tool taken or left, each travels from where it was last drawn to where it is
-// now, so one sees which goes where. follow2, at each drawing, sees it. Not on a scene's fade, when they travel already, nor when one
-// cuts in (z._cut): they are there at once, as its light is
+// When a mapping is chosen by hand, undone, or the Zone tool taken or left, and when Flat fits them anew as the rig got larger or
+// smaller, each travels from where it was last drawn to where it is now, so one sees which goes where. follow2, at each drawing,
+// sees it. Not while something is dragged, nor on a scene's fade, when they travel already, nor when one cuts in (z._cut): they are
+// there at once, as its light is
 const last2 = { key: '', pid: '', at: new Map() };   // (pid: the project drawn; '' while the 2D isn't)
 function follow2() {
-  const key = (ui.tool === 'zone') + project.zones.map(z => z.id + spaceKey(z)).join();
-  if (key !== last2.key && last2.pid === project.id && !gliding()) fly2(project.zones.some(z => z._cut) ? new Map() : last2.at);
+  const fit = K => (K ? [K.s, K.x, K.y].map(v => v.toFixed(2)) : ''), key = (ui.tool === 'zone') + project.zones.map(z => z.id + spaceKey(z) + fit(eyeOf(z))).join();
+  if (key !== last2.key && last2.pid === project.id && !gliding() && !dragging()) fly2(project.zones.some(z => z._cut) ? new Map() : last2.at);
   for (const z of project.zones) z._cut = false;
   Object.assign(last2, { key, pid: project.id, at: new Map(project.fixtures.map(f => [f.id, f._pts && shownAt(f)])) });
 }
@@ -677,6 +707,25 @@ function handlesOf(f) {
   }
   return hs;
 }
+// The same where the 2D shows it: through an eye, where what one takes hold of in space shows (points3, ui-3d.js; a circle has the frame
+// around it, as on the canvas)
+function handles2(f) {
+  const K = eyeOn(f);
+  if (!K) return placed(f) ? [] : handlesOf(f);
+  const { x0, y0, x1, y1 } = shownBox(f);
+  if (f.type === 'circle' || f._fly || Math.max(x1 - x0, y1 - y0) * ui.view.zoom < 16) return [];   // (so small there, as a strip seen from its end: moved as a whole)
+  return points3(eyeM(K), f).map(hd => { const [x, y] = seenAt(K, hd.p), [ax, ay] = hd.from ? seenAt(K, hd.from) : []; return { ...hd, id: hd.hd ? hd.hd.id : 'p' + (hd.k || hd.i), x, y, ax, ay, ctl: !!hd.from }; });
+}
+// One of those dragged (d: the drag), in steps of the grid from where it was, or onto an end of another that shows close to it (Alt:
+// free); Shift: a strip by 45°. As far from the eye as it was, or, of a drawing placed there, along it
+function pull2(d, x, y, e) {
+  const { hd, K, at: { o } } = d, dx = x - d.x0, dy = y - d.y0, hit = !e.altKey && nearestEnd(d.ends, hd.x + dx, hd.y + dy, 10 / ui.view.zoom);
+  let to = hit ? [hit.e.x, hit.e.y] : [hd.x + snapV(dx, e), hd.y + snapV(dy, e)];
+  if (!hit && e.shiftKey && hd.kind === 'end') to = snap45(...seenAt(K, end3(o, hd.k === 'a3' ? 'b3' : 'a3')), hd.x + dx, hd.y + dy);
+  const by = alongEye(K, to[0] - hd.x, to[1] - hd.y), away = eyeM(K).slice(6), p = hd.p.map((v, q) => v + by[q]);
+  const on = hd.hd ? onPlane({ eye: p.map((v, q) => v + away[q] * 1e7), dir: away.map(v => -v) }, hd.p, hd.n) : p;
+  if (on) pull3(d.at, on.map(r3), e);
+}
 function drawGrid() {
   const g = project.settings.grid, z = ui.view.zoom;
   if (!(g > 0)) return;
@@ -761,9 +810,9 @@ function draw2d() {
   drawGroups();
   drawSelRotate();
   const sel = selected();
-  if (sel.length === 1 && !sel[0].locked && !placed(sel[0]) && ui.tool === 'select') {
+  if (sel.length === 1 && !sel[0].locked && ui.tool === 'select') {
     const f = sel[0];
-    for (const hd of handlesOf(f)) {
+    for (const hd of handles2(f)) {
       const [sx, sy] = toS(hd.x, hd.y);
       if (hd.ctl) { ctx.beginPath(); ctx.moveTo(...toS(hd.ax, hd.ay)); ctx.lineTo(sx, sy); ctx.strokeStyle = SC.sel; ctx.lineWidth = 1; ctx.stroke(); ctx.beginPath(); ctx.arc(sx, sy, 3.5, 0, 6.2832); ctx.fillStyle = SC.sel; ctx.fill(); continue; }
       if (hd.rot) { const a = rad(f.rot), e = toS(f.cx + Math.sin(a) * f.h / 2, f.cy - Math.cos(a) * f.h / 2); ctx.beginPath(); ctx.moveTo(...e); ctx.lineTo(sx, sy); ctx.strokeStyle = SC.sel; ctx.lineWidth = 1; ctx.stroke(); }
@@ -807,9 +856,9 @@ function drawSelRotate() {
     ctx.beginPath(); ctx.arc(sx, sy, 3, -0.4, 4.4); ctx.lineWidth = 1.2; ctx.stroke();   // a small turning arrow
   }
   if (drag && drag.kind === 'scalesel') {
-    const F = selFrame(list), [lx, ly] = frameCorners(F, 10)[2];
+    const F = selFrame(list), k = unitOf(list), [lx, ly] = frameCorners(F, 10)[2];
     ctx.font = '600 11px ' + FONT_MONO; ctx.fillStyle = SC.sel;
-    ctx.fillText(`${fmtV(F.w)} × ${fmtV(F.h)}`, lx + 10, ly + 14);
+    ctx.fillText(`${fmtV(F.w / k)} × ${fmtV(F.h / k)}`, lx + 10, ly + 14);
   }
   ctx.restore();
 }
@@ -832,7 +881,7 @@ function drawGroups() {
     if (!a || (!a.sel && g.id !== hovG)) continue;
     const whole = a.sel === a.list.length;
     // the frame turns with the group (see rotateSel), so it keeps hugging its fixtures
-    const B = a.list.some(placed) && boxAround(a.list.map(shownBox)), C = frameCorners(B ? { cx: (B.x0 + B.x1) / 2, cy: (B.y0 + B.y1) / 2, w: B.x1 - B.x0, h: B.y1 - B.y0, angle: 0 } : frameOf(a.list, numOr(g.rot, 0)), 10);
+    const C = frameCorners(selFrame(a.list, a.list.some(placed) ? selAngle(a.list) : numOr(g.rot, 0)), 10);
     ctx.save();
     ctx.strokeStyle = SC.sel; ctx.lineWidth = 1;
     ctx.globalAlpha = whole ? 0.9 : 0.5; ctx.setLineDash(whole ? [] : [4, 3]);
@@ -992,23 +1041,31 @@ const rectOf = (x0, y0, x1, y1) => ({ x: Math.min(x0, x1), y: Math.min(y0, y1), 
 
 /* ---------- hit testing ---------- */
 function hitFixture(x, y) {
-  const tol = 7 / ui.view.zoom;
+  const tol = 7 / ui.view.zoom, there = [];
   let best = null, bd = Infinity;
   for (let i = project.fixtures.length - 1; i >= 0; i--) {
     const f = project.fixtures[i];
     if (f.locked) continue;
     const d = (placed(f) ? distPlaced : distFixture)(f, x, y, tol);
+    if (d < tol && placed(f)) there.push({ f, d });
     if (d < tol && d < bd) { best = f; bd = d; }
   }
-  return best;
+  const K = best && eyeOn(best);
+  if (!K) return best;
+  // what is behind something shows at the same place: one selected already, else the nearest to the eye
+  const same = there.filter(o => o.d < bd + 0.5 / ui.view.zoom && eyeOn(o.f) === K).map(o => o.f), near = eyeM(K).slice(6);
+  const by = f => { const P = f._at, i = nearestLed(P, x, y); return dot3(near, [0, 1, 2].map(q => f._p3[3 * i + q])); };
+  return same.find(f => ui.sel.has(f.id)) || same.reduce((a, b) => (by(b) > by(a) + 0.01 ? b : a));
 }
+// Of a fixture's LEDs, where they are shown, the closest to a point
+function nearestLed(P, x, y) { let best = 0, bd = Infinity; for (let i = 0; i < P.length; i += 2) { const d = (P[i] - x) ** 2 + (P[i + 1] - y) ** 2; if (d < bd) { bd = d; best = i / 2; } } return best; }
 // Handles of the frame around the selection: eight on the frame to resize and a round one above it to turn, all
 // turning with the frame. Several fixtures (or a whole group) get them, and so does one circle, oval or path
-// (a path keeps its point handles too). A matrix has its own; a line resizes and turns by its ends.
+// (a path keeps its point handles too). A matrix has its own (one that Flat shows, its corners); a line resizes and turns by its ends.
 function selHandles() {
   if (ui.tool !== 'select') return [];
   const list = rotatable();
-  if (!list.length || list.some(placed) || (list.length === 1 && (list[0].type === 'matrix' || list[0].type === 'line' || list[0].type === 'dot'))) return [];
+  if (!list.length || (list.length === 1 && (list[0].type === 'line' || list[0].type === 'dot' || (list[0].type === 'matrix' && !placed(list[0]))))) return [];
   const F = selFrame(list), z = ui.view.zoom, pad = 10 / z, hw = F.w / 2 + pad, hh = F.h / 2 + pad, hs = [];
   if (list.length > 1 || framed(list[0])) [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].forEach(([gx, gy], k) => {
     if ((gx && F.w < 1e-6) || (gy && F.h < 1e-6)) return;   // nothing to stretch that way (fixtures in one line)
@@ -1027,13 +1084,15 @@ function selCursor(hd) {
 function hitHandle(sx, sy) {
   if (!drag) for (const hd of selHandles().reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
   const sel = selected();
-  if (sel.length !== 1 || sel[0].locked || placed(sel[0])) return null;
-  for (const hd of handlesOf(sel[0]).reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
+  if (sel.length !== 1 || sel[0].locked) return null;
+  for (const hd of handles2(sel[0]).reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
   return null;
 }
-function hoverPixel(x, y) {
+// (first: the fixture under the pointer, of several whose LEDs show at one place)
+function hoverPixel(x, y, first = null) {
   const tol = 8 / ui.view.zoom;
   let best = null, bd = tol * tol; // squared distances: this runs on each pointer move
+  if (first && eyeOn(first)) { const P = shownAt(first), i = nearestLed(P, x, y), d = (P[2 * i] - x) ** 2 + (P[2 * i + 1] - y) ** 2; if (d < bd) { bd = d * 0.98; best = { f: first, i }; } }
   for (const f of project.fixtures) {
     if (!f._pts) continue;
     // only fixtures whose pixels come near the pointer are looked through (the box around them, kept with them)
@@ -1087,15 +1146,16 @@ function dragHandle(f, o, hd, x, y, e, snap = snapV) {
   stay3(f, o);
   markGeom();
 }
-function draftFrom(type, x0, y0, x1, y1, e) {
-  const d = newFixture(type);
-  if (type === 'line') Object.assign(d, { x1: x0, y1: y0, x2: x1, y2: y1, pixels: drawnPixels(Math.hypot(x1 - x0, y1 - y0), 2, 1) });
-  if (type === 'dot') Object.assign(d, { cx: x1, cy: y1 });   // it follows the pointer while dragging
-  if (type === 'circle') { const r = Math.max(4, Math.hypot(x1 - x0, y1 - y0)); Object.assign(d, { cx: x0, cy: y0, r, pixels: drawnPixels(2 * Math.PI * r, 3) }); }
+// (pl: drawn through an eye, where a unit in space shows larger or smaller: as many pixels as it has there)
+function draftFrom(type, x0, y0, x1, y1, e, pl = null) {
+  const d = newFixture(type), u = pl ? pl.K.s : 1;
+  if (type === 'line') Object.assign(d, { x1: x0, y1: y0, x2: x1, y2: y1, pixels: drawnPixels(Math.hypot(x1 - x0, y1 - y0) / u, 2, 1) });
+  if (type === 'dot') Object.assign(d, { cx: x1, cy: y1, size: d.size * u });   // it follows the pointer while dragging
+  if (type === 'circle') { const r = Math.max(4, Math.hypot(x1 - x0, y1 - y0)); Object.assign(d, { cx: x0, cy: y0, r, pixels: drawnPixels(2 * Math.PI * r / u, 3) }); }
   if (type === 'matrix') {
     let w = Math.abs(x1 - x0), hh = Math.abs(y1 - y0);
     if (e && e.shiftKey) w = hh = Math.max(w, hh);
-    const k = Math.min(1, Math.sqrt(MAX_FX_PIXELS * 100 / Math.max(1, w * hh))), cols = drawnPixels(w * k, 1), rows = Math.min(drawnPixels(hh * k, 1), Math.floor(MAX_FX_PIXELS / cols));
+    const k = Math.min(1 / u, Math.sqrt(MAX_FX_PIXELS * 100 / Math.max(1, w * hh))), cols = drawnPixels(w * k, 1), rows = Math.min(drawnPixels(hh * k, 1), Math.floor(MAX_FX_PIXELS / cols));
     Object.assign(d, { cx: x0 + Math.sign(x1 - x0 || 1) * w / 2, cy: y0 + Math.sign(y1 - y0 || 1) * hh / 2, w: Math.max(2, w), h: Math.max(2, hh), cols, rows });
   }
   return d;
@@ -1138,39 +1198,51 @@ function stageDown(e) {
     drag = { kind: 'zoneNew', x0: snapV(x, e), y0: snapV(y, e), sx, sy, pick: hitZone(x, y) };
     return;
   }
-  // in a zone with a mapping the 3D says where everything goes: nothing is drawn there by hand
-  const held = tool !== 'select' && !pathDraft && heldAt(x, y);
-  if (held) { placedAsk(held); return; }
+  // in a zone with a mapping, through its eye (planeSeen, ui-draw3.js); round something nothing is drawn by hand
+  const there = tool !== 'select' && !pathDraft ? heldAt(x, y) || (!zoneOn(x, y) && zoneBy(x, y)) : null;
+  if (there && !eyeOf(there)) { placedAsk(there); return; }
+  const pl = there && planeSeen(there);
   if (tool === 'line' || tool === 'circle' || tool === 'matrix' || tool === 'dot') {
-    const px = snapV(x, e), py = snapV(y, e);
-    drag = { kind: 'create', type: tool, x0: px, y0: py, moved: false };
-    draft = draftFrom(tool, px, py, px, py, e);
+    const from = landOn(pl, x, y, e), [px, py] = from.at;
+    if (pl) beginOn(pl, from);
+    drag = { kind: 'create', type: tool, x0: px, y0: py, pl, from, to: from, moved: false };
+    draft = draftFrom(tool, px, py, px, py, e, pl);
     return;
   }
   if (tool === 'path' || tool === 'pen') {
     if (pathDraft && pathDraft.plane) return;   // (one begun in 3D goes on there)
-    if (!pathDraft) pathDraft = { pts: [], ctl: [], pen: tool === 'pen' };
+    if (!pathDraft) pathDraft = { pts: [], ctl: [], pen: tool === 'pen', pl, spots: [] };
     if (pathDraft.pen && pathDraft.pts.length >= 4) { // a click on the first point closes the path
       const [fx, fy] = toS(pathDraft.pts[0], pathDraft.pts[1]);
       if (Math.hypot(sx - fx, sy - fy) <= 8) { pathDraft.closed = true; finishPath(); return; }
     }
-    pathDraft.pts.push(snapV(x, e), snapV(y, e)); pathDraft.ctl.push(0, 0, 0, 0);
+    const spot = landOn(pathDraft.pl, x, y, e, pathDraft.spots[pathDraft.spots.length - 1]);
+    if (pl) beginOn(pl, spot);
+    pathDraft.pts.push(...spot.at); pathDraft.ctl.push(0, 0, 0, 0); pathDraft.spots.push(spot);
     if (pathDraft.pen) drag = { kind: 'pen', k: pathDraft.pts.length / 2 - 1, sx, sy };   // dragging pulls out its handles
     return;
   }
   const hd = hitHandle(sx, sy);
   if (hd && hd.selrot) {
+    holdEyes();
     const list = rotatable(), F = selFrame(list);
-    drag = { kind: 'rotsel', list, origs: new Map(list.map(f => [f.id, snapshotGeom(f)])), px: F.cx, py: F.cy, fa: selAngle(list), a0: Math.atan2(y - F.cy, x - F.cx), deg: 0, changed: false };
+    drag = { kind: 'rotsel', list, origs: asTheyAre(list), px: F.cx, py: F.cy, fa: selAngle(list), a0: Math.atan2(y - F.cy, x - F.cx), deg: 0, changed: false };
     cv.style.cursor = 'grabbing';
     return;
   }
   if (hd && hd.selscale) {
+    holdEyes();
     const list = rotatable(), F = selFrame(list);
-    drag = { kind: 'scalesel', list, origs: new Map(list.map(f => [f.id, snapshotGeom(f)])), F, gx: hd.gx, gy: hd.gy, changed: false };
+    drag = { kind: 'scalesel', list, origs: asTheyAre(list), F, gx: hd.gx, gy: hd.gy, changed: false };
     return;
   }
-  if (hd) { const f = selected()[0]; drag = { kind: 'handle', f, hd, o: snapshotGeom(f), changed: false }; return; }
+  if (hd) {
+    holdEyes();
+    const f = selected()[0], K = eyeOn(f), o = snapshotGeom(f);
+    drag = { kind: 'handle', f, hd, o, changed: false };
+    if (K) Object.assign(drag, { K, x0: x, y0: y, ends: hd.ctl ? [] : ends2(K, g => g !== f), at: { f, kind: hd.kind, k: hd.k, i: hd.i, hd: hd.hd, o, orig: keep3(f) } });
+    return;
+  }
   const f = hitFixture(x, y);
   if (f) {
     const pick = stagePick(f);   // the whole group, or inside a group just this fixture
@@ -1185,8 +1257,10 @@ function stageDown(e) {
     const changed = ui.sel.size !== had.size || [...ui.sel].some(id => !had.has(id));
     if (changed || !ui.sel.has(f.id) || pick.some(id => !ui.sel.has(id)) || e.shiftKey || e.metaKey || e.ctrlKey) onSelection();
     else if (ui.rightTab !== 'inspector') onSelection();
-    const origs = new Map(selected().filter(g => !g.locked && !placed(g)).map(g => [g.id, snapshotGeom(g)]));
-    drag = { kind: 'move', x0: x, y0: y, sx, sy, held: placed(f) ? f : null, origs, changed: false };   // (held: placed by its zone's mapping)
+    holdEyes();
+    const list = rotatable(), K = eyeOn(f);
+    drag = { kind: 'move', x0: x, y0: y, sx, sy, held: byHand(f) ? null : f, origs: asTheyAre(list), changed: false };   // (held: where a mapping goes round)
+    if (K) { const ids = new Set(list.map(g => g.id)); Object.assign(drag, { mine: ends2(K, g => ids.has(g.id)), ends: ends2(K, g => !ids.has(g.id)) }); }
     return;
   }
   if (!(e.shiftKey || e.metaKey || e.ctrlKey)) { if (ui.sel.size) { ui.sel.clear(); onSelection(); } }
@@ -1200,7 +1274,7 @@ function stageMove(e) {
   if (!drag) {
     const was = [ui.hoverFx, ui.hoverPx && ui.hoverPx.f, ui.hoverPx && ui.hoverPx.i];
     if (ui.tool !== 'select') toolHint(false);
-    if (pathDraft && !pathDraft.plane) { pathDraft.cursor = [snapV(x, e), snapV(y, e)]; redrawStage(); }
+    if (pathDraft && !pathDraft.plane) { pathDraft.cursor = landOn(pathDraft.pl, x, y, e, pathDraft.spots[pathDraft.spots.length - 1]).at; redrawStage(); }
     if (ui.tool === 'zone' && !spaceHeld) {
       const hd = hitZoneHandle(sx, sy);
       cv.style.cursor = hd ? ZONE_CURSORS[hd] : hitZoneLabel(sx, sy) ? 'move' : 'crosshair';
@@ -1208,9 +1282,9 @@ function stageMove(e) {
       const hd = hitHandle(sx, sy);
       const f = hd ? null : hitFixture(x, y);
       ui.hoverFx = f ? f.id : null;
-      cv.style.cursor = hd ? (hd.rot ? 'grab' : hd.selscale ? selCursor(hd) : 'crosshair') : !f ? 'default' : placed(f) ? 'pointer' : 'move';
+      cv.style.cursor = hd ? (hd.rot ? 'grab' : hd.selscale ? selCursor(hd) : 'crosshair') : !f ? 'default' : byHand(f) ? 'move' : 'pointer';
     } else cv.style.cursor = spaceHeld ? 'grab' : 'crosshair';
-    ui.hoverPx = hoverPixel(x, y); if (ui.hoverPx) ui.hoverPx.on = pane;
+    ui.hoverPx = hoverPixel(x, y, ui.hoverFx != null && fxById(ui.hoverFx)); if (ui.hoverPx) ui.hoverPx.on = pane;
     if (was[0] !== ui.hoverFx || was[1] !== (ui.hoverPx && ui.hoverPx.f) || was[2] !== (ui.hoverPx && ui.hoverPx.i)) redrawStage();
     return;
   }
@@ -1226,18 +1300,17 @@ function stageMove(e) {
   if (drag.kind === 'zoneNew') { if (zoneDraft || Math.hypot(sx - drag.sx, sy - drag.sy) > 4) zoneDraft = rectOf(drag.x0, drag.y0, snapV(x, e), snapV(y, e)); return; }
   if (drag.kind === 'create') {
     drag.moved = drag.moved || Math.hypot(x - drag.x0, y - drag.y0) * ui.view.zoom > 4;
-    let px = snapV(x, e), py = snapV(y, e);
-    if (drag.type === 'line' && e.shiftKey) [px, py] = snap45(drag.x0, drag.y0, x, y);
-    draft = draftFrom(drag.type, drag.x0, drag.y0, px, py, e);
+    drag.to = drag.type === 'line' && e.shiftKey ? spot2(drag.pl, ...snap45(drag.x0, drag.y0, x, y)) : landOn(drag.pl, x, y, e, drag.from);
+    draft = draftFrom(drag.type, drag.x0, drag.y0, ...drag.to.at, e, drag.pl);
     return;
   }
-  if (drag.kind === 'handle') { dragHandle(drag.f, drag.o, drag.hd, x, y, e); drag.changed = true; syncInspector(); return; }
+  if (drag.kind === 'handle') { if (drag.K) pull2(drag, x, y, e); else dragHandle(drag.f, drag.o, drag.hd, x, y, e); drag.changed = true; syncInspector(); return; }
   if (drag.kind === 'rotsel') {   // Shift: in steps of 15°
     let deg = (Math.atan2(y - drag.py, x - drag.px) - drag.a0) * 180 / Math.PI;
     deg = wrap180(deg);
     if (e.shiftKey) deg = Math.round(deg / 15) * 15;
     drag.deg = deg;
-    for (const [id, o] of drag.origs) { const f = fxById(id); if (f) rotateFixture(f, o, drag.px, drag.py, deg); }
+    eachOf(drag.origs, (f, o, K) => turnBy(f, o, K, drag.px, drag.py, deg));
     setSelAngle(drag.list, drag.fa + deg);
     drag.changed = true; markGeom(); syncInspector();
     return;
@@ -1249,7 +1322,7 @@ function stageMove(e) {
     let sx = gx ? Math.max(0.01, ((u - ax) * gx - pad) / F.w) : 1, sy = gy ? Math.max(0.01, ((v - ay) * gy - pad) / F.h) : 1;
     if (e.shiftKey) { const k = !gy ? sx : !gx ? sy : Math.abs(sx - 1) > Math.abs(sy - 1) ? sx : sy; sx = sy = k; }
     drag.sx = sx; drag.sy = sy;
-    for (const [id, o] of drag.origs) { const f = fxById(id); if (f) scaleFixture(f, o, F, ax, ay, sx, sy); }
+    eachOf(drag.origs, (f, o, K) => stretchBy(f, o, K, F, ax, ay, sx, sy));
     drag.changed = true; markGeom(); syncInspector();
     return;
   }
@@ -1258,7 +1331,12 @@ function stageMove(e) {
     let dx = x - drag.x0, dy = y - drag.y0;
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
     dx = snapV(dx, e); dy = snapV(dy, e);
-    for (const [id, o] of drag.origs) { const f = fxById(id); if (f) moveFixture(f, o, dx, dy); }
+    if (drag.ends && !e.altKey && !e.shiftKey) {   // through an eye, an end of what moves close to one of the rest: onto it, as in 3D
+      let best = null;
+      for (const m of drag.mine) { const hit = nearestEnd(drag.ends, m.x + dx, m.y + dy, 10 / ui.view.zoom); if (hit && (!best || hit.d < best.d)) best = { d: hit.d, by: [hit.e.x - m.x, hit.e.y - m.y] }; }
+      if (best) [dx, dy] = best.by;
+    }
+    eachOf(drag.origs, (f, o, K) => moveBy(f, o, K, dx, dy));
     drag.changed = drag.changed || dx !== 0 || dy !== 0;
     markGeom(); syncInspector();
     return;
@@ -1281,22 +1359,21 @@ function endDrag(e) {
   if (!drag) return;
   const d = drag; drag = null;
   cv.style.cursor = '';
+  if (freeEyes() && d.changed) markGeom();
   if (d.kind === 'move' && !d.changed && e) clickPixel(hoverPixel(...toC(...evPos(e))));
   if (d.kind === 'create') {
-    let f = draft; draft = null;
-    if (!d.moved) { // click without drag: default size centred on the click
-      const x = d.x0, y = d.y0;
-      f = defaultFixtureAt(d.type, x, y);
-    }
-    f.name = nextName(f.type);
-    addFixture(f);
-    if (f.type !== 'dot') setTool('select');   // dots are placed one after another, until Esc or another tool
-    toast(`${f.name} added: ${pixelCount(f)} pixels`);
+    const f = d.moved ? draft : defaultFixtureAt(d.type, d.x0, d.y0);   // (a click without a drag: the usual size, its middle there)
+    draft = null;
+    if (d.pl) add3(...(d.moved ? [drawn3(d.type, d.pl, d.from.p, d.to.p, e), [d.from, d.to]] : usual3(d.type, d.pl, d.from.p)), d.pl);
+    else { f.name = nextName(d.type); addFixture(f); toast(`${f.name} added: ${pixelCount(f)} pixels`); }
+    if (d.type !== 'dot') setTool('select');   // dots are placed one after another, until Esc or another tool
   } else if (d.kind === 'handle' || d.kind === 'move' || d.kind === 'rotsel' || d.kind === 'scalesel' || d.kind === 'zoneMove' || d.kind === 'zoneSize') {
     // fixtures moved, turned or resized: the fixture list and the dock show nothing of that (zones: the dock does),
     // unless a fixture with its pitch locked got more or fewer pixels
     const counted = d.kind === 'handle' ? d.o.pixels !== d.f.pixels
-      : d.kind === 'scalesel' && [...d.origs].some(([id, o]) => { const f = fxById(id); return f && o.pixels !== f.pixels; });
+      : d.kind === 'scalesel' && [...d.origs].some(([id, { o }]) => { const f = fxById(id); return f && o.pixels !== f.pixels; });
+    if (d.changed && d.kind === 'handle' && d.K) stayIn(d.f, d.o);
+    if (d.changed && d.kind === 'scalesel') eachOf(d.origs, (f, o, K) => { if (K) stayIn(f, o); });
     if (d.changed) { commit({ lists: d.kind === 'zoneMove' || d.kind === 'zoneSize' || counted }); renderRight(); }
   } else if (d.kind === 'zoneNew') {
     const r = zoneDraft; zoneDraft = null;
@@ -1354,8 +1431,9 @@ function dropPoint() {
 }
 // The path being drawn becomes a fixture (a pen path keeps its curve handles), with about one pixel per 10 units
 function pathFromDraft() {
-  if (pathDraft.plane) { const d = pathDraft; pathDraft = null; return pathIn3(d); }
-  const d = pathDraft, f = newFixture('path', { pts: d.pts.slice(), closed: !!d.closed });
+  const d = pathDraft;
+  if (d.plane || d.pl) { pathDraft = null; return pathIn3(d.plane ? d : pathSeen(d)); }
+  const f = newFixture('path', { pts: d.pts.slice(), closed: !!d.closed });
   if (d.pen && d.ctl.some(v => v)) f.ctl = d.ctl.slice();
   f.pixels = drawnPixels(pathLength(f), 2, f.closed ? 0 : 1);
   pathDraft = null;
@@ -1380,7 +1458,7 @@ function toggleSmooth(f, k) {
   markGeom(); commit(); renderRight();
 }
 function finishPath() {
-  if (pathDraft && pathDraft.pts.length >= 4) { const three = pathDraft.plane, f = pathFromDraft(); if (!three) toast(`${f.name} added: ${f.pixels} pixels`); }
+  if (pathDraft && pathDraft.pts.length >= 4) { const three = pathDraft.plane || pathDraft.pl, f = pathFromDraft(); if (!three) toast(`${f.name} added: ${f.pixels} pixels`); }
   else pathDraft = null;
   setTool('select');
 }

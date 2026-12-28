@@ -145,7 +145,7 @@ try:
     pg.dblclick('#views3 [data-v=front]'); fly(); fly(); check("a double-click goes there and stays", lit() == ['front'] and cam()['yaw'] == 0, [lit(), cam()])
     # the floor: always the floor, a grid seen from above, one line from the front or the side, never a wall behind the rig
     floor = lambda yaw, pitch, deep: ev("""([yaw, pitch, deep]) => { const C = cam3(), was = { ...C }; Object.assign(C, { yaw, pitch, deep }); const L = [], real = { m: ctx.moveTo, l: ctx.lineTo }; let p = null;
-      ctx.moveTo = (x, y) => { p = [x, y]; }; ctx.lineTo = (x, y) => { L.push([...p, x, y]); }; try { drawFloor(C, camM(C), bounds3(project.fixtures)); } finally { delete ctx.moveTo; delete ctx.lineTo; Object.assign(C, was); }
+      ctx.moveTo = (x, y) => { p = [x, y]; }; ctx.lineTo = (x, y) => { L.push([...p, x, y]); }; try { drawFloor(C, camM(C), layFloor(bounds3(project.fixtures))); } finally { delete ctx.moveTo; delete ctx.lineTo; Object.assign(C, was); }
       const y = L.map(l => [l[1], l[3]]).flat(), x = L.map(l => [l[0], l[2]]).flat(); return [L.length, Math.max(...y) - Math.min(...y), Math.max(...x) - Math.min(...x)]; }""", [yaw, pitch, deep])
     way = [floor(40 * k, 20 * k, k) for k in (1, .75, .5, .25, .1, .02, 0)]; side = floor(90, 0, 0); top = floor(0, 89.9, 0)
     check("the floor sinks into one line on the way to Front, and is one from the side; from above, a grid", all(a[1] > b[1] for a, b in zip(way, way[1:])) and way[-1][1] < .5 and way[-1][2] > 100 and side[1] < .5 and top[0] > 16 and abs(top[1] - top[2]) < 2, [way, side, top])
@@ -279,9 +279,9 @@ try:
     i = pg.locator('#rightBody input[aria-label="Length in space"]'); was = i.input_value(); i.fill('100'); i.press('Enter'); frame(); L = ev("(() => { const f = project.fixtures.find(f => f.name === 'Top front'); return [f.a3, f.b3]; })()")
     check("a strip's length typed: from its start, the same way", was == '400' and L == [[-200, 200, 200], [-100, 200, 200]], [was, L]); ev("undo()"); frame()
     check("its pitch is the one in space, in a row of its own with its lock", pg.locator('#rightBody input[aria-label="Pitch"]').input_value() == '13.79' and pg.locator('#rightBody .pitchlock').count() == 1, ev("project.fixtures[0]._n"))
-    S0 = ev("JSON.stringify(project.zones[0].space)"); ev("set3dView(false)"); frame(); check("in 2D with a mapping, which says where it is: In space only", 'in space' in heads() and 'arrange' not in heads() and 'geometry' not in heads(), heads())
+    S0 = ev("JSON.stringify(project.zones[0].space)"); ev("set3dView(false)"); frame(); check("in 2D with Flat: Arrange and its size, nothing of the 3D", 'in space' not in heads() and 'arrange' in heads() and 'geometry' in heads() and pg.locator('#rightBody input[aria-label*="Z"]').count() == 0, heads())
     ev("setSpace(null); renderRight()"); frame(); H2 = heads(); one_line = ev("(() => { const y = $$('.rotbtns .rotb').map(b => Math.round(b.getBoundingClientRect().top)); return new Set(y).size === 1; })()"); ev("s => { setSpace(JSON.parse(s)); set3dView(true); }", S0); frame()
-    check("with none: Arrange and Geometry, and In space as it is placed there; the four turns on one line", all(k in H2 for k in ('arrange', 'geometry', 'in space')) and one_line, [H2, one_line])
+    check("with no mapping as well: Arrange and Geometry, as in a project with nothing in space; the four turns on one line", 'in space' not in H2 and all(k in H2 for k in ('arrange', 'geometry')) and one_line, [H2, one_line])
     ev("ui.sel = new Set([project.fixtures.find(f => f.name === 'Top front').id]); onSelection()"); frame()
     z = pg.locator('#rightBody input[aria-label="Start Z"]')
     z.fill('150'); z.press('Enter'); frame()
@@ -423,6 +423,24 @@ try:
     check("a part skipped, the other 24 pixels each: the top square's 4 strips", ev("project.fixtures.length === 4 && project.fixtures.every(f => pixelCount(f) === 24)"))
     pg.set_input_files('#file3d', put('bad.stl', b'not a model')); frame(); frame()
     check("a file that is no model said so, nothing made", pg.locator('.m3imp').count() == 0 and ev("project.fixtures.length") == 4)
+    # ---- 10. the floor: under the rig when the 3D opens, and there it stays, whatever is moved
+    fl = lambda: ev("() => { drawView(); return ['y', 'step', 'x0', 'x1', 'z0', 'z1'].map(k => +floor3[k].toFixed(3)); }"); lows = lambda js='project.fixtures': ev("+bounds3(%s).lo[1].toFixed(3)" % js)
+    ev("() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Floor'), replacer))); set3dView(false); set3dView(true); }"); frame(); empty = fl()
+    ev("() => addShape('tubes', {})"); frame(); a = fl(); check("the first of a rig: the floor is under it", empty[0] == -200 and a[0] == lows() == -150, [empty, a])
+    ev("() => { const f = project.fixtures[0]; ui.sel = new Set([f.id]); onSelection(); VIEW('angle'); }"); frame()
+    x, y = ev("() => { const s = shown3.list.find(s => s.f === project.fixtures[0]), r = cv.getBoundingClientRect(), k = 2 * (s.n - 4); return [r.left + s.sp[k], r.top + s.sp[k + 1]]; }")
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x - 30, y + 90, steps=5); frame(); held = fl(); pg.mouse.up(); frame()
+    check("one of them dragged below it: the floor doesn't move, nor once let go", held == a == fl() and lows() < a[0] - 20, [a, held, fl(), lows()])
+    pg.keyboard.press('ArrowDown'); pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(450); ev("undo()"); frame(); check("nor with the keys, nor undone", fl() == a, fl())
+    ev("() => { move3Sel([900, 0, 0]); commit(); }"); frame(); b = fl()
+    check("one taken past its edge: more of it there, in the same steps, as high as it was", b[:3] == a[:3] and b[3] > a[3] and (b[3] - a[3]) % a[1] == 0 and b[3] >= ev("bounds3(project.fixtures).hi[0]") and b[4:] == a[4:], [a, b])
+    ev("() => { undo(); ui.sel = new Set(project.fixtures.map(f => f.id)); onSelection(); move3Sel([0, 200, 0]); commit(); }"); frame(); check("all of them lifted: they hang over it", fl() == b and lows() > b[0] + 20, [fl(), lows()])
+    ev("() => addShape('pyramid', {})"); frame(); check("what is added next stands on it", lows("selected()") == b[0] and fl()[0] == b[0], [lows("selected()"), fl()])
+    ev("() => duplicateSel()"); frame(); check("a copy, beside it and as high", lows("selected()") == b[0] and fl()[0] == b[0], lows("selected()"))
+    ev("() => { set3dView(false); set3dView(true); }"); frame(); check("the 3D opened again: under the rig as it is by then", fl()[0] == lows(), [fl(), lows()])
+    ev("() => { olm.loadProject(demoProject()); set3dView(false); set3dView('both'); }"); frame(); a = fl(); H = ev("project.settings.compH")
+    ev("() => { const f = project.fixtures.find(f => f.type === 'line'); moveFixture(f, snapshotGeom(f), 0, 300); markGeom(); commit(); }"); frame()
+    check("a rig drawn on the canvas: the floor is its bottom edge, whatever is moved on it", a[0] == -H / 2 and fl() == a, [a, H, fl()]); ev("set3dView(false)")
     check("no page errors", not errs, errs[:5])
     br.close()
 finally:

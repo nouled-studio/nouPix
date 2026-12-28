@@ -26,16 +26,16 @@ let last3 = { pid: null, at: [] };
 function planeNow() {
   const M = camM(cam3()), away = [M[6], M[7], M[8]], q = mostly(away), to = (k, by) => AXIS3[k].map(v => v * (by < 0 ? -1 : 1));
   const n = to(q, away[q]), v = q !== 1 ? AXIS3[1] : Math.abs(M[3]) > Math.abs(M[5]) ? to(0, M[3]) : to(2, M[5]);
-  const B = bounds3(selected().filter(f => f._p3)), rig = floor3 || ROOM3, g = project.settings.grid, last = last3.pid === project.id ? last3.at[q] : undefined;
-  return { q, n, v, u: v3.cross(v, n), at: B && B.size[q] < 1 ? r3(B.c[q]) : last ?? (q === 1 ? rig.lo[1] : g > 0 ? Math.round((rig.lo[q] + rig.hi[q]) / 2 / g) * g : (rig.lo[q] + rig.hi[q]) / 2) };
+  const B = bounds3(selected().filter(f => f._p3)), rig = (shown3 && shown3.B) || ROOM3, g = project.settings.grid, last = last3.pid === project.id ? last3.at[q] : undefined;
+  return { q, n, v, u: v3.cross(v, n), at: B && B.size[q] < 1 ? r3(B.c[q]) : last ?? (q === 1 ? floorY() ?? rig.lo[1] : g > 0 ? Math.round((rig.lo[q] + rig.hi[q]) / 2 / g) * g : (rig.lo[q] + rig.hi[q]) / 2) };
 }
 // A place in space as the canvas counts them on that plane (x to the right, y down, the canvas's middle at 0), and back
 const onto3 = (pl, p) => [project.settings.compW / 2 + dot3(p, pl.u), project.settings.compH / 2 - dot3(p, pl.v)];
-const outOf3 = (pl, x, y) => [0, 1, 2].map(k => pl.u[k] * (x - project.settings.compW / 2) + pl.v[k] * (project.settings.compH / 2 - y) + (k === pl.q ? pl.at : 0));
+const outOf3 = (pl, x, y) => [0, 1, 2].map(k => pl.u[k] * (x - project.settings.compW / 2) + pl.v[k] * (project.settings.compH / 2 - y) + (pl.o ? pl.o[k] : k === pl.q ? pl.at : 0));
 // The place under the pointer: another fixture's end close to it on screen (e: that end), else on the plane, on the grid (Alt: free)
 let ends3 = { of: null, list: [] };
 function spotAt(pl, sx, sy, e) {
-  if (ends3.of !== shown3) ends3 = { of: shown3, list: endsOnScreen(new Set()) };
+  if (ends3.of !== shown3) ends3 = { of: shown3, list: endsOnScreen(() => true) };
   const hit = !e.altKey && nearestEnd(ends3.list, sx, sy);
   if (hit) return { p: hit.e.p.slice(), end: hit.e };
   const p = onPlane(ray3(sx, sy), AXIS3[pl.q].map(v => v * pl.at), AXIS3[pl.q]), g = project.settings.grid;
@@ -65,7 +65,7 @@ function drawn3(type, pl, a, b, e) { return type === 'line' ? strip3(a, b) : sta
 // Its drawing on the canvas, as the ready-made shapes are drawn there (sketch3) but as large as in space: what is at Z 0 just
 // where it is, what is further back up and to the right. An end joined to another fixture's is drawn at that one's, and what
 // goes on from there with it. All of it inside the zone picked, which so lights it. spots: the places it goes through
-function drawIn2(f, spots) {
+function drawIn2(f, spots, z = selZone()) {
   const { compW: W, compH: H } = project.settings, sketch = ([x, y, z]) => [W / 2 + x - z * LEAN[0], H / 2 - y + z * LEAN[1]];
   const own = f.a3 || f.p3;   // (its place in space its own: the drawing can be any size)
   if (own) {
@@ -74,7 +74,7 @@ function drawIn2(f, spots) {
     const Q = spots.map(s => { if (s.end) { off = by(s); return drawn(s); } return sketch(s.p).map((v, k) => v + off[k]); }).flat().map(r3);
     if (f.type === 'line') [f.x1, f.y1, f.x2, f.y2] = Q; else f.pts = Q;
   } else { const [cx, cy] = center2(f), [x, y] = sketch([f.t3.x, f.t3.y, f.t3.z]); shiftFixture(f, x - cx, y - cy); }
-  intoZone(f, selZone());
+  intoZone(f, z);
 }
 // A drawing moved so that all of it is in a zone, one that says nothing of its size in space as large as fits
 function intoZone(f, z) {
@@ -87,12 +87,19 @@ function intoZone(f, z) {
 }
 function add3(f, spots, pl) {
   if (last3.pid !== project.id) last3 = { pid: project.id, at: [] };
-  last3.at[pl.q] = pl.at;
-  drawIn2(f, spots || []);
+  if (!pl.o) last3.at[pl.q] = pl.at;
+  drawIn2(f, spots, pl.zone);
   f.name = nextName(f.type);
   addFixture(f);
-  known3(cam3());   // (the view stays where it is)
+  if (!pl.zone) known3(cam3(), true);   // (the view stays where it is)
   toast(`${f.name} added: ${fmtN(pixelCount(f))} pixel${pixelCount(f) === 1 ? '' : 's'}`);
+}
+// One of the usual size with its middle at a place on the plane, and the places it goes through
+function usual3(type, pl, p) {
+  const f = defaultFixtureAt(type, ...onto3(pl, p));
+  if (type !== 'line') return [stand3(f, pl), []];
+  const spots = [[f.x1, f.y1], [f.x2, f.y2]].map(q => ({ p: outOf3(pl, ...q) }));
+  return [strip3(spots[0].p, spots[1].p), spots];
 }
 // A path or a curve begun in 3D, finished: a path through its places in space, a curve as drawn on its plane
 function pathIn3(d) {
@@ -142,17 +149,40 @@ function drawMove3(e, sx, sy) {
 }
 function drawUp3(d) {
   if (d.kind !== 'draw') return;
-  // a click without a drag: one of the usual size there
-  let f = draft3, spots = [d.from, d.to];
-  if (!d.moved) {
-    const [x, y] = onto3(d.plane, d.from.p), g = defaultFixtureAt(d.type, x, y);
-    if (d.type === 'line') { spots = [[g.x1, g.y1], [g.x2, g.y2]].map(p => ({ p: outOf3(d.plane, ...p) })); f = strip3(spots[0].p, spots[1].p); } else f = stand3(g, d.plane);
-  }
+  const [f, spots] = d.moved ? [draft3, [d.from, d.to]] : usual3(d.type, d.plane, d.from.p);   // (a click without a drag: one of the usual size there)
   draft3 = null;
   add3(f, spots, d.plane);
   if (f.type !== 'dot') setTool('select');   // dots are placed one after another, until Esc or another tool
 }
 function drawRest3() { plane3 = spot3 = draft3 = null; }   // (no tool in hand, or the pointer elsewhere)
+
+/* ---------- on the canvas, where Flat shows a zone ---------- */
+// The canvas's tools draw there through the eye that sees it (K: eyeOf, space.js), on the plane that faces it: through the middle of
+// what is selected there, or of the zone's rig, or an end one begins on. What they draw is placed in space just where it shows
+function planeSeen(zone) {
+  const K = eyeOf(zone), n = eyeM(K).slice(6), there = project.fixtures.filter(f => eyeOn(f) === K), sel = there.filter(f => ui.sel.has(f.id)), B = bounds3(sel.length ? sel : there);
+  return { K, zone, n, u: K.a, v: K.b.map(v => -v), o: n.map(v => (B ? v * dot3(n, B.c) : 0)), ends: ends2(K, () => true) };
+}
+const beginOn = (pl, s) => { if (s.end) pl.o = pl.n.map(v => v * dot3(pl.n, s.p)); };
+// A place on the canvas as that plane counts them, and as the tools have it: there (at), and through an eye in space (p)
+const onto2 = ({ K }, x, y) => [project.settings.compW / 2 + (x - K.x) / K.s, project.settings.compH / 2 + (y - K.y) / K.s];
+const spot2 = (pl, x, y) => ({ at: [x, y], p: pl && outOf3(pl, ...onto2(pl, x, y)) });
+// Where a tool lands: on the grid; through an eye, on an end of another fixture that shows close to it (Alt: free), else in steps of
+// the grid from the place before it (from)
+function landOn(pl, x, y, e, from = null) {
+  const hit = pl && !e.altKey && nearestEnd(pl.ends, x, y, 10 / ui.view.zoom), [x0, y0] = pl && from ? from.at : [0, 0];
+  return hit ? { at: [hit.e.x, hit.e.y], p: hit.e.p.slice(), end: hit.e } : spot2(pl, x0 + snapV(x - x0, e), y0 + snapV(y - y0, e));
+}
+// A path or a curve drawn so, as one begun in 3D has it (pathIn3)
+const pathSeen = d => Object.assign({}, d, { plane: d.pl, pts: d.spots.flatMap(s => onto2(d.pl, ...s.at)), ctl: d.ctl.map(v => v / d.pl.K.s) });
+// A fixture of the usual size added at a place on the canvas (the menus' Add): where Flat shows a zone, in space
+function addAt(type, x, y) {
+  const z = heldAt(x, y);
+  if (eyeOf(z)) { const pl = planeSeen(z); add3(...usual3(type, pl, spot2(pl, x, y).p), pl); return; }
+  const f = defaultFixtureAt(type, x, y);
+  f.name = nextName(type);
+  addFixture(f);
+}
 
 /* ---------- how it shows ---------- */
 function drawTool3(C, M) {

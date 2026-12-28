@@ -53,13 +53,15 @@ function far3(list, [x, y, z]) {
   for (const { _p3: P } of list) for (let j = 0; j < P.length; j += 3) { const a = P[j] - x, b = P[j + 1] - y, c = P[j + 2] - z, d = a * a + b * b + c * c; if (d > far) far = d; }
   return Math.sqrt(far);
 }
-// The fixtures this view hasn't had yet (it remembers them by their ids; asked at each drawing, looked for when the list changed)
-function known3(C) {
+// The fixtures this view hasn't had yet (it remembers them by their ids; asked at each drawing, looked for when the list changed).
+// The first of a rig have the floor laid under them, but the first one drawn there by hand (drawn), on it or over it
+function known3(C, drawn = false) {
   if (C.of === project.fixtures && C.n === project.fixtures.length) return [];
   if (!C.ids) C.ids = new Set();
   const news = project.fixtures.filter(f => !C.ids.has(f.id));
   for (const f of news) C.ids.add(f.id);
   C.of = project.fixtures; C.n = project.fixtures.length;
+  if (news.length && news.length === C.n && !drawn) floor3 = null;
   return news;
 }
 // Whether all of the box around these is on the screen
@@ -106,7 +108,7 @@ function proj3(C, M, p) {
 }
 // The ray under a point on screen, from the camera, in space
 function ray3(sx, sy) {
-  const C = cam3(), M = camM(C), T = [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]], F = focal();
+  const C = cam3(), T = flipM(camM(C)), F = focal();
   const x = (sx - VW / 2) / F, y = -(sy - VH / 2) / F, back = C.dist / Math.max(C.deep, 1e-3), aside = C.dist - C.deep * back;   // (aside: 0 with perspective)
   return { eye: mulV(T, [x * aside, y * aside, back]).map((v, q) => v + C.t[q]), dir: mulV(T, [x * C.deep, y * C.deep, -1]) };
 }
@@ -176,15 +178,13 @@ function draw3d() {
   const M = camM(C);
   const { list: shown, B } = project3(C, M);
   pick3 = shown;
-  // (the floor stays as it was while something is dragged, instead of growing and shrinking under it)
-  if (!floor3 || !drag3 || drag3.kind === 'orbit' || drag3.kind === 'pan') floor3 = B || ROOM3;
-  const where = ui.showWiring ? patchPlaces() : null, looks = shown.map(s => lineLook(s.f, where)), U = under3;
-  const key = [cv.width, cv.height, DPR, ...floor3.lo, ...floor3.size, looks.join()].join('|'), again = U.of === shown && U.look === SC && U.key === key;
+  const ground = layFloor(B), where = ui.showWiring ? patchPlaces() : null, looks = shown.map(s => lineLook(s.f, where)), U = under3;
+  const key = [cv.width, cv.height, DPR, ...Object.values(ground), looks.join()].join('|'), again = U.of === shown && U.look === SC && U.key === key;
   if (again && U.kept) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(U.cv, 0, 0); ctx.restore(); }
   else {
     // black in both looks, as the canvas: the LEDs' light reads best on it
     ctx.fillStyle = SC.canvas; ctx.fillRect(0, 0, VW, VH);
-    drawFloor(C, M, floor3);
+    drawFloor(C, M, ground);
     shown.forEach((s, i) => drawLine3(s.line, looks[i]));
     Object.assign(U, { of: shown, look: SC, key, kept: again });   // (kept from the second time on, as the LEDs' map)
     if (again) keepUnder3();
@@ -211,12 +211,31 @@ function keepUnder3() {
   if (c.width !== cv.width || c.height !== cv.height) { c.width = cv.width; c.height = cv.height; }
   c.getContext('2d', { alpha: false }).drawImage(cv, 0, 0);
 }
-// The floor under the rig, a grid in round steps. A line fades as the next one comes close to it on screen: the lower one looks from,
-// the more it sinks into the one line it is from the front or the side. What is behind the camera is cut off
+// The floor: how high it is (y) and its grid, in round steps, from x0 to x1 and z0 to z1. It is laid under the rig (groundOf) when the
+// 3D comes on the stage, or when the first of a rig does. From then on it stays there, whatever is moved, as a floor does. Its
+// grid goes on, in the same steps, where the rig goes past its edges, once what is dragged is let go; it is laid anew, as high
+// as it was, only round a rig many times larger or smaller than it is for. B: the rig's box
 let floor3 = null;
-function drawFloor(C, M, B) {
-  const span = Math.max(...B.size, 100) * 1.6, step = niceStep(span / 10), k = Math.ceil(span / step), y = B.lo[1], F = focal();
-  const [x0, z0] = [0, 2].map(q => Math.floor((B.c[q] - span / 2) / step) * step), near = C.dist * 0.02, far = v => C.dist - v[2] * C.deep;
+const floorY = () => (shows3() && floor3 && floor3.pid === project.id ? floor3.y : undefined);   // (for what comes next to stand on)
+function layFloor(B) {
+  const { compW: W, compH: H } = project.settings, R = B || ROOM3, F = floor3, same = F && F.pid === project.id && F.W === W && F.H === H;
+  if (same && drag3 && drag3.kind !== 'orbit' && drag3.kind !== 'pan') return F;
+  const span = Math.max(...R.size, 100) * 1.6, nice = niceStep(span / 10), ways = [[0, 'x0', 'x1'], [2, 'z0', 'z1']];
+  const G = { pid: project.id, W, H, y: same ? F.y : B ? groundOf(B.lo[1]) : R.lo[1], step: nice };
+  if (same && F.step >= nice / 4 && F.step <= nice * 4) {
+    const s = G.step = F.step;
+    for (const [q, a, b] of ways) { G[a] = R.lo[q] < F[a] ? (Math.floor(R.lo[q] / s) - 1) * s : F[a]; G[b] = R.hi[q] > F[b] ? (Math.ceil(R.hi[q] / s) + 1) * s : F[b]; }
+  }
+  if (!ways.every(([, a, b]) => (G[b] - G[a]) / G.step <= 100)) {
+    G.step = nice;
+    for (const [q, a, b] of ways) { G[a] = Math.floor((R.c[q] - span / 2) / nice) * nice; G[b] = G[a] + Math.ceil(span / nice) * nice; }
+  }
+  return (floor3 = G);
+}
+// It drawn: a line fades as the next one comes close to it on screen, so the lower one looks from, the more it sinks into the one line it
+// is from the front or the side. What is behind the camera is cut off
+function drawFloor(C, M, { y, step, x0, x1, z0, z1 }) {
+  const F = focal(), kx = Math.round((x1 - x0) / step), kz = Math.round((z1 - z0) / step), near = C.dist * 0.02, far = v => C.dist - v[2] * C.deep;
   const place = v => { const s = F / far(v); return [VW / 2 + v[0] * s, VH / 2 - v[1] * s]; }, at = (i, j) => mulV(M, [x0 + i * step - C.t[0], y - C.t[1], z0 + j * step - C.t[2]]);
   // the line between two places, on screen: [x, y, x, y], or null
   const line = (a, b) => {
@@ -229,7 +248,7 @@ function drawFloor(C, M, B) {
   const gap = (l, m) => { const n = long(l), x = (m[0] + m[2]) / 2 - l[0], y = (m[1] + m[3]) / 2 - l[1]; return n < 1 ? Math.hypot(x, y) : Math.abs((l[2] - l[0]) * y - (l[3] - l[1]) * x) / n; };
   ctx.save(); ctx.lineWidth = 1;
   // (a stroke for each: all of them as one path, as wide as the stage, takes twice as long to paint)
-  const open = [i => line(at(i, 0), at(i, k)), i => line(at(0, i), at(k, i))].map(get => {
+  const open = [[kx, i => line(at(i, 0), at(i, kz))], [kz, i => line(at(0, i), at(kx, i))]].map(([k, get]) => {
     const L = Array.from({ length: k + 1 }, (_, i) => get(i));
     let most = 0;
     L.forEach((l, i) => {
@@ -240,7 +259,7 @@ function drawFloor(C, M, B) {
     return most;
   });
   const shut = 1 - Math.min(1, Math.min(...open) / 6);   // (seen edge on: its four sides, two of them one line)
-  if (shut > 0) for (const [a, b] of [[[0, 0], [k, 0]], [[0, k], [k, k]], [[0, 0], [0, k]], [[k, 0], [k, k]]]) { const l = line(at(...a), at(...b)); if (l && long(l) > 1) draw(l, 0.2 * shut); }
+  if (shut > 0) for (const [a, b] of [[[0, 0], [kx, 0]], [[0, kz], [kx, kz]], [[0, 0], [0, kz]], [[kx, 0], [kx, kz]]]) { const l = line(at(...a), at(...b)); if (l && long(l) > 1) draw(l, 0.2 * shut); }
   ctx.restore();
 }
 // In the corner, X, Y and Z as they point in the view, turning with it, and beside them a small still cube for each point of view, the
@@ -473,7 +492,7 @@ function drawHandles3(C, M, H) {
 // own handles as on the canvas (a curve's points with their handles, a matrix's corners) and a circle's edge; none when that is
 // seen from its side (n: the way it faces)
 function points3(M, f) {
-  if (f.type === 'line') return [['a3', false], ['b3', true]].map(([k, two]) => ({ kind: 'end', f, k, two, p: f[k] || toWorld(two ? f.x2 : f.x1, two ? f.y2 : f.y1) }));
+  if (f.type === 'line') return ['a3', 'b3'].map(k => ({ kind: 'end', f, k, p: end3(f, k) }));
   if (f.type === 'dot' || f.each) return [];
   if (f.p3) return f.p3.length > 300 ? [] : Array.from({ length: f.p3.length / 3 }, (_, i) => ({ kind: 'point', f, i, p: f.p3.slice(3 * i, 3 * i + 3) }));
   const T = f.t3, R = T ? rotM(T.rx, T.ry, T.rz) : rotM(0, 0, 0), n = [R[2], R[5], R[8]], t = rad(ovalRot(f)), k = f._n >> (closed3(f) ? 2 : 1);
@@ -493,25 +512,40 @@ function hitHandle3(sx, sy) {
   }
   return best;
 }
-// Where fixtures start and end in space, on screen: corners to snap onto (drawn: where each is on the canvas)
-function endsOnScreen(skip) {
-  const C = cam3(), M = camM(C), out = [], add = (p, drawn) => { const [x, y, d] = proj3(C, M, p); if (d > 0) out.push({ p, x, y, drawn }); };
+// Where some fixtures (which) start and end in space, as the 3D shows them, the nearest to the eye first: corners to snap onto
+// (drawn: where each is on the canvas; on: where a place shows, and how far from the eye)
+function endsOnScreen(which, on = null) {
+  const C = cam3(), M = camM(C), out = [], add = (p, drawn) => { const [x, y, d] = on ? on(p) : proj3(C, M, p); if (d > 0) out.push({ p, x, y, d, drawn }); };
   for (const f of project.fixtures) {
-    if (skip.has(f.id) || !f._p3 || !f._n) continue;
+    if (!f._p3 || !f._n || !which(f)) continue;
     const P = f._p3, n = f._n;
     if (f.type === 'line' && f.a3) { add(f.a3, () => [f.x1, f.y1]); add(f.b3, () => [f.x2, f.y2]); }
     else for (const i of n > 1 ? [0, n - 1] : [0]) add([P[3 * i], P[3 * i + 1], P[3 * i + 2]], () => [f._pts[2 * i], f._pts[2 * i + 1]]);
   }
-  return out;
+  return out.sort((a, b) => a.d - b.d);
 }
-const nearestEnd = (list, x, y, within = 10) => list.reduce((best, e) => { const d = Math.hypot(e.x - x, e.y - y); return d < within && (!best || d < best.d) ? { e, d } : best; }, null);
-const keep3 = g => ({ a3: g.a3 && g.a3.slice(), b3: g.b3 && g.b3.slice(), t3: g.t3 && Object.assign({}, g.t3), p3: g.p3 && g.p3.slice(), had: has3(g) });
-function back3(f, o) {
-  layFlat(f);
-  if (!o.had) return;
-  if (o.a3) { f.a3 = o.a3.slice(); f.b3 = o.b3.slice(); }
-  if (o.t3) f.t3 = Object.assign({}, o.t3);
-  if (o.p3) f.p3 = o.p3.slice();
+// The same as the canvas shows them through an eye (eyeOn, ui-stage.js)
+function ends2(K, which) {
+  const near = eyeM(K).slice(6);
+  return endsOnScreen(f => which(f) && eyeOn(f) === K, p => [...seenAt(K, p), 1e7 - dot3(near, p)]);
+}
+// The closest of them (of several at one place, the nearest to the eye), no further than that
+const nearestEnd = (list, x, y, within = 10) => list.reduce((best, e) => { const d = Math.hypot(e.x - x, e.y - y); return d < within && (!best || d < best.d - 0.01) ? { e, d } : best; }, null);
+// One of a fixture's handles put at a place in space, as taken hold of (h: its kind and number, points3; the fixture, how it was, o,
+// and its place then, orig)
+function pull3(h, p, e) {
+  const f = h.f;
+  if (h.hd) {   // on its drawing, as on the canvas (Shift: a matrix square; Alt: a curve's handle by itself)
+    if (!h.o.t3) { make3(f); h.o = snapshotGeom(f); }   // (one that lay flat is placed in space only once it is dragged)
+    dragHandle(f, h.o, h.hd, ...onDrawing(h.o, p).map(r3), e, v => v);
+  } else if (h.kind === 'point') f.p3 = h.orig.p3.map((v, j) => (j >= 3 * h.i && j < 3 * h.i + 3 ? p[j % 3] : v));
+  else { back3(f, h.orig); make3(f); f[h.k] = p; fitPitch(f, h.k === 'a3' ? 'end' : 'start'); }   // (its pitch locked, the end lands on a whole pixel, as on the canvas)
+  markGeom(); syncInspector(); redrawStage();
+}
+// A drawing placed in space made larger there (o: as it was) stays in the zone that lights it
+function stayIn(f, o) {
+  if (f.type === 'line' || f.p3) return;
+  intoZone(f, zoneOn(...center2(o)) || selZone()); markGeom();
 }
 // the plane through p that faces the camera most: the floor, the front or a side
 function facingPlane() {   // (its normal)
@@ -571,7 +605,7 @@ function down3(e, sx, sy) {
     return;
   }
   if (hd && (hd.kind === 'end' || hd.kind === 'point')) {
-    drag3 = { kind: hd.kind, f: hd.f, k: hd.k, i: hd.i, hd: hd.hd, sx, sy, n: hd.n || facingPlane(), p0: hd.p.slice(), orig: keep3(hd.f), o: snapshotGeom(hd.f), ends: hd.from ? [] : endsOnScreen(new Set([hd.f.id])), moved: false };
+    drag3 = { kind: hd.kind, f: hd.f, k: hd.k, i: hd.i, hd: hd.hd, sx, sy, n: hd.n || facingPlane(), p0: hd.p.slice(), orig: keep3(hd.f), o: snapshotGeom(hd.f), ends: hd.from ? [] : endsOnScreen(x => x !== hd.f), moved: false };
     cv.style.cursor = 'crosshair';
     return;
   }
@@ -588,7 +622,7 @@ function down3(e, sx, sy) {
     const B = bounds3([f]), p0 = onPlane(r, B ? B.c : [0, 0, 0], n) || (B ? B.c : [0, 0, 0]);
     // the ends of what moves, to snap onto the ends of the rest
     const mine = list.flatMap(x => { const P = x._p3, m = x._n; return P && m ? (m > 1 ? [0, m - 1] : [0]).map(i => [P[3 * i], P[3 * i + 1], P[3 * i + 2]]) : []; });
-    drag3 = { kind: 'move', sx, sy, n, p0, plane: B ? B.c : p0, origs: new Map(list.map(g => [g.id, keep3(g)])), mine, ends: endsOnScreen(ids), moved: false };
+    drag3 = { kind: 'move', sx, sy, n, p0, plane: B ? B.c : p0, origs: new Map(list.map(g => [g.id, keep3(g)])), mine, ends: endsOnScreen(x => !ids.has(x.id)), moved: false };
     return;
   }
   orbit({ add: e.shiftKey || e.metaKey || e.ctrlKey });   // (a click there lets go of the selection)
@@ -651,18 +685,14 @@ function move3d(e, sx, sy) {
   if ((d.kind === 'end' || d.kind === 'point') && d.moved) {
     let p = onPlane(ray3(sx, sy), d.p0, d.n);
     if (!p) return;
-    const hit = !e.altKey && nearestEnd(d.ends, sx, sy), f = d.f;
-    if (d.hd) {   // on its drawing, as on the canvas (Shift: a matrix square; Alt: a curve's handle by itself); on the grid where that lies along it
-      if (!d.o.t3) { make3(f); d.o = snapshotGeom(f); }   // (one that lay flat is placed in space only once it is dragged)
-      if (hit) p = hit.e.p; else if (d.n.some(v => Math.abs(v) > 0.9999)) p = p.map((v, q) => (Math.abs(d.n[q]) > 0.5 ? v : grid(v)));
-      dragHandle(f, d.o, d.hd, ...onDrawing(d.o, p).map(r3), e, v => v);
-    } else {
+    const hit = !e.altKey && nearestEnd(d.ends, sx, sy);
+    if (hit) p = hit.e.p;
+    else if (d.hd) { if (d.n.some(v => Math.abs(v) > 0.9999)) p = p.map((v, q) => (Math.abs(d.n[q]) > 0.5 ? v : grid(v))); }   // (on the grid where that lies along the drawing)
+    else {
       if (e.shiftKey) { const dl = p.map((v, q) => v - d.p0[q]), q = mostly(dl); p = d.p0.map((v, k) => (k === q ? p[k] : v)); }
-      p = (hit ? hit.e.p : p.map(grid)).map(r3);
-      if (d.kind === 'point') f.p3 = d.orig.p3.map((v, j) => (j >= 3 * d.i && j < 3 * d.i + 3 ? p[j % 3] : v));
-      else { back3(f, d.orig); make3(f); f[d.k] = p; fitPitch(f, d.k === 'a3' ? 'end' : 'start'); }   // (its pitch locked, the end lands on a whole pixel, as on the canvas)
+      p = p.map(grid);
     }
-    markGeom(); syncInspector(); redrawStage();
+    pull3(d, p.map(r3), e);
   }
 }
 function up3(e, sx, sy) {
@@ -672,8 +702,7 @@ function up3(e, sx, sy) {
   if (d.kind === 'draw' || d.kind === 'pen') { drawUp3(d); return; }
   if (d.kind === 'move' && !d.moved) clickPixel(pixelAt3(sx, sy, ui.sel.size === 1 ? selected()[0] : null));
   if (d.kind === 'orbit' && !d.moved && !d.add && ui.sel.size) { ui.sel.clear(); onSelection(); }
-  // a drawing made larger here stays in the zone that lights it
-  if (d.hd && d.moved) { const [x, y] = center2(d.o); intoZone(d.f, project.zones.slice().reverse().find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h) || selZone()); markGeom(); }
+  if (d.hd && d.moved) stayIn(d.f, d.o);
   if ((['move', 'axis', 'end', 'point'].includes(d.kind) || d.deg) && d.moved) { commit({ lists: !!d.o && d.o.pixels !== d.f.pixels }); renderRight(); }
   if (d.kind === 'turn') redrawStage();
   if (d.kind === 'pan' && d.button === 2 && !d.moved && e.type === 'pointerup' && !pathDraft) {
@@ -714,7 +743,7 @@ function set3dView(v) {
   if (v === true && ui.tool === 'zone') setTool('select');
   if (ui.rightTab !== 'settings') renderRight();   // (what the Inspector and the Content tab offer is the view's)
   if (!project.fixtures.length) renderFxList();   // (how to begin, too)
-  if (v && !had) { fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D (beta): drag to turn, right-drag to pan, scroll to zoom. The small cubes in the corner: in perspective, from the front, the side or the top.'); } }
+  if (v && !had) { floor3 = null; fit3d(); if (!ui.seen3) { ui.seen3 = true; toast('3D (beta): drag to turn, right-drag to pan, scroll to zoom. The small cubes in the corner: in perspective, from the front, the side or the top.'); } }
   savePrefs(); redrawStage();
 }
 function update3dUI() {
@@ -985,19 +1014,24 @@ const turn3By = { deg: 90 };   // how far X, Y and Z turn the selection, as last
 const short3 = v => [2, 1, 0].map(d => String(+v.toFixed(d))).find((s, d) => s.length <= 5 || d === 2);
 // How long a path is in space, through its points and, closed, back to its first
 const long3 = f => { const P = f.closed && !f.each ? f.p3.concat(f.p3.slice(0, 3)) : f.p3; let l = 0; for (let i = 3; i < P.length; i += 3) l += Math.hypot(P[i] - P[i - 3], P[i + 1] - P[i - 2], P[i + 2] - P[i - 1]); return l; };
+// A strip in space as the Inspector has it: its length, typed from its start, and its angle as the canvas shows it through its eye
+// (eyeOn), typed turning it round its start
+const strip3Of = f => ({
+  get length() { return r3(v3.far(end3(f, 'a3'), end3(f, 'b3'))); }, set length(v) { make3(f); setEnds(f, f.a3, onTheWay(f.a3, f.b3, v)); fitPitch(f); },
+  get angle() { const K = eyeOn(f), d = v3.sub(end3(f, 'b3'), end3(f, 'a3')); return K ? r3(wrap360(Math.atan2(dot3(K.b, d), dot3(K.a, d)) * 180 / Math.PI)) : 0; },
+  set angle(v) { const K = eyeOn(f); if (K) turnBy(f, snapshotGeom(f), K, ...seenAt(K, end3(f, 'a3')), v - this.angle); },
+});
 // Where the selection is in space, how big it is and which way it is turned: in the 3D view all there is to arrange (the
-// canvas's Arrange and Geometry only change the drawing there); on the canvas only for fixtures placed in space. One strip by
-// its two ends and its length, a drawing by its place and turn, anything else, several or a path, by the box around it
+// canvas's Arrange and Geometry are the 2D's, which shows nothing of this). One strip by its two ends and its length, a drawing by
+// its place and turn, anything else, several or a path, by the box around it
 function space3Section(sel) {
-  if (!sel.length || !(in3d() || sel.some(f => has3(f) || placed(f)))) return null;
   const kids = [], one = sel.length === 1 ? sel[0] : null, live = () => { markGeom(); syncInspector(); redrawStage(); };
   const o = { onInput: live, onCommit: () => commit({ lists: false }), step: 1 };
   const xyz = (obj, label, extra, letters = ['X', 'Y', 'Z']) => row(label, ...['x', 'y', 'z'].map((k, q) => numInput(obj, k, Object.assign({ prefix: letters[q], aria: `${label} ${letters[q]}`, fmt: short3 }, o, extra))));
   const three = (get, set) => ({ get x() { return get(0); }, set x(v) { set(0, v); }, get y() { return get(1); }, set y(v) { set(1, v); }, get z() { return get(2); }, set z(v) { set(2, v); } });
   if (one && one.type === 'line') {
-    const end = k => one[k] || (k === 'a3' ? toWorld(one.x1, one.y1) : toWorld(one.x2, one.y2)), at = k => three(q => r3(end(k)[q]), (q, v) => { make3(one); one[k][q] = v; fitPitch(one, k === 'a3' ? 'end' : 'start'); });
-    const S = { get length() { return r3(v3.far(end('a3'), end('b3'))); }, set length(v) { make3(one); setEnds(one, one.a3, onTheWay(one.a3, one.b3, v)); fitPitch(one); } };
-    kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(S, 'length', { ...o, min: 0.1, aria: 'Length in space' })));
+    const at = k => three(q => r3(end3(one, k)[q]), (q, v) => { make3(one); one[k][q] = v; fitPitch(one, k === 'a3' ? 'end' : 'start'); });
+    kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(strip3Of(one), 'length', { ...o, min: 0.1, aria: 'Length in space' })));
   } else if (one && !one.p3) {
     // its position (x, y, z) or its rotation (rx, ry, rz) as X, Y, Z; lying flat it reads where it is drawn, unturned
     const T = keys => three(q => r3(one.t3 ? one.t3[keys[q]] : keys[q] === 'x' || keys[q] === 'y' ? toWorld(...center2(one))[q] : 0), (q, v) => { make3(one); one.t3[keys[q]] = v; });

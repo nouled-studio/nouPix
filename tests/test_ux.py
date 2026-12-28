@@ -131,9 +131,9 @@ try:
     low = ev("""n => { let at = null; const real = ctx.fillText; ctx.fillText = function (t, x, y) { if (t === n) at = [x + ctx.measureText(t).width / 2, y]; return real.apply(this, arguments); }; try { drawView(); } finally { ctx.fillText = real; }
       const s = shown3.list.find(s => s.f.name === n), m = s.n >> 1; return [at[0] - s.sp[2 * m], at[1] - s.sp[2 * m + 1], hold3(cam3(), camM(cam3())).R]; }""", one); check("under its arrows and rings, not over them", abs(low[0]) < 2 and low[1] > low[2], low)
     ev("() => { ui.sel = new Set(project.fixtures.filter(f => f.group === project.groups[0].id).map(f => f.id)); onSelection(); fit3d(); }"); wait(200)
-    floor = "() => { drawView(); return [floor3.size.map(Math.round), floor3.lo.map(Math.round)]; }"
+    floor = "() => { drawView(); return [floor3.y, floor3.step]; }"
     before = ev(floor); ev("() => { const L = selected(); drag3 = { kind: 'move' }; for (const f of L) move3(f, [0, -300, 400]); markGeom(); rebuildGeometry(); }"); during = ev(floor); ev("() => { drag3 = null; }"); after = ev(floor)
-    check("its floor stays as it was while something is dragged, and follows once let go", during == before and after != before, [before, during, after])
+    check("its floor stays where it is while something is dragged and once let go", before == during == after, [before, during, after])
 
     # ---- 6. a scene's button: its name, its ⋯ once pointed at; a message said twice
     ev(RICH); wait(300); ev("() => { ui.dockTab = 'scenes'; renderDock(); }"); wait(100); pg.mouse.move(700, 300); wait(100)

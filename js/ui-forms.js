@@ -128,7 +128,7 @@ function openBox(title, kids, buttons, o = {}) {
     h('div', { class: 'modal' + (o.cls ? ' ' + o.cls : ''), role: o.alert ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-label': o.label || title }, h('header', null, title), body, h('footer', null, btns)));
   D.body.append(bg);
   D.addEventListener('keydown', key, true);
-  const f = o.focus === false ? null : o.focus || main || btns[btns.length - 1];
+  const f = o.focus === false ? null : o.focus || main || btns.filter(b => !b.matches('.danger-t')).pop();   // (never what removes something)
   if (f) { f.focus(); if (f.select) f.select(); }
   return { el: bg, body, close, main };
 }

@@ -347,8 +347,7 @@ function shiftFixture(f, dx, dy) {
 // Turns a fixture by deg degrees (clockwise on the stage) around the point px, py; o is its geometry before.
 // A line or path turns its points; a matrix or an oval its rotation; a circle its start angle (where pixel 1 is).
 function rotateFixture(f, o, px, py, deg) {
-  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg));
-  const P = (x, y) => [r3(px + (x - px) * c - (y - py) * s), r3(py + (x - px) * s + (y - py) * c)];
+  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg)), to = turning(px, py, deg), P = (x, y) => to(x, y).map(r3);
   const turn = a => r3(wrap180(a + deg));
   if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); }
   else if (f.type === 'path') {
@@ -364,15 +363,26 @@ function rotateFixture(f, o, px, py, deg) {
     else f.start = turn(numOr(o.start, 0));
   }
 }
-// Stretches a fixture by sx, sy along the axes of frame F (turned by F.angle), away from the point ax, ay of the
-// frame (from its centre, along its axes); o is its geometry before. Pixel counts stay: the pixels spread out, but a
-// fixture with its pitch locked keeps its spacing and gets more or fewer pixels.
-// A matrix or an oval stretched across its own axes keeps its shape as near as it can (no slanting).
-function scaleFixture(f, o, F, ax, ay, sx, sy) {
+// Stretching by sx, sy along the axes of frame F (turned by F.angle), away from the point ax, ay of the frame (from its
+// centre, along its axes): where a point goes (P), and what a direction or offset becomes (V)
+function stretching(F, ax, ay, sx, sy) {
   const t = rad(F.angle), c = Math.cos(t), s = Math.sin(t);
   const local = (x, y) => [x * c + y * s, -x * s + y * c], world = (u, v) => [u * c - v * s, u * s + v * c];
-  const P = (x, y) => { const [u, v] = local(x - F.cx, y - F.cy), [X, Y] = world(ax + (u - ax) * sx, ay + (v - ay) * sy); return [r3(F.cx + X), r3(F.cy + Y)]; };
-  const V = (x, y) => { const [u, v] = local(x, y); return world(u * sx, v * sy); };   // a direction or offset
+  return {
+    P: (x, y) => { const [u, v] = local(x - F.cx, y - F.cy), [X, Y] = world(ax + (u - ax) * sx, ay + (v - ay) * sy); return [F.cx + X, F.cy + Y]; },
+    V: (x, y) => { const [u, v] = local(x, y); return world(u * sx, v * sy); },
+  };
+}
+// Turning by deg degrees (clockwise on the stage) around the point px, py: where a point goes
+function turning(px, py, deg) {
+  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg));
+  return (x, y) => [px + (x - px) * c - (y - py) * s, py + (x - px) * s + (y - py) * c];
+}
+// Stretches a fixture that way; o is its geometry before. Pixel counts stay: the pixels spread out, but a fixture with its
+// pitch locked keeps its spacing and gets more or fewer pixels. A matrix or an oval stretched across its own axes keeps its
+// shape as near as it can (no slanting).
+function scaleFixture(f, o, F, ax, ay, sx, sy) {
+  const { P: to, V } = stretching(F, ax, ay, sx, sy), P = (x, y) => to(x, y).map(r3);
   const axis = deg => { const [X, Y] = V(Math.cos(rad(deg)), Math.sin(rad(deg))); return [Math.hypot(X, Y), Math.atan2(Y, X) * 180 / Math.PI]; };
   if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); }
   else if (f.type === 'path') {
@@ -413,11 +423,12 @@ function outlinePts(f) {
   for (let i = 0; i < P.length; i += 2) out.push([P[i], P[i + 1]]);
   return out;
 }
-// The frame around fixtures, turned by angle degrees: its centre, its size along its own axes, its angle
-function frameOf(list, angle = 0) {
+// The frame around fixtures (ptsOf: the points of one to go around), turned by angle degrees: its centre, its size along its own
+// axes, its angle
+function frameOf(list, angle = 0, ptsOf = outlinePts) {
   const t = rad(angle), c = Math.cos(t), s = Math.sin(t);
   let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
-  for (const f of list) for (const [x, y] of outlinePts(f)) {
+  for (const f of list) for (const [x, y] of ptsOf(f)) {
     const u = x * c + y * s, v = -x * s + y * c;
     if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
   }

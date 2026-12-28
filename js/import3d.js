@@ -410,7 +410,7 @@ function import3d(name, rows, up, pixelsOf) {
   // as large in space as it is drawn on the canvas
   const { k, at } = sketch3(all), flat = p => at(up(p)), place = p => up(p).map((v, q) => r3((v - mid[q]) * k));
   if (geomDirty) rebuildGeometry();
-  const by = besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }), there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
+  const by = besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }, floorY()), there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
   const made = [], names = new Set(project.fixtures.map(f => f.name)), last = new Map();
   const nameFor = (base, alone) => { let n = last.get(base) || (alone ? 1 : 0), s = alone ? base : `${base} ${++n}`; while (names.has(s)) s = `${base} ${++n}`; last.set(base, n); names.add(s); return s; };
   for (const [r, { strips, dots }] of gives) {

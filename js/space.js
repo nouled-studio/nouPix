@@ -5,7 +5,8 @@
 // space of its own (f.p3: x, y, z, x, y, z…), its pixels spaced evenly along it. A fixture without them lies flat, as drawn, so a
 // project from before is a flat rig. A zone lights the pixels drawn in it, always; its mapping (z.space) says where in its
 // picture each takes its colour: No mapping (the default) where it is drawn, the others where a projector of that kind
-// would put the picture on those pixels in space (mapZones, placesIn). The drawing never moves. Space is in canvas units,
+// would put the picture on those pixels in space (mapZones, placesIn). The drawing never moves. With Flat, which shows the
+// rig as seen from a side, what one does by hand on the canvas is done in space (eyeOf, put2). Space is in canvas units,
 // X to the right, Y up, Z towards the front, the origin at the canvas's middle. Uses util, model and geometry.
 
 const SPACE_MAPS = [
@@ -55,6 +56,8 @@ const has3 = f => (f.type === 'line' ? !!f.a3 : !!f.t3 || !!f.p3);
 
 /* ---------- canvas and space ---------- */
 const toWorld = (x, y, z = 0) => [x - project.settings.compW / 2, project.settings.compH / 2 - y, z];
+// Where a strip starts ('a3') and ends ('b3') in space, lying flat too
+const end3 = (f, k) => f[k] || toWorld(...(k === 'a3' ? [f.x1, f.y1] : [f.x2, f.y2]));
 // The middle of a fixture's 2D drawing, which its place in space moves and turns around
 function center2(f) {
   if (f.type === 'line') return [(f.x1 + f.x2) / 2, (f.y1 + f.y2) / 2];
@@ -72,6 +75,7 @@ function axisM(axis, deg) {
   return rotM(axis === 'x' ? deg : 0, axis === 'y' ? deg : 0, axis === 'z' ? deg : 0);
 }
 const mulM = (A, B) => [0, 1, 2].flatMap(i => [0, 1, 2].map(j => A[3 * i] * B[j] + A[3 * i + 1] * B[3 + j] + A[3 * i + 2] * B[6 + j]));
+const flipM = M => [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]];   // (a turn, back)
 const mulV = (M, v) => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
 function eulerOf(M) {
   const b = Math.asin(clamp(-M[6], -1, 1)), deg = v => r3(v * 180 / Math.PI);
@@ -126,7 +130,7 @@ function resample3(P, closed, n, rev) {
 // A fixture lying flat gets its place in space written down, as it is, before it is moved or turned there
 function make3(f) {
   if (has3(f)) return;
-  if (f.type === 'line') { f.a3 = toWorld(f.x1, f.y1).map(r3); f.b3 = toWorld(f.x2, f.y2).map(r3); return; }
+  if (f.type === 'line') { [f.a3, f.b3] = ['a3', 'b3'].map(k => end3(f, k).map(r3)); return; }
   const [x, y, z] = toWorld(...center2(f));
   f.t3 = { x: r3(x), y: r3(y), z: r3(z), rx: 0, ry: 0, rz: 0 };
 }
@@ -147,6 +151,14 @@ function stay3(f, o) {
   f.t3 = Object.assign({}, o.t3, { x, y, z });
 }
 function layFlat(f) { delete f.a3; delete f.b3; delete f.t3; delete f.p3; }
+// Its place in space as it is now (none, lying flat), and back to that
+const keep3 = f => ({ a3: f.a3 && f.a3.slice(), b3: f.b3 && f.b3.slice(), t3: f.t3 && Object.assign({}, f.t3), p3: f.p3 && f.p3.slice() });
+function back3(f, o) {
+  layFlat(f);
+  if (o.a3) { f.a3 = o.a3.slice(); f.b3 = o.b3.slice(); }
+  if (o.t3) f.t3 = Object.assign({}, o.t3);
+  if (o.p3) f.p3 = o.p3.slice();
+}
 function move3(f, d) {
   make3(f);
   if (f.type === 'line') { f.a3 = f.a3.map((v, q) => r3(v + d[q])); f.b3 = f.b3.map((v, q) => r3(v + d[q])); return; }
@@ -163,9 +175,10 @@ function scale3(f, axis, k, c) {
   f.t3['xyz'[axis]] = to(f.t3['xyz'[axis]]);
 }
 // Turns a fixture by deg degrees about an axis through the point c (right-handed: about Y, X turns towards -Z)
-function turn3(f, axis, deg, c) {
+const turn3 = (f, axis, deg, c) => turnAs3(f, axisM(axis, deg), c);
+function turnAs3(f, M, c) {
   make3(f);
-  const M = axisM(axis, deg), around = p => mulV(M, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]).map((v, q) => r3(v + c[q]));
+  const around = p => mulV(M, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]).map((v, q) => r3(v + c[q]));
   if (f.type === 'line') { f.a3 = around(f.a3); f.b3 = around(f.b3); return; }
   if (f.p3) { const out = []; for (let i = 0; i < f.p3.length; i += 3) out.push(...around(f.p3.slice(i, i + 3))); f.p3 = out; return; }
   const T = f.t3, [x, y, z] = around([T.x, T.y, T.z]), [rx, ry, rz] = eulerOf(mulM(M, rotM(T.rx, T.ry, T.rz)));
@@ -187,6 +200,9 @@ function bounds3(list) {
   if (lo[0] > hi[0]) return null;
   return { lo, hi, c: lo.map((v, q) => (v + hi[q]) / 2), size: hi.map((v, q) => v - lo[q]) };
 }
+
+// How high the floor under a rig is, whose lowest point is low: there, or at the canvas's bottom edge while something lies flat on it
+const groundOf = low => Math.min(low, project.fixtures.some(f => !has3(f)) ? -project.settings.compH / 2 : Infinity);
 
 /* ---------- a zone's mapping: from space to its picture ---------- */
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -212,7 +228,7 @@ function mapZones() {
 }
 // A scene keeps its zone's mapping (sc.space; null: none), never where the fixtures are
 const sameSpace = (a, b) => JSON.stringify(fixSpace(a)) === JSON.stringify(fixSpace(b));
-function setSpaceOf(z, space) { space = fixSpace(space); if (space) z.space = space; else delete z.space; }
+function setSpaceOf(z, space) { space = fixSpace(space); z._held = null; if (space) z.space = space; else delete z.space; }
 // Recalled over a fade (takeSpace), each LED's place in the zone's picture travels from where it was to where that mapping puts it,
 // starting and ending gently: the light glides over the picture, and the fixtures over the 2D. Meanwhile z._go says from where (by
 // fixture), since when on the output's clock and for how long. Cut in, they are there at once, in the 2D too (z._cut, follow2)
@@ -345,6 +361,7 @@ function eachIn(z, f, fn) {
 // colour at the picture's edge
 function spaceMap(z) {
   const S = spaceOf(z), W = project.settings.compW, H = project.settings.compH, map = new Map(), strays = new Set();
+  if (S.map === 'flat') z._eye = { ...waysOf(z), s: 1, x: W / 2, y: H / 2 };   // (with nothing in it: as it is drawn)
   let total = 0, few = 0;
   for (const f of project.fixtures) {
     if (!f._pts) continue;
@@ -364,39 +381,74 @@ function spaceMap(z) {
   if (4 * few > total) strays.clear();   // they are what the zone has: they count
   // each of the zone's pixels (all: the strays too): where it is in space, P[j], and its place in the map, at[i]
   const each = (all, fn) => { for (const [f, at] of map) { const P = f._p3, s = strays.has(f); if (all || !s) for (let i = 0, j = 0; i < at.length; i += 2, j += 3) if (at[i] > -Infinity) fn(P, j, at, i, s); } };
+  // one canvas pixel of margin, so no pixel lands outside the zone
+  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2);
+  if (S.map === 'flat') {
+    // seen straight from a side, as large as fits, in the middle, keeping its proportions
+    if (z._held) z._eye = z._held;
+    else {
+      const { a, b } = z._eye;
+      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+      each(false, (P, j) => { const u = a[0] * P[j] + a[1] * P[j + 1] + a[2] * P[j + 2], v = b[0] * P[j] + b[1] * P[j + 1] + b[2] * P[j + 2]; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; });
+      const s = Math.max(u1 - u0, v1 - v0) < 0.5 ? 1 : Math.min(IW / (u1 - u0), IH / (v1 - v0));   // (a point: as large as it is)
+      z._eye = { a, b, s, x: X + IW / 2 - s * (u0 + u1) / 2, y: Y + IH / 2 - s * (v0 + v1) / 2 };
+    }
+    const { a, b, s, x, y } = z._eye;
+    each(true, (P, j, at, i, stray) => {
+      const u = x + s * (a[0] * P[j] + a[1] * P[j + 1] + a[2] * P[j + 2]), v = y + s * (b[0] * P[j] + b[1] * P[j + 1] + b[2] * P[j + 2]);
+      at[i] = stray ? clamp(u, X, X + IW) : u; at[i + 1] = stray ? clamp(v, Y, Y + IH) : v;
+    });
+    return map;
+  }
+  // round an upright axis: the picture's middle at the front, its two edges meeting at the back, the right way up from outside
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   each(false, (P, j) => { for (let q = 0; q < 3; q++) { const v = P[j + q]; if (v < lo[q]) lo[q] = v; if (v > hi[q]) hi[q] = v; } });
-  const c = lo.map((v, q) => (v + hi[q]) / 2), flat = S.map === 'flat';
-  // spot: where one falls in the picture, u across and v down (set, not given back: thousands of them on each frame of a drag). Flat's
-  // are then fitted into the zone keeping their proportions, the wrapped ones fill it
-  let u = 0, v = 0, spot;
-  if (flat) {
-    const V = viewOf(z), M = S.axis === 'view' ? mulM(axisM('x', V.pitch), axisM('y', -V.yaw)) : null;
-    const [a, b] = M ? [M.slice(0, 3), M.slice(3, 6).map(v => -v)] : S.axis === 'x' ? [[0, 0, -1], [0, -1, 0]] : [[1, 0, 0], S.axis === 'y' ? [0, 0, 1] : [0, -1, 0]];
-    spot = (P, j) => { const x = P[j] - c[0], y = P[j + 1] - c[1], z = P[j + 2] - c[2]; u = a[0] * x + a[1] * y + a[2] * z; v = b[0] * x + b[1] * y + b[2] * z; };
-  } else {
-    // round an upright axis: the picture's middle at the front, its two edges meeting at the back, the right way up from outside
-    const span = hi[1] - lo[1] || 1;
-    spot = (P, j) => {
-      const x = P[j] - c[0], y = P[j + 1] - c[1], z = P[j + 2] - c[2];
-      u = Math.atan2(x, z) / (2 * Math.PI) + 0.5;
-      v = S.map === 'cylinder' ? 1 - (P[j + 1] - lo[1]) / span : Math.acos(clamp(y / (Math.hypot(x, y, z) || 1), -1, 1)) / Math.PI;
-    };
-  }
-  let u0 = 0, u1 = 1, v0 = 0, v1 = 1;
-  if (flat) { u0 = v0 = Infinity; u1 = v1 = -Infinity; each(false, (P, j) => { spot(P, j); if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }); }
-  // one canvas pixel of margin, so no pixel lands outside the zone
-  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), du = u1 - u0 || 1, dv = v1 - v0 || 1, X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2);
-  let fx = 1 / du, fy = 1 / dv, mx = 0, my = 0;
-  if (flat) { const s = Math.min(IW / du, IH / dv); fx = s / IW; fy = s / IH; mx = (1 - du * fx) / 2; my = (1 - dv * fy) / 2; }
+  const c = lo.map((v, q) => (v + hi[q]) / 2), span = hi[1] - lo[1] || 1;
   each(true, (P, j, at, i, stray) => {
-    spot(P, j);
-    let U = (u - u0) * fx + mx, V = (v - v0) * fy + my;
-    if (!flat) U -= Math.floor(U);
+    const x = P[j] - c[0], y = P[j + 1] - c[1], z = P[j + 2] - c[2];
+    let U = Math.atan2(x, z) / (2 * Math.PI) + 0.5, V = S.map === 'cylinder' ? 1 - (P[j + 1] - lo[1]) / span : Math.acos(clamp(y / (Math.hypot(x, y, z) || 1), -1, 1)) / Math.PI;
+    U -= Math.floor(U);
     if (stray) { U = clamp(U, 0, 1); V = clamp(V, 0, 1); }
     at[i] = X + U * IW; at[i + 1] = Y + V * IH;
   });
   return map;
+}
+
+/* ---------- by hand on the canvas, where Flat shows a zone's fixtures ---------- */
+// How it sees them (z._eye, worked out with the zone's map): which ways in space are across and down the canvas (a, b), how large a
+// unit is there (s) and where space's middle falls (x, y). While something is dragged there it stays as it was (z._held), so what is
+// dragged stays under the pointer; the picture is fitted around them again once it is let go
+const eyeOf = z => (z && z.space && z.space.map === 'flat' && z._eye) || null;
+function waysOf(z) {
+  const V = viewOf(z), M = z.space.axis === 'view' ? mulM(axisM('x', V.pitch), axisM('y', -V.yaw)) : null;
+  return M ? { a: M.slice(0, 3), b: M.slice(3, 6).map(v => -v) } : z.space.axis === 'x' ? { a: [0, 0, -1], b: [0, -1, 0] } : { a: [1, 0, 0], b: z.space.axis === 'y' ? [0, 0, 1] : [0, -1, 0] };
+}
+// Where a place in space shows, how far in space so much of the canvas is, and the eye's turn: across, up and towards it
+const seenAt = (K, p) => [K.x + K.s * dot3(K.a, p), K.y + K.s * dot3(K.b, p)];
+const alongEye = (K, dx, dy) => K.a.map((v, q) => (v * dx + K.b[q] * dy) / K.s);
+function eyeM(K) { const up = K.b.map(v => -v); return [...K.a, ...up, ...v3.cross(K.a, up)]; }
+// A fixture (o: as it was) with each of its points where to says on the canvas, as far from the eye as it was: a strip's ends, a
+// path's points, or the middle of a drawing placed there, which is also turned by deg, clockwise as one sees it
+function put2(f, o, K, to, deg = 0) {
+  back3(f, o); make3(f);
+  const go = p => { const [x, y] = seenAt(K, p), [u, v] = to(x, y), d = alongEye(K, u - x, v - y); return p.map((w, q) => r3(w + d[q])); };
+  if (f.type === 'line') { f.a3 = go(f.a3); f.b3 = go(f.b3); return; }
+  if (f.p3) { const P = []; for (let i = 0; i < f.p3.length; i += 3) P.push(...go(f.p3.slice(i, i + 3))); f.p3 = P; return; }
+  const T = f.t3, c = [T.x, T.y, T.z], M = eyeM(K);
+  if (deg) turnAs3(f, mulM(flipM(M), mulM(axisM('z', -deg), M)), c);
+  [T.x, T.y, T.z] = go(c);
+}
+// The same stretched by sx, sy along a frame there, as scaleFixture does to what is drawn: a drawing placed there gets as much
+// longer along its own two ways as those look
+function stretch2(f, o, K, F, ax, ay, sx, sy) {
+  const { P, V } = stretching(F, ax, ay, sx, sy);
+  if (o.type !== 'line' && !o.p3) {
+    const T = o.t3 || { rx: 0, ry: 0, rz: 0 }, R = rotM(T.rx, T.ry, T.rz), angle = o.type === 'matrix' ? numOr(o.rot, 0) : ovalRot(o), [cx, cy] = center2(o);
+    const k = deg => { const way = mulV(R, [Math.cos(rad(deg)), -Math.sin(rad(deg)), 0]), u = dot3(K.a, way), v = dot3(K.b, way), l = Math.hypot(u, v); return l > 0.05 ? Math.hypot(...V(u, v)) / l : 1; };
+    scaleFixture(f, o, { cx, cy, angle }, 0, 0, k(angle), k(angle + 90));
+  }
+  put2(f, o, K, P);
+  fitPitch(f, 'mid');
 }
 
 /* ---------- runs: fixtures end to end on a controller's outputs ---------- */

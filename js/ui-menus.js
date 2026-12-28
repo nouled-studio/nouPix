@@ -251,13 +251,7 @@ function canvasMenu(e, x, y) {
   if (mappingLocked()) return;   // the operator's mapping is locked
   const W = project.settings.compW, H = project.settings.compH;
   const px = clamp(Math.round(snapV(x)), 0, W), py = clamp(Math.round(snapV(y)), 0, H);
-  const add = type => () => {
-    const held = heldAt(px, py);
-    if (held) { placedAsk(held); return; }
-    const f = defaultFixtureAt(type, px, py);
-    f.name = nextName(type);
-    addFixture(f);
-  };
+  const add = type => () => { const held = heldAt(px, py); if (held && !eyeOf(held)) placedAsk(held); else addAt(type, px, py); };
   const z = hitZone(x, y);
   menu(at(e), [
     ['Paste here', () => pasteFromClipboard([px, py]), { key: MOD + 'V' }],
@@ -416,10 +410,7 @@ function addFixtureMenu(anchor) {
   const mk = type => () => {
     const W = project.settings.compW, H = project.settings.compH;
     const { w, h: hh } = PANES[0], [cx, cy] = w ? toC(w / 2, hh / 2) : [W / 2, H / 2];
-    const x = clamp(Math.round(cx), 0, W), y = clamp(Math.round(cy), 0, H);
-    const f = defaultFixtureAt(type, x, y);
-    f.name = nextName(type);
-    addFixture(f);
+    addAt(type, clamp(Math.round(cx), 0, W), clamp(Math.round(cy), 0, H));
   };
   menu(anchor, [['Line / strip', mk('line')], ['Matrix', mk('matrix')], ['Circle / ring', mk('circle')], ['Dot (one big pixel)', mk('dot')], ['Path (draw on stage)', () => setTool('path')]]);
 }
