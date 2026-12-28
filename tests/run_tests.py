@@ -86,6 +86,7 @@ SUITES = [   # name, function, part of --quick
     ("zones", simple("test_zones.py", 8060), True),
     ("e2e", lambda: counted(run(["test_e2e.py"], 900)), True),
     ("fade", last_line("test_fade.py", [], 600, lambda l: l.startswith("PASS")), True),
+    ("fades", simple("test_fades.py", 8371, 150), True),
     ("ui", simple("test_ui.py", 8143, 600), True),
     ("ux", simple("test_ux.py", 8335, 200), True),
     ("robust", simple("test_robust.py", 8144, 1200), True),

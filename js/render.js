@@ -88,10 +88,10 @@ void main() {
     g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true); // textures upright in GL terms, like the canvas that is read back
     g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
-    slots = [[target(), target()], [target(), target()]]; // ping-pong pairs: 0 = a zone's current look, 1 = the look it fades from
-    cur = [0, 0]; area = [[1, 1], [1, 1]];                 // area = the zone size accumulated in each slot
+    slots = [0, 1, 2].map(() => [target(), target()]);      // ping-pong pairs: 0 = a zone's current look, 1 = what it fades from, 2 = one more look of that (fold)
+    cur = [0, 0, 0]; area = [[1, 1], [1, 1], [1, 1]];       // area = the zone size accumulated in each slot
     upload = texture(); uploadA = texture();
-    zones = new Map();                                      // zone id -> { out: its picture, frozen: a copy to fade from }
+    zones = new Map();                                      // zone id -> { out: its picture }
     TW = 1; TH = 1; CW = 0; CH = 0;
     small = null;                                           // a zone's picture made small, for a preview (thumb)
     // Exact sampling needs full float precision in fragment shaders; without it the area is read back instead.
@@ -169,12 +169,13 @@ void main() {
     sampling: () => !!smp,
     // textures match the source canvases (tw × th); the output canvas is the composition (cw × ch)
     resize(tw, th, cw, ch) {
-      if (tw !== TW || th !== TH) { TW = tw; TH = th; for (const pair of slots) for (const t of pair) size(t, tw, th); }
+      TW = tw; TH = th;
       if (cw !== CW || ch !== CH) { CW = canvas.width = cw; CH = canvas.height = ch; }
     },
     clear() { g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, CW, CH); g.clearColor(0, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); },
     begin(slot, w, h) {
       cur[slot] = 0; area[slot] = [w, h];
+      for (const t of slots[slot]) size(t, TW, TH);
       g.bindFramebuffer(g.FRAMEBUFFER, slots[slot][0].fb);
       g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);   // black, and nothing covered yet
     },
@@ -188,24 +189,19 @@ void main() {
       pass(to.fb, 0, 0, w, h, blendP, u => { bindTex(0, from.tex, u.base); bindTex(1, upload, u.top); bindTex(2, uploadA, u.topA); g.uniform1i(u.useA, ai ? 1 : 0); g.uniform2f(u.scale, w / TW, h / TH); g.uniform1f(u.opacity, opacity); g.uniform1i(u.mode, mode); });
       cur[slot] = 1 - cur[slot];
     },
-    // The zone's picture: its current look, crossfaded by t from slot 1 or from its frozen frame (from = null: no fade)
-    zone(z, from, t) {
-      let Z = zones.get(z.id);
-      if (!Z) zones.set(z.id, Z = { out: target(), frozen: null });
-      size(Z.out, z.w, z.h);
-      const b = slots[0][cur[0]].tex, bw = area[0][0] / TW, bh = area[0][1] / TH;
-      const [a, aw, ah] = from === 1 ? [slots[1][cur[1]].tex, area[1][0] / TW, area[1][1] / TH] : from === 'frozen' && Z.frozen ? [Z.frozen, 1, 1] : [b, bw, bh];
-      pass(Z.out.fb, 0, 0, z.w, z.h, mixP, u => { bindTex(0, a, u.a); bindTex(1, b, u.b); g.uniform2f(u.sa, aw, ah); g.uniform2f(u.sb, bw, bh); g.uniform1f(u.t, from == null ? 1 : t); g.uniform1i(u.keepA, 1); g.uniform1f(u.k, 1); });
+    // The look in slot 2 laid over what is in slot 1, by t
+    fold(t) {
+      const a = slots[1][cur[1]], b = slots[2][cur[2]], to = slots[1][1 - cur[1]], [w, h] = area[1];
+      pass(to.fb, 0, 0, w, h, mixP, u => { bindTex(0, a.tex, u.a); bindTex(1, b.tex, u.b); g.uniform2f(u.sa, w / TW, h / TH); g.uniform2f(u.sb, w / TW, h / TH); g.uniform1f(u.t, t); g.uniform1i(u.keepA, 1); g.uniform1f(u.k, 1); });
+      cur[1] = 1 - cur[1];
     },
-    // Keep a copy of the zone's picture, to fade from when a fade is interrupted by another
-    freeze(z) {
-      const Z = zones.get(z.id);
-      if (!Z || !Z.out.w) return false;
-      if (!Z.frozen) Z.frozen = texture();
-      g.bindFramebuffer(g.FRAMEBUFFER, Z.out.fb);
-      g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, Z.frozen);
-      g.copyTexImage2D(g.TEXTURE_2D, 0, g.RGBA, 0, 0, Z.out.w, Z.out.h, 0);
-      return true;
+    // The zone's picture: its current look, crossfaded by t over what it fades from, in slot 1 (t 1: no fade)
+    zone(z, t = 1) {
+      let Z = zones.get(z.id);
+      if (!Z) zones.set(z.id, Z = { out: target() });
+      size(Z.out, z.w, z.h);
+      const [[a, aw, ah], [b, bw, bh]] = [t < 1 ? 1 : 0, 0].map(k => [slots[k][cur[k]].tex, area[k][0] / TW, area[k][1] / TH]);
+      pass(Z.out.fb, 0, 0, z.w, z.h, mixP, u => { bindTex(0, a, u.a); bindTex(1, b, u.b); g.uniform2f(u.sa, aw, ah); g.uniform2f(u.sb, bw, bh); g.uniform1f(u.t, t); g.uniform1i(u.keepA, 1); g.uniform1f(u.k, 1); });
     },
     // Lay the zone's picture onto the output at its place, over what is there, by its opacity; only inside r
     // (composition pixels, y down) when given. The output stays solid.
@@ -294,7 +290,7 @@ void main() {
     prune(ids) {
       for (const [id, Z] of zones) {
         if (ids.has(id)) continue;
-        g.deleteTexture(Z.out.tex); g.deleteFramebuffer(Z.out.fb); if (Z.frozen) g.deleteTexture(Z.frozen);
+        g.deleteTexture(Z.out.tex); g.deleteFramebuffer(Z.out.fb);
         zones.delete(id);
       }
     },
@@ -334,11 +330,22 @@ void main() {
 })();
 
 /* ---------- zones, looks and fades ---------- */
-// Crossfade a zone from what it shows now to whatever its layers become next
+// Crossfade a zone from what it shows now to whatever its layers become next. What goes out keeps moving as it did: its layers as
+// they were, with clocks of their own, following the macros or not, each from as much as it showed (share) down to nothing on its own
+// time (start, dur); what comes in takes the light they leave. So one picked while the fade before is still on its way stops nothing:
+// what was going goes on going, and what was coming goes out from where it had got to
+const LOOKS_OUT = 3;   // how many are drawn going out at once; of more, the one that shows the least goes sooner
+const fadeAt = f => clamp((clockT - f.start) / f.dur, 0, 1), stillOut = o => o.share * (1 - fadeAt(o));
 function startFade(z, dur, scene = null) {
   if (!(dur > 0.01) || !mixer.ok) { z._fade = null; return; }
-  const frozen = !!z._fade && mixer.freeze(z); // a fade is already running: continue from exactly what the zone shows now
-  z._fade = { from: frozen ? null : cloneLayers(z.layers), start: clockT, dur, scene, own: byFixture(z) };   // (own: what it fades from has points of its own)
+  const from = (z._fade ? z._fade.from : []).filter(o => stillOut(o) > 0), now = 1 - from.reduce((a, o) => a + stillOut(o), 0);
+  const within = (o, s) => { if (o.start + o.dur > clockT + s) Object.assign(o, { share: stillOut(o), start: clockT, dur: s }); };
+  for (const o of from) within(o, dur);
+  if (now > 0.004) from.push({ layers: cloneLayers(z.layers), clocks: clocksNow(z.layers), follows: zoneFollows(z), share: now, start: clockT, dur });
+  const SOON = 0.3, least = from.filter(o => o.start + o.dur > clockT + SOON).sort((a, b) => stillOut(a) - stillOut(b));
+  for (const o of least.slice(0, Math.max(0, least.length - LOOKS_OUT))) within(o, SOON);
+  while (from.length > 2 * LOOKS_OUT) from.splice(from.indexOf(from.reduce((a, o) => (stillOut(o) < stillOut(a) ? o : a))), 1);
+  z._fade = { from, start: clockT, dur, scene, own: byFixture(z) };   // (own: what it fades from has points of its own)
 }
 // Change a zone to one of its scenes, crossfading over fade seconds (0 cuts)
 function recallScene(z, sc, fade) {
@@ -372,7 +379,7 @@ function hiddenZone(i) {
 let preview = null; // { layer, canvas }: the Content tab's live picture of the selected layer
 function renderLook(layers, slot, z) {
   mixer.begin(slot, z.w, z.h);
-  const level = zoneFollows(z) ? macrosOf(z).intensity.v : 1;   // the zone's Intensity macro, on scenes
+  const level = (goingOut ? goingOut.follows : zoneFollows(z)) ? macrosOf(z).intensity.v : 1;   // the zone's Intensity macro, on scenes
   for (const L of layers) {
     if (!L.on || !(L.opacity > 0)) continue;
     const src = srcById(L.src), mine = slot === 0 && preview && preview.layer === L, apart = mine && zoneRoom.has(z.id) && src && BY_FIXTURE.has(src.kind);
@@ -385,6 +392,20 @@ function renderLook(layers, slot, z) {
     mixer.layer(slot, c, BLEND_IDX[L.blend] || 0, L.opacity * level, A && (() => (a = A())));
     if (shows && a) previewAlpha(a, z);
   }
+}
+// What a zone fades out (startFade), into slot 1, each as much as it still shows. Gives how much what comes in shows
+function renderOut(from, z) {
+  let sum = 0;
+  try {
+    for (const o of from) {
+      const k = stillOut(o);
+      if (!(k > 0)) continue;
+      goingOut = o; renderLook(o.layers, sum ? 2 : 1, z);
+      if (sum) mixer.fold(k / (sum + k));
+      sum += k;
+    }
+  } finally { goingOut = null; }
+  return 1 - sum;
 }
 // Everything that only shows the picture (the stage, a layer's preview, the source under the mouse, the X-Fader's
 // previews) is drawn on the same output frames, the view frames: every one up to 60 a second (as many as a screen
@@ -425,7 +446,7 @@ function zonePicture(z, w, hh, fresh) {
   const i = project.zones.indexOf(z);
   // (drawn now: a zone the output leaves out, or other layers than it shows, as a scene's own, or its fixtures' dots as large as
   // they go; the next frame draws it again)
-  if (fresh || zoneRoom.has(z.id) || (i >= 0 && hiddenZone(i))) { largeDots(() => renderLook(z.layers, 0, z)); mixer.zone(z, null, 1); }
+  if (fresh || zoneRoom.has(z.id) || (i >= 0 && hiddenZone(i))) { largeDots(() => renderLook(z.layers, 0, z)); mixer.zone(z); }
   return mixer.grab(z, w, hh);
 }
 function renderContent() {
@@ -440,17 +461,14 @@ function renderContent() {
   // a zone mapped from space, or with points of its own: the LEDs take their colours zone by zone, not off the canvas (mixer.leds)
   const byZone = zoneMaps.size > 0 && mixer.leds(project.fixtures.reduce((n, f) => n + f._n, 0), `${geomVersion}.${mapVersion}${lo ? `|${lo.id}|${up.id}` : ''}`, W => zonePoints(W, lo, up));
   zs.forEach((z, i) => {
-    let t = 1;
-    if (z._fade) { t = (clockT - z._fade.start) / z._fade.dur; if (t >= 1) { z._fade = null; syncMedia(); } }
+    if (z._fade && fadeAt(z._fade) >= 1) { z._fade = null; syncMedia(); }
     const show = !hiddenZone(i);
     // Hidden zones are not drawn. The selected one still is while its layer preview is on screen, and while it
     // fades, so a fade interrupted by another scene continues from its current picture; the crossfader's two are
     // always, for their previews and so the one faded out is ready.
     if (!show && !(z === sel && (pv || z._fade)) && !(xf && xf.includes(z))) return;
-    const f = z._fade;
     renderLook(z.layers, 0, z);
-    if (f && f.from) renderLook(f.from, 1, z);
-    mixer.zone(z, f ? (f.from ? 1 : 'frozen') : null, t);
+    mixer.zone(z, z._fade ? renderOut(z._fade.from, z) : 1);
     if (!show) return;
     mixer.composite(z, zoneLevel(z));
     if (byZone) mixer.ledsZone(z, zoneLevel(z));

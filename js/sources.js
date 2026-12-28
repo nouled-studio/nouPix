@@ -176,9 +176,14 @@ function takesWhole(src, inp) {
 // A float called speed that the shader multiplies with TIME (every built-in one does)
 const isSpeedInput = (src, inp, code = sourceCode(src)) => inp.TYPE === 'float' && /^speed$/i.test(inp.NAME) && (!!src.builtin || SPEED_USE.test(code));
 const speedClocks = new Map();   // layer id | source id -> { tau, t }
+// While what a zone fades out from is drawn (renderOut, render.js): its own clocks, as what comes in may be the same effect at another
+// speed, and whether it follows the macros
+let goingOut = null;
+const clocksNow = layers => new Map([...speedClocks].filter(([k]) => layers.some(L => k.startsWith(L.id + '|'))).map(([k, c]) => [k, Object.assign({}, c)]));
 function speedTime(key, rate) {
-  let c = speedClocks.get(key);
-  if (!c) speedClocks.set(key, c = { tau: clockT * rate, t: clockT });
+  const clocks = goingOut ? goingOut.clocks : speedClocks;
+  let c = clocks.get(key);
+  if (!c) clocks.set(key, c = { tau: clockT * rate, t: clockT });
   else { if (clockT > c.t) c.tau += (clockT - c.t) * rate; c.t = clockT; }
   return c.tau;
 }
@@ -189,7 +194,7 @@ function applyParams(rt, L, src) {
   layerTime = null;
   // the macros, on a layer (not on a thumbnail); a control that follows Speed runs at its rate
   // (only on a zone playing a stored scene)
-  const M = macrosOf(drawZone), roles = L.id != null && (drawZone ? zoneFollows(drawZone) : true) && macroRolesOf(src, rt), rate = inp => (roles && roles[inp.NAME] === 'speed' ? M.speed.v : 1);
+  const M = macrosOf(drawZone), roles = L.id != null && (goingOut ? goingOut.follows : drawZone ? zoneFollows(drawZone) : true) && macroRolesOf(src, rt), rate = inp => (roles && roles[inp.NAME] === 'speed' ? M.speed.v : 1);
   // the music's inputs (tempo.js), real on a layer, made up on a thumbnail
   const band = rt.bandIn ? numOr(paramValue(L, src, rt.bandIn), 0) : 0;
   for (const inp of rt.audio || []) { try { rt.R.setValue(inp.NAME, audioInputValue(inp.NAME, L.id == null ? (isfTime ?? clockT) : null, isfTime != null, band)); } catch (e) { /* not used */ } }
@@ -270,7 +275,7 @@ function renderSource(src, L, w, h, z) {
 function syncMedia() {
   loadLibraryMedia();
   const used = new Set();
-  for (const z of project.zones) for (const L of z.layers.concat(z._fade && z._fade.from || [])) if (L.on && L.src) used.add(L.src);
+  for (const z of project.zones) for (const L of z.layers.concat(z._fade ? z._fade.from.flatMap(o => o.layers) : [])) if (L.on && L.src) used.add(L.src);
   ambiUses(used);      // the pictures Ambilights follow play as if shown
   syncDevices(used);   // cameras and video inputs open while shown (videoin.js)
   for (const [id, el] of mediaEls) {
