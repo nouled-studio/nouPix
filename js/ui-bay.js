@@ -274,30 +274,32 @@ function bayWires() {
   let mid = null;
   const links = bayLinks();
   if (bay.sel && !(bay.sel.startsWith('l:') ? links.some(l => l.id === bay.sel) : project.midi.maps.some(w => w.id === bay.sel))) bay.sel = null;
+  // a wire from a dot (which) to what it drives: its two ends, its line, and how that looks; null when it can't be seen
+  const wire = (which, to) => {
+    const ao = $('.bay ' + which, D), end = bayIn(D, to);
+    if (!ao || !end) return null;
+    const a = bayXY(ao, box), b = bayXY(end.el, box);
+    return a.edge && b.edge ? null : { a, b, d: bayCurve(a, b), cls: ['wire', end.folded && 'folded', (a.edge || b.edge) && 'edge'] };
+  };
   // the mappings, in yellow
   for (const w of project.midi.maps) {
-    const ao = $(`.bay [data-out="${CSS.escape(w.key)}"]`, D), end = bayIn(D, w.to);
-    if (!ao || !end) continue;
-    const a = bayXY(ao, box), b = bayXY(end.el, box);
-    if (a.edge && b.edge) continue;
+    const W = wire(`[data-out="${CSS.escape(w.key)}"]`, w.to);
+    if (!W) continue;
     const sel = bay.sel === w.id, lit = sel || bay.hover === w.key || bay.hover === w.to, heat = midiHeat(w);
-    const d = bayCurve(a, b), cls = ['wire', 'p-' + ctlProto(w.key), !ctlEnabled(ctlProto(w.key)) && 'dis', sel && 'sel', lit && 'lit', end.folded && 'folded', (a.edge || b.edge) && 'edge', w.to.startsWith('p:') && 'fx'].filter(Boolean).join(' ');
+    const cls = [...W.cls, 'p-' + ctlProto(w.key), !ctlEnabled(ctlProto(w.key)) && 'dis', sel && 'sel', lit && 'lit', w.to.startsWith('p:') && 'fx'].filter(Boolean).join(' ');
     // while its control moves it glows, and fades out once it stops (no blinking when several move at once)
-    paths.push(`<path class="hit" data-wire="${w.id}" d="${d}"/>${heat ? `<path class="glow" d="${d}" style="opacity:${heat.toFixed(2)}"/>` : ''}<path class="${cls}" d="${d}"/>`);
-    if (sel) mid = { x: a.x, y: a.y, side: 'left' };   // its settings open under the control, clear of what it drives
+    paths.push(`<path class="hit" data-wire="${w.id}" d="${W.d}"/>${heat ? `<path class="glow" d="${W.d}" style="opacity:${heat.toFixed(2)}"/>` : ''}<path class="${cls}" d="${W.d}"/>`);
+    if (sel) mid = { x: W.a.x, y: W.a.y, side: 'left' };   // its settings open under the control, clear of what it drives
   }
   // the macros' links, in blue: for the macro pointed at or clicked, or the effect's control pointed at
   const hm = bayMac(bay.hover), pinned = bay.pin;
   for (const l of links) {
     const sel = bay.sel === l.id;
     if (!(sel || l.mac === hm || l.mac === pinned || bay.hover === l.t)) continue;
-    const ao = $(`.bay [data-mout="${CSS.escape(l.mac)}"]`, D), end = bayIn(D, l.t);
-    if (!ao || !end) continue;
-    const a = bayXY(ao, box), b = bayXY(end.el, box);
-    if (a.edge && b.edge) continue;
-    const d = bayCurve(a, b), cls = ['wire', 'link', sel && 'sel', end.folded && 'folded', (a.edge || b.edge) && 'edge'].filter(Boolean).join(' ');
-    paths.push(`<path class="hit" data-wire="${l.id}" d="${d}"/><path class="${cls}" d="${d}"/>`);
-    if (sel) mid = { x: b.x, y: b.y, side: 'left' };
+    const W = wire(`[data-mout="${CSS.escape(l.mac)}"]`, l.t);
+    if (!W) continue;
+    paths.push(`<path class="hit" data-wire="${l.id}" d="${W.d}"/><path class="${[...W.cls, 'link', sel && 'sel'].filter(Boolean).join(' ')}" d="${W.d}"/>`);
+    if (sel) mid = { x: W.b.x, y: W.b.y, side: 'left' };
   }
   // a wire being drawn: from its dot to the pointer, green over a row it fits
   if (bay.drag) {

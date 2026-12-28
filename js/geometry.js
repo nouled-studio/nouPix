@@ -344,19 +344,20 @@ function shiftFixture(f, dx, dy) {
   for (const k of ['x1', 'y1', 'x2', 'y2', 'cx', 'cy']) if (typeof f[k] === 'number') f[k] = r3(f[k]);
   if (f.type === 'path') f.pts = f.pts.map(r3);
 }
+// A line's ends or a path's points (o: its geometry before) each where to says, and a curve's handles, which are relative, as by says
+function putPoints(f, o, to, by) {
+  const P = (x, y) => to(x, y).map(r3), each2 = (list, fn) => { const out = []; for (let i = 0; i < list.length; i += 2) out.push(...fn(list[i], list[i + 1])); return out; };
+  if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); return; }
+  f.pts = each2(o.pts, P);
+  if (o.ctl) f.ctl = each2(o.ctl, (x, y) => by(x, y).map(r3));
+}
 // Turns a fixture by deg degrees (clockwise on the stage) around the point px, py; o is its geometry before.
 // A line or path turns its points; a matrix or an oval its rotation; a circle its start angle (where pixel 1 is).
 function rotateFixture(f, o, px, py, deg) {
-  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg)), to = turning(px, py, deg), P = (x, y) => to(x, y).map(r3);
-  const turn = a => r3(wrap180(a + deg));
-  if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); }
-  else if (f.type === 'path') {
-    const pts = [];
-    for (let i = 0; i < o.pts.length; i += 2) pts.push(...P(o.pts[i], o.pts[i + 1]));
-    f.pts = pts;
-    if (o.ctl) f.ctl = o.ctl.map((v, i, H) => i % 2 ? r3(H[i - 1] * s + v * c) : r3(v * c - H[i + 1] * s));   // handles are relative
-  } else {
-    [f.cx, f.cy] = P(o.cx, o.cy);
+  const to = turning(px, py, deg), turn = a => r3(wrap180(a + deg));
+  if (f.type === 'line' || f.type === 'path') putPoints(f, o, to, turning(0, 0, deg));
+  else {
+    [f.cx, f.cy] = to(o.cx, o.cy).map(r3);
     if (f.type === 'dot') return;
     if (f.type === 'matrix') f.rot = turn(numOr(o.rot, 0));
     else if (isOval(o)) { const r = turn(numOr(o.rot, 0)); if (r) f.rot = r; else delete f.rot; }
@@ -384,13 +385,8 @@ function turning(px, py, deg) {
 function scaleFixture(f, o, F, ax, ay, sx, sy) {
   const { P: to, V } = stretching(F, ax, ay, sx, sy), P = (x, y) => to(x, y).map(r3);
   const axis = deg => { const [X, Y] = V(Math.cos(rad(deg)), Math.sin(rad(deg))); return [Math.hypot(X, Y), Math.atan2(Y, X) * 180 / Math.PI]; };
-  if (f.type === 'line') { [f.x1, f.y1] = P(o.x1, o.y1); [f.x2, f.y2] = P(o.x2, o.y2); }
-  else if (f.type === 'path') {
-    const pts = [];
-    for (let i = 0; i < o.pts.length; i += 2) pts.push(...P(o.pts[i], o.pts[i + 1]));
-    f.pts = pts;
-    if (o.ctl) { const H = []; for (let i = 0; i < o.ctl.length; i += 2) H.push(...V(o.ctl[i], o.ctl[i + 1]).map(r3)); f.ctl = H; }
-  } else if (f.type === 'dot') [f.cx, f.cy] = P(o.cx, o.cy);   // its light stays the size it is
+  if (f.type === 'line' || f.type === 'path') putPoints(f, o, to, V);
+  else if (f.type === 'dot') [f.cx, f.cy] = P(o.cx, o.cy);   // its light stays the size it is
   else if (f.type === 'matrix') {
     [f.cx, f.cy] = P(o.cx, o.cy);
     const r = numOr(o.rot, 0), [kw, a] = axis(r), [kh] = axis(r + 90);

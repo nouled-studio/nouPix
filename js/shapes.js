@@ -118,3 +118,21 @@ function besideRig({ lo, hi }, y) {
   const gap = Math.max(40, 0.15 * Math.max(hi[0] - lo[0], R.hi[0] - R.lo[0]));
   return [R.hi[0] + gap - lo[0], up, (R.lo[2] + R.hi[2]) / 2 - (lo[2] + hi[2]) / 2].map(r3);
 }
+// Something imported, all its points the right way up: how much larger it gets (k), where each point is drawn on the canvas (at) and
+// where it is in space (place), as large there as it is drawn, beside the rig there already (there, standing on the floor, y; or,
+// with no depth, where it is drawn)
+function settle3(all, y, deep = true) {
+  const { lo, hi } = boxOf3(all), mid = lo.map((v, q) => (v + hi[q]) / 2), { k, at } = sketch3(all), grown = p => p.map((v, q) => (v - mid[q]) * k);
+  if (geomDirty) rebuildGeometry();
+  const by = deep ? besideRig({ lo: grown(lo), hi: grown(hi) }, y) : [0, 0, 0];
+  return { k, at, place: p => grown(p).map(r3), there: p => p.map((v, q) => r3(v + by[q])) };
+}
+// Names for what is imported, none of them there already: its own (alone), or numbered on from the last with that name
+function newNames() {
+  const names = new Set(project.fixtures.map(f => f.name)), last = new Map();
+  return (base, alone) => {
+    let n = last.get(base) || (alone ? 1 : 0), s = alone ? base : `${base} ${++n}`;
+    while (names.has(s)) s = `${base} ${++n}`;
+    last.set(base, n); names.add(s); return s;
+  };
+}

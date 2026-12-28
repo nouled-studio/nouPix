@@ -163,10 +163,18 @@ function back3(f, o) {
   if (o.t3) f.t3 = Object.assign({}, o.t3);
   if (o.p3) f.p3 = o.p3.slice();
 }
+// What a fixture has in space put point by point where fn says: a strip's ends, a path's points; false for a drawing placed there
+function put3(f, fn) {
+  if (f.type === 'line') { f.a3 = fn(f.a3); f.b3 = fn(f.b3); return true; }
+  if (!f.p3) return false;
+  const out = [];
+  for (let i = 0; i < f.p3.length; i += 3) out.push(...fn(f.p3.slice(i, i + 3)));
+  f.p3 = out;
+  return true;
+}
 function move3(f, d) {
   make3(f);
-  if (f.type === 'line') { f.a3 = f.a3.map((v, q) => r3(v + d[q])); f.b3 = f.b3.map((v, q) => r3(v + d[q])); return; }
-  if (f.p3) { f.p3 = f.p3.map((v, i) => r3(v + d[i % 3])); return; }
+  if (put3(f, p => p.map((v, q) => r3(v + d[q])))) return;
   f.t3.x = r3(f.t3.x + d[0]); f.t3.y = r3(f.t3.y + d[1]); f.t3.z = r3(f.t3.z + d[2]);
 }
 // A fixture k times as long along an axis (0 X, 1 Y, 2 Z), what is at c staying there; a dot or a drawing only moves. A strip
@@ -174,8 +182,7 @@ function move3(f, d) {
 function scale3(f, axis, k, c) {
   make3(f);
   const to = v => r3(c + (v - c) * k);
-  if (f.type === 'line') { f.a3[axis] = to(f.a3[axis]); f.b3[axis] = to(f.b3[axis]); fitPitch(f, 'mid'); return; }
-  if (f.p3) { f.p3 = f.p3.map((v, i) => (i % 3 === axis ? to(v) : v)); return; }
+  if (put3(f, p => p.map((v, q) => (q === axis ? to(v) : v)))) { fitPitch(f, 'mid'); return; }
   f.t3['xyz'[axis]] = to(f.t3['xyz'[axis]]);
 }
 // Turns a fixture by deg degrees about an axis through the point c (right-handed: about Y, X turns towards -Z)
@@ -183,8 +190,7 @@ const turn3 = (f, axis, deg, c) => turnAs3(f, axisM(axis, deg), c);
 function turnAs3(f, M, c) {
   make3(f);
   const around = p => mulV(M, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]).map((v, q) => r3(v + c[q]));
-  if (f.type === 'line') { f.a3 = around(f.a3); f.b3 = around(f.b3); return; }
-  if (f.p3) { const out = []; for (let i = 0; i < f.p3.length; i += 3) out.push(...around(f.p3.slice(i, i + 3))); f.p3 = out; return; }
+  if (put3(f, around)) return;
   const T = f.t3, [x, y, z] = around([T.x, T.y, T.z]), [rx, ry, rz] = eulerOf(mulM(M, rotM(T.rx, T.ry, T.rz)));
   Object.assign(T, { x, y, z, rx, ry, rz });
 }
@@ -451,8 +457,7 @@ function eyeM(K) { const up = K.b.map(v => -v); return [...K.a, ...up, ...v3.cro
 function put2(f, o, K, to, deg = 0) {
   back3(f, o); make3(f);
   const go = p => { const [x, y] = seenAt(K, p), [u, v] = to(x, y), d = alongEye(K, u - x, v - y); return p.map((w, q) => r3(w + d[q])); };
-  if (f.type === 'line') { f.a3 = go(f.a3); f.b3 = go(f.b3); return; }
-  if (f.p3) { const P = []; for (let i = 0; i < f.p3.length; i += 3) P.push(...go(f.p3.slice(i, i + 3))); f.p3 = P; return; }
+  if (put3(f, go)) return;
   const T = f.t3, c = [T.x, T.y, T.z], M = eyeM(K);
   if (deg) turnAs3(f, mulM(flipM(M), mulM(axisM('z', -deg), M)), c);
   [T.x, T.y, T.z] = go(c);
@@ -475,20 +480,23 @@ function stretch2(f, o, K, F, ax, ay, sx, sy) {
 // where they meet, on as few outputs as their pixels need (cap: the pixels an output takes) and as even as can be.
 // Walks are tried at random from corner to corner, a run growing while it stays within its share; with that many
 // outputs the first walk that covers everything continuously wins, else one more output is tried, else the one with
-// the fewest jumps. Each step: { f, flip } (flip: the data comes in at its other end). Ends closer than tol are one corner. No
-// fewer runs are looked for than there can be (least): each part joined together takes one, or one for every two of its
-// corners where an odd number of ends meet
+// the fewest jumps and the shortest cables between them (joinRuns). Each step: { f, flip } (flip: the data comes in at its
+// other end). Ends closer than tol are one corner. No fewer runs are looked for than there can be (least): each part joined
+// together takes one, or one for every two of its corners where an odd number of ends meet
 function suggestRuns(list, outs, cap = Infinity, tries = 3000) {
   const P3 = list.map(f => f._p3 || fx3(f, f._pts));
   const ends = P3.map(P => { const n = P.length / 3; return [[P[0], P[1], P[2]], [P[3 * n - 3], P[3 * n - 2], P[3 * n - 1]]]; });
-  const lens = ends.map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])).filter(v => v > 0).sort((a, b) => a - b);
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), mid = P3.map(P => { const k = 3 * (P.length / 6 | 0); return [P[k], P[k + 1], P[k + 2]]; });
+  // how long each is, about; a closed one (a ring, a frame) has both its ends at one place, a pixel apart
+  const long = ends.map(([a, b], i) => dist(a, mid[i]) + dist(mid[i], b)), closed = ends.map(([a, b], i) => dist(a, b) < long[i] * 0.05);
+  const lens = ends.map(([a, b]) => dist(a, b)).filter((v, i) => v > 0 && !closed[i]).sort((a, b) => a - b);
   const tol = Math.max(1, (lens[lens.length >> 1] || 10) * 0.05), corners = [];
   const cornerOf = p => {
-    let k = corners.findIndex(c => Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]) <= tol);
+    let k = corners.findIndex(c => dist(c, p) <= tol);
     if (k < 0) { corners.push(p); k = corners.length - 1; }
     return k;
   };
-  const E = ends.map(([a, b]) => [cornerOf(a), cornerOf(b)]), adj = corners.map(() => []);
+  const E = ends.map(([a, b], i) => { const c = cornerOf(a); return [c, closed[i] ? c : cornerOf(b)]; }), adj = corners.map(() => []);
   E.forEach(([a, b], i) => { adj[a].push(i); if (b !== a) adj[b].push(i); });
   const part = corners.map((_, c) => c), root = c => { while (part[c] !== c) c = part[c] = part[part[c]]; return c; }, ends2 = corners.map(() => 0), odd = new Map();
   for (const [a, b] of E) { ends2[a]++; ends2[b]++; part[root(a)] = root(b); }
@@ -496,43 +504,110 @@ function suggestRuns(list, outs, cap = Infinity, tries = 3000) {
   const least = [...odd.values()].reduce((n, o) => n + Math.max(1, o / 2), 0);
   const m = list.length, px = list.map(f => Math.min(f._n || pixelCount(f), cap)), total = px.reduce((a, v) => a + v, 0);
   const pick = a => a[Math.floor(Math.random() * a.length)];
-  const walk = limit => {
-    const free = new Set(E.map((_, i) => i)), runs = [];
+  // where many meet at one place (a sphere's poles, the top of a cone), the one that comes back beside the last one
+  const beside = (opts, last) => {
+    let to = null, d = long[last] * 0.4;
+    for (const i of opts) { const v = dist(mid[i], mid[last]); if (v < d * 0.99) { d = v; to = i; } }
+    return to === null ? pick(opts) : to;
+  };
+  // (tidy, the first tries: the first of them first, then beside the last; the others at random, as those find the fewest)
+  const walk = (limit, tidy) => {
+    const free = new Set(E.map((_, i) => i)), meet = adj.map(l => l.length), runs = [];
+    let last = -1;
     while (free.size) {
-      const touching = c => adj[c].filter(i => free.has(i));
       // a run starts where fewest free fixtures meet (an open end), else anywhere
       let low = Infinity, starts = [];
-      for (const i of free) for (const c of E[i]) { const d = touching(c).length; if (d < low) { low = d; starts = [c]; } else if (d === low) starts.push(c); }
-      let c = pick(starts), run = [], sum = 0;
+      for (const i of free) for (const c of E[i]) { const d = meet[c]; if (d < low) { low = d; starts = [c]; } else if (d === low) starts.push(c); }
+      let c = tidy ? starts[0] : pick(starts), run = [], sum = 0;
       for (;;) {
-        const opts = touching(c).filter(i => !run.length || sum + px[i] <= limit);
+        const opts = adj[c].filter(i => free.has(i) && (!run.length || sum + px[i] <= limit));
         if (!opts.length) break;
-        const i = pick(opts), flip = E[i][1] === c && E[i][0] !== c;
-        free.delete(i); run.push({ i, flip }); sum += px[i]; c = E[i][flip ? 0 : 1];
+        const i = !tidy ? pick(opts) : last < 0 ? opts[0] : beside(opts, last), flip = E[i][1] === c && E[i][0] !== c;
+        free.delete(i); for (const e of new Set(E[i])) meet[e]--; run.push({ i, flip }); sum += px[i]; c = E[i][flip ? 0 : 1]; last = i;
       }
       runs.push(run);
     }
     return runs;
   };
-  let best = null;
+  const at = E.map(([a, b]) => [corners[a], corners[b]]), join = runs => joinRuns(runs, at, px, Math.max(1, outs), cap), done = J => J.runs.map(r => r.map(s => ({ f: list[s.i], flip: s.flip })));
+  // the ways found with the fewest runs so far; with more runs than outputs a few, each another one, are compared by their cables
+  let ways = [], score = Infinity, same = 0;
+  const seen = new Set(), another = runs => { const k = runs.map(r => { const a = r.map(s => s.i); return (a[0] > a[a.length - 1] ? a.reverse() : a).join(); }).sort().join(' '); return !seen.has(k) && !!seen.add(k); };
+  const shortest = () => done(ways.map(join).reduce((a, b) => (b.cost < a.cost * 0.99 ? b : a)));
   const first = clamp(Math.max(Math.ceil(total / cap), least), 1, Math.max(1, outs)), per = Math.max(200, Math.floor(tries / Math.max(1, outs - first + 1)));
   for (let k = first; k <= Math.max(1, outs) && m; k++) {
     // a run's share: as even as the pixels allow, a little over so the walk can find it, never past what an output takes
     // (a fixture longer than that is a run of its own)
     const limit = Math.min(cap, Math.ceil(total / k * 1.2));
     for (let n = 0; n < per; n++) {
-      const runs = walk(limit), score = Math.max(0, runs.length - outs) * 1e6 + Math.max(0, runs.length - k) * 1e3 + k;
-      if (!best || score < best.score) best = { runs, score };
-      if (runs.length <= Math.max(k, least)) return finish(runs);
+      const runs = walk(limit, n < 20), now = Math.max(0, runs.length - outs) * 1e6 + Math.max(0, runs.length - k) * 1e3 + k;
+      if (now < score) { score = now; ways = []; same = 0; seen.clear(); }
+      if (now === score && ways.length < 10) { if (another(runs)) ways.push(runs); else same++; }
+      if (runs.length > Math.max(k, least)) continue;
+      if (runs.length <= outs) return done(join(runs));
+      if (ways.length >= 10 || same >= 20 || runs.length === m) return shortest();   // (nothing touches: there is only this way)
     }
   }
-  if (!best) return [];
-  return finish(best.runs);
-  // more runs than outputs: the shortest joined onto the outputs with fewest pixels, each join a jump
-  function finish(runs) {
-    runs = runs.slice().sort((a, b) => b.length - a.length);
-    const out = runs.slice(0, Math.max(1, outs)), load = r => r.reduce((a, s) => a + px[s.i], 0);
-    for (const r of runs.slice(Math.max(1, outs))) out.reduce((a, b) => (load(b) < load(a) ? b : a)).push(...r);
-    return out.map(r => r.map(s => ({ f: list[s.i], flip: s.flip })));
+  return ways.length ? shortest() : [];
+}
+// Runs in the order of a cable through all of them, each going on to the nearest end of another (arches, rings or tubes, that
+// don't touch), and that line cut into as many parts as there are outputs: where its cables are longest, so that each part has
+// about as many pixels and none more than an output takes. ends: where each fixture's data comes in and goes out; px: its
+// pixels. With them how much cable is left between them (cost), to choose among several ways. Of two ways within 1% the
+// one in the order given is taken, data coming in at the first one's own beginning
+function joinRuns(runs, ends, px, outs, cap) {
+  const first = r => Math.min(...r.map(s => s.i)), turned = r => r.slice().reverse().map(s => ({ i: s.i, flip: !s.flip }));
+  const R = runs.map(r => (r.length === 1 && r[0].flip ? turned(r) : r)).sort((a, b) => first(a) - first(b)), n = R.length;
+  const P = R.map(r => { const a = r[0], b = r[r.length - 1]; return [ends[a.i][+a.flip], ends[b.i][+!b.flip]]; }), load = R.map(r => r.reduce((a, s) => a + px[s.i], 0));
+  // a line: [which run, 1 when gone through from its end]
+  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), start = ([k, t]) => P[k][t], end = ([k, t]) => P[k][1 - t];
+  const cable = L => L.reduce((a, q, i) => a + (i ? far(end(L[i - 1]), start(q)) : 0), 0), back = L => L.map(([k, t]) => [k, 1 - t]);
+  const nearest = (ks, q) => {
+    const L = [q], rest = ks.filter(k => k !== q[0]);
+    while (rest.length) {
+      const p = end(L[L.length - 1]); let at = 0, turn = 0, d = Infinity;
+      for (let j = 0; j < rest.length; j++) for (let t = 0; t < 2; t++) { const v = far(p, P[rest[j]][t]); if (v < d * 0.99 - 1e-6) { d = v; at = j; turn = t; } }
+      L.push([rest[at], turn]); rest.splice(at, 1);
+    }
+    return L;
+  };
+  // a stretch of it turned round, while that makes its cables shorter
+  const better = L => {
+    const N = L.length, reach = N > 60 ? 30 : N;
+    for (let pass = 0, again = true; again && pass < 30; pass++) {
+      again = false;
+      for (let a = 0; a < N; a++) for (let b = a; b < Math.min(N, a + reach); b++) {
+        const A = a ? end(L[a - 1]) : null, B = b < N - 1 ? start(L[b + 1]) : null;
+        const was = (A ? far(A, start(L[a])) : 0) + (B ? far(end(L[b]), B) : 0), now = (A ? far(A, end(L[b])) : 0) + (B ? far(start(L[a]), B) : 0);
+        if (now < was * 0.99 - 1e-6) { L.splice(a, b - a + 1, ...back(L.slice(a, b + 1).reverse())); again = true; }
+      }
+    }
+    return L;
+  };
+  // the shortest line through some of them, found from a few places: the first one, and the ones furthest along each axis
+  const line = ks => {
+    const tips = ks.length > 300 ? [ks[0]] : ks.length > 12 ? [ks[0], ...[0, 1, 2].flatMap(q => [1, -1].map(w => ks.reduce((m, k) => (P[k][0][q] * w > P[m][0][q] * w ? k : m))))] : ks;
+    let to = null, len = Infinity;
+    for (const k of new Set(tips)) for (const t of [0, 1]) { const L = better(nearest(ks, [k, t])), v = cable(L); if (!to || v < len * 0.99 - 1e-6) { len = v; to = L; } }
+    return to;
+  };
+  let L = line(R.map((_, k) => k));
+  if (L.findIndex(q => q[0] === 0) > (n - 1) / 2) L = back(L.reverse());
+  // cut: best[o][j], the least it costs to have the first j of them on o outputs, and where the last of those begins
+  const K = Math.min(outs, n), mean = load.reduce((a, v) => a + v, 0) / K, gap = L.slice(1).map((q, i) => far(end(L[i]), start(q)));
+  const some = 10 * gap.reduce((a, v) => a + v, 0) / Math.max(1, n - 1) || 1, best = [[0].concat(Array(n).fill(Infinity))], from = [[]];
+  for (let o = 1; o <= K; o++) {
+    best.push(Array(n + 1).fill(Infinity)); from.push([]);
+    for (let j = o; j <= n; j++) for (let i = j - 1, w = 0, sum = 0; i >= o - 1; i--) {
+      sum += load[L[i][0]]; if (i < j - 1) w += gap[i];
+      if (i < j - 1 && sum > mean * 2.5) break;
+      const v = best[o - 1][i] + w + some * ((sum - mean) / mean) ** 2 + Math.max(0, sum - cap) * 1e6 + some * 1e-6 * o * sum;
+      if (v < best[o][j]) { best[o][j] = v; from[o][j] = i; }
+    }
   }
+  // each part by itself again, as its line needn't go on to the next one; the outputs in the order given
+  const out = [], least = G => Math.min(...G.map(q => q[0]));
+  for (let o = K, j = n; o; j = from[o--][j]) { const G = L.slice(from[o][j], j), own = line(G.map(q => q[0]).sort((a, b) => a - b)); out.unshift(cable(own) <= cable(G) * 1.01 + 1e-3 ? own : G); }
+  out.sort((a, b) => least(a) - least(b));
+  return { runs: out.map(G => G.flatMap(([k, t]) => (t ? turned(R[k]) : R[k]))), cost: out.reduce((a, G) => a + cable(G) + Math.max(0, G.reduce((b, q) => b + load[q[0]], 0) - cap) * 1e6, 0) };
 }

@@ -150,14 +150,6 @@ function setOwnCtl(L, srcId, name, on) {
 // Each zone has its own macros (z.macros), which its content follows; All zones' (project.macros) are what the All
 // zones sliders show, and moving one writes it into every zone (setMacro). The set of a zone, or All zones' for none.
 const macrosOf = z => (z && z.macros) || project.macros;
-// The macros of zones that went (deleted, or undone away), by id: an undo that brings one back gives it them, as an
-// undo leaves the macros of the zones that stayed (a few at most are kept)
-const goneMacros = new Map();
-function keepGoneMacros(z) {
-  if (!z || !z.macros) return;
-  goneMacros.delete(z.id); goneMacros.set(z.id, z.macros);
-  if (goneMacros.size > 32) goneMacros.delete(goneMacros.keys().next().value);
-}
 // A scope's set: '' for All zones, or a zone's id
 const macroScopeSet = S => (S ? macrosOf(zoneById(S)) : project.macros);
 // Whether some zone's macro is not where All zones' is (a zone's own moved since): said on All zones' sliders

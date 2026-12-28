@@ -110,11 +110,11 @@ function deleteZone(z) {
   if (!z) return;
   project.zones = project.zones.filter(x => x !== z);
   dropZone(z);
-  keepGoneMacros(z);   // an undo brings it back with its macros where they were
+  keepGoneZone(z);   // an undo brings it back with what plays there and its macros as they were
   if (mixer.ok) mixer.prune(new Set(project.zones.map(x => x.id)));
   if (ui.zone === z.id) { ui.zone = null; ui.layer = null; }
   syncMedia(); commit(); renderRight(); renderSrcList();
-  toast(`${z.name} deleted. Ctrl Z brings it back.`);
+  toast(`${z.name} deleted. ${MOD}Z brings it back.`);
 }
 // The opacity of a zone is its master. Every slider for it (Content tab, Scenes tab, Inspector) stays in step. On the
 // X-Fader's zones it is the most the zone reaches: the fader mixes within it (zoneLevel).
@@ -533,7 +533,7 @@ function removeTimelineAudio(T, A) {
   const el = tlAudios.get(A.id);
   if (el) { el.pause(); el.removeAttribute('src'); tlAudios.delete(A.id); }   // (an undo makes it again)
   if (ui.tlSel === A.id) ui.tlSel = null;
-  tlAudioSync(T, tlPos(), tl.playing && tl.id === T.id);
+  tlAudioSync(T, tlPos(), tlPlaying(T));
   commit({ lists: false }); refreshTimeline();
 }
 // A clip of one of a zone's scenes at a time: as long as there is room before the next clip (8 s at most)

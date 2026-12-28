@@ -488,11 +488,11 @@ function drawHandles3(C, M, H) {
 }
 // What of one fixture is dragged by itself: a strip's ends, the points a path has in space, or, of a drawing placed there, its
 // own handles as on the canvas (a curve's points with their handles, a matrix's corners) and a circle's edge; none when that is
-// seen from its side (n: the way it faces)
+// seen from its side (n: the way it faces), nor on a path of many points, as a ring's or a spiral's, which would only hide it
 function points3(M, f) {
   if (f.type === 'line') return ['a3', 'b3'].map(k => ({ kind: 'end', f, k, p: end3(f, k) }));
   if (f.type === 'dot' || f.each) return [];
-  if (f.p3) return f.p3.length > 300 ? [] : Array.from({ length: f.p3.length / 3 }, (_, i) => ({ kind: 'point', f, i, p: f.p3.slice(3 * i, 3 * i + 3) }));
+  if (f.p3) return f.p3.length > 72 ? [] : Array.from({ length: f.p3.length / 3 }, (_, i) => ({ kind: 'point', f, i, p: f.p3.slice(3 * i, 3 * i + 3) }));
   const T = f.t3, R = T ? rotM(T.rx, T.ry, T.rz) : rotM(0, 0, 0), n = [R[2], R[5], R[8]], t = rad(ovalRot(f)), k = f._n >> (closed3(f) ? 2 : 1);
   if (Math.abs(dot3(n, [M[6], M[7], M[8]])) < 0.12) return [];
   const hs = f.type !== 'circle' ? handlesOf(f).filter(h => !h.rot) : [isOval(f) ? { id: 'r', x: f.cx + f.r * Math.cos(t), y: f.cy + f.r * Math.sin(t) } : { id: 'r', x: f._pts[2 * k], y: f._pts[2 * k + 1] }];
@@ -1029,11 +1029,11 @@ function space3Section(sel) {
   const xyz = (obj, label, extra, letters = ['X', 'Y', 'Z']) => row(label, ...['x', 'y', 'z'].map((k, q) => numInput(obj, k, Object.assign({ prefix: letters[q], aria: `${label} ${letters[q]}`, fmt: short3 }, o, extra))));
   const three = (get, set) => ({ get x() { return get(0); }, set x(v) { set(0, v); }, get y() { return get(1); }, set y(v) { set(1, v); }, get z() { return get(2); }, set z(v) { set(2, v); } });
   if (one && one.type === 'line') {
-    const at = k => three(q => r3(end3(one, k)[q]), (q, v) => { make3(one); one[k][q] = v; fitPitch(one, k === 'a3' ? 'end' : 'start'); });
+    const at = k => three(q => r3(end3(one, k)[q]), (q, v) => { make3(one); one[k][q] = r3(v); fitPitch(one, k === 'a3' ? 'end' : 'start'); });
     kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(strip3Of(one), 'length', { ...o, min: 0.1, aria: 'Length in space' })));
   } else if (one && !one.p3) {
     // its position (x, y, z) or its rotation (rx, ry, rz) as X, Y, Z; lying flat it reads where it is drawn, unturned
-    const T = keys => three(q => r3(one.t3 ? one.t3[keys[q]] : keys[q] === 'x' || keys[q] === 'y' ? toWorld(...center2(one))[q] : 0), (q, v) => { make3(one); one.t3[keys[q]] = v; });
+    const T = keys => three(q => r3(one.t3 ? one.t3[keys[q]] : keys[q] === 'x' || keys[q] === 'y' ? toWorld(...center2(one))[q] : 0), (q, v) => { make3(one); one.t3[keys[q]] = r3(v); });
     kids.push(xyz(T(['x', 'y', 'z']), 'Position'));
     if (one.type !== 'dot') kids.push(xyz(T(['rx', 'ry', 'rz']), 'Rotation °', { min: -180, max: 180 }));   // (a dot turned is the same dot)
   } else {
@@ -1043,7 +1043,7 @@ function space3Section(sel) {
     let was = null;
     const from = () => was || (was = { B: box(), of: list.map(keep3) }), done = { onInput: () => { markGeom(); rebuildGeometry(); syncInspector(); redrawStage(); }, onCommit: () => { was = null; commit({ lists: false }); } };
     if (!sel.every(f => f._p3)) rebuildGeometry();
-    kids.push(xyz(three(q => r3(box().c[q]), (q, v) => { const W = from(), d = Z.slice(); d[q] = v - W.B.c[q]; list.forEach((f, i) => { back3(f, W.of[i]); move3(f, d); }); }), 'Position', done));
+    kids.push(xyz(three(q => r3(box().c[q]), (q, v) => { const W = from(), d = Z.slice(); d[q] = v - W.B.c[q]; list.forEach((f, i) => { back3(f, W.of[i]); move3(f, d); }); }), 'Position', { ...done, min: -MAX_FAR / 2, max: MAX_FAR / 2 }));   // (so all of it stays where a file can say)
     if (sel.every(f => f.type === 'line' || f.type === 'dot' || f.p3)) {
       const size = xyz(three(q => r3(box().size[q]), (q, v) => { const W = from(), s = W.B.size[q]; if (s > 1e-6) list.forEach((f, i) => { back3(f, W.of[i]); scale3(f, q, v / s, q === 1 ? W.B.lo[1] : W.B.c[q]); }); }), 'Size', { ...done, min: 0.1 }, ['W', 'H', 'D']);
       size.querySelectorAll('input').forEach((el, q) => { if (!(box().size[q] > 1e-6)) el.disabled = true; });   // flat that way: nothing to stretch

@@ -131,7 +131,7 @@ function zoneFadeStop(z, dur, level = null) {
 }
 function zoneStopNow(z, level = z._stopping ? z._stopping.level : null) {
   z._stopping = null; z._fade = null; z._by = null;
-  z.layers = []; z.scene = null; Object.assign(autoOf(z), { scene: null, sceneAt: ++moment, by: null, moved: null });
+  z.layers = []; z.scene = null; Object.assign(autoOf(z), { scene: null, sceneAt: ++moment, by: null, moved: null, look: null });
   syncMedia(); refreshScenes(); renderSrcList(); refreshContent(z);
   if (level != null) autoLevel(z, level);
   remoteLiveChanged();

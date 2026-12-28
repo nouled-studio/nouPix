@@ -103,7 +103,7 @@ function midiTarget(t) {
   }
   if (t.startsWith('tlp:')) {
     const T = tlOf(t.slice(4));
-    return T ? { kind: 'trigger', label: T.name + ' · play', get: () => (tl.id === T.id && tl.playing ? 1 : 0), set: () => tlTilePlay(T) } : null;
+    return T ? { kind: 'trigger', label: T.name + ' · play', get: () => (tlPlaying(T) ? 1 : 0), set: () => tlTilePlay(T) } : null;
   }
   const [k, zid, id] = t.split(':'), z = zid ? zoneById(zid) : null;
   if (!z) return null;

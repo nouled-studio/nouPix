@@ -1,7 +1,8 @@
 # The interface behaving the same everywhere: every window over the page (Esc, a click outside, a press inside let go
 # outside, Enter, one over another, the page's keys resting under it), every menu (what deletes last, in red), no text a
 # person can't read (null, undefined, NaN) with devices of every kind, several fixtures' output in the Inspector, the
-# stage's bar and names in the 3D view, its floor still under a drag, a scene's ⋯, a message said twice.
+# stage's bar and names in the 3D view, its floor still under a drag, a scene's ⋯, a message said twice, the same keys in
+# every window nouPix opens, and on the stage no more text than a zone has room for, nor squares on a ring's many points.
 import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME_ARGS, start_bridge, app_error
@@ -110,7 +111,7 @@ try:
     tab('inspector')
     for i in range(ev("project.fixtures.length")): ev("i => { ui.sel = new Set([project.fixtures[i].id]); onSelection(); }", i); look('Inspector, ' + ev("i => project.fixtures[i].name", i))
     ev("() => { ui.sel = new Set(project.fixtures.map(f => f.id)); onSelection(); }"); look('all selected'); tab('settings'); look('Settings')
-    for i in range(ev("project.sources.length")): ev("i => { const z = project.zones[2]; z.layers = [newLayer(project.sources[i].id)]; ui.zoneSel = z.id; ui.rightTab = 'content'; renderRight(); }", i); look('Content, ' + ev("i => project.sources[i].name", i))
+    for i in range(ev("project.sources.length")): ev("i => { const z = project.zones[2]; z.layers = [newLayer(project.sources[i].id)]; ui.zone = z.id; ui.rightTab = 'content'; renderRight(); }", i); look('Content, ' + ev("i => project.sources[i].name", i))
     check("no null, undefined or NaN in any panel: every device, fixture, effect and tab", not seen, seen[:6] or '')
     ev(RICH); wait(300)
 
@@ -144,6 +145,30 @@ try:
     playing = "project.zones.map(z => z.scene)"; was = ev(playing); dots.click(); wait(); check("and opens its menu, the scene not played by it", pg.locator('.menu').count() == 1 and ev(playing) == was); key('Escape')
     said = ev("() => { $$('.toast').forEach(t => t.remove()); toast('Saved.'); toast('Saved.'); toast('Something else.'); return $$('.toast').map(t => t.textContent); }"); check("a message said again takes its own place", said == ['Saved.', 'Something else.'], said)
     check("a message lets the mouse through; one with a button doesn't", ev("() => { const t = $('.toast'), b = toast('Undo it?'); b.append(h('button', { class: 'btn' }, 'Undo')); return [getComputedStyle(t).pointerEvents, getComputedStyle(b).pointerEvents]; }") == ['none', 'auto'])
+
+    # ---- 7. the windows it opens: undo, redo and save in all of them; a field typed in keeps its own undo
+    ev(RICH); wait(300); ev("() => { window.real = [undo, redo, saveProjectFile]; window.did = []; undo = () => did.push('undo'); redo = () => did.push('redo'); saveProjectFile = as => did.push(as ? 'save as' : 'save'); }")
+    bad, all4 = [], ['undo', 'redo', 'redo', 'save', 'save as']
+    for name, opening in [('Control', "openMidiWindow()"), ('Scenes', "openScenesWindow()"), ('Channel monitor', "openMonitor()"), ('Cue lists', "openPanelWindow('cues')"), ('Timeline', "openPanelWindow('timeline')")]:
+        with pg.expect_popup() as p: ev(opening)
+        w = p.value; w.wait_for_timeout(300); ev("() => { did.length = 0; }")
+        for k in ('Control+z', 'Control+Shift+Z', 'Control+y', 'Control+s', 'Control+Shift+S'): w.keyboard.press(k)
+        if ev("did") != all4: bad.append([name, ev("did")])
+        if name == 'Timeline':
+            w.locator('input.tllen, input[type=text], input[type=number]').first.focus(); ev("() => { did.length = 0; }"); w.keyboard.press('Control+z'); w.keyboard.press('Control+s'); typed = ev("did")
+        w.close(); wait(100)
+    check("undo, redo and save work the same in the five windows", not bad, bad or '')
+    check("typing in a field there, its undo is the field's; it saves all the same", typed == ['save'], typed)
+    ev("() => { [undo, redo, saveProjectFile] = real; }")
+
+    # ---- 8. on the stage: a zone's label in the room it has; a ring's points
+    ev("""() => { const p = blankProject('Zones'), z = p.zones[0]; Object.assign(z, { x: 0, y: 100, w: 600, h: 300, name: 'Back' }); p.zones.push(newZone({ name: 'Front', x: 0, y: 100, w: 600, h: 300, through: true }), newZone({ name: 'Dim', x: 700, y: 100, w: 300, h: 300, opacity: 0.5 }));
+      olm.loadProject(JSON.parse(JSON.stringify(p, replacer))); set3dView(false); ui.showZones = true; }"""); wait(200)
+    label = "k => { Object.assign(ui.view, { zoom: k, x: 60, y: 60 }); drawView(); return zoneLabels.map(l => [l.text, l.w <= l.z.w * k + 1]); }"
+    near, less, far = ev(label, 1), ev(label, 0.25), ev(label, 0.12)
+    check("a zone under another says so while it fits, in fewer words, then only its name; a level always", near[0] == ['Backunder Front, showing where it is see-through', True] and less[0] == ['Backunder Front', True] and far[0][0] == 'Back' and [t[2][0] for t in (near, less, far)] == ['Dim50%'] * 3, [near, less, far])
+    pts = ev("() => { set3dView(true); const n = k => { ui.sel.clear(); addShape(k, {}); const f = selected()[0]; return [f.p3.length / 3, points3(camM(cam3()), f).length]; }; return ['rings', 'spiral', 'frames'].map(n); }")
+    check("a ring's or a spiral's many points are no squares over it; a frame's four corners are", pts[0][0] > 24 and pts[0][1] == 0 and pts[1][0] > 24 and pts[1][1] == 0 and pts[2] == [4, 4], pts)
     check("no errors on the page", not errs, errs[:4]); br.close()
 finally:
     bridge.terminate()

@@ -127,7 +127,6 @@ function elmRows(lines, head) {
 
 /* ---------- rows into fixtures ---------- */
 const csvBase = file => file.replace(/\.[^.]+$/, '').trim() || 'Pixels';
-const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const median = v => (v.length ? v.slice().sort((a, b) => a - b)[v.length >> 1] : 0);
 // Runs of pixels one after the other: on their addresses, of one kind, group and controller; broken where the next is
 // far from it (another strip), or where the file says another strip begins; in nouPix's own files (they have a Color
@@ -147,7 +146,7 @@ function csvRuns(data) {
   for (const r of list) {
     const here = open.get(place(r, r.u * 512 + r.ch)) || [], last = run => run[run.length - 1];
     let run = null;
-    for (const g of here.slice(0, 300)) if (g.length < MAX_FX_PIXELS && goesOn(last(g), r) && (!run || dist3(last(g).p, r.p) < dist3(last(run).p, r.p))) run = g;
+    for (const g of here.slice(0, 300)) if (g.length < MAX_FX_PIXELS && goesOn(last(g), r) && (!run || v3.far(last(g).p, r.p) < v3.far(last(run).p, r.p))) run = g;
     if (run) { here.splice(here.indexOf(run), 1); run.push(r); } else runs.push(run = [r]);
     const k = place(r, after(r)), next = open.get(k);
     if (next && r.u != null) next.push(run); else open.set(k, [run]);
@@ -155,7 +154,7 @@ function csvRuns(data) {
   const out = [];
   for (const run of runs) {
     if (run.length < 3 || csvNamed(run)) { out.push(run); continue; }
-    const steps = run.slice(1).map((r, i) => dist3(run[i].p, r.p)), far = Math.max(1e-9, median(steps)) * 2.5, parts = [[run[0]]];
+    const steps = run.slice(1).map((r, i) => v3.far(run[i].p, r.p)), far = Math.max(1e-9, median(steps)) * 2.5, parts = [[run[0]]];
     steps.forEach((d, i) => { if (d > far) parts.push([]); parts[parts.length - 1].push(run[i + 1]); });
     if (run.length / parts.length >= 3) out.push(...parts); else out.push(run);   // points all over: one fixture
   }
@@ -164,10 +163,10 @@ function csvRuns(data) {
 const csvNamed = run => !!run[0].strip || (run.length > 1 && !run[0].sub && !!run[0].order && !!run[0].name && run[0].name === run[1].name);
 // Whether pixels lie evenly along a straight line
 function evenLine(P) {
-  const n = P.length, a = P[0], b = P[n - 1], L = dist3(a, b);
+  const n = P.length, a = P[0], b = P[n - 1], L = v3.far(a, b);
   if (n < 2 || !(L > 0)) return false;
   const tol = L / (n - 1) * 0.05;
-  return P.every((p, i) => dist3(p, a.map((v, q) => v + (b[q] - v) * i / (n - 1))) <= tol);
+  return P.every((p, i) => v3.far(p, a.map((v, q) => v + (b[q] - v) * i / (n - 1))) <= tol);
 }
 
 /* ---------- the window ---------- */
@@ -220,24 +219,17 @@ function importPixels(file, data, runs, split, opt) {
   // rows of several pixels: how far apart those are (a pixel each in a file in pixels, else as their neighbours leave room),
   // which way they lie, and how far they reach
   const side = r => (r.grid ? r.grid[0] : r.n), wide = data.rows.filter(r => r.n > 1).slice(0, 400), turned = r => (opt.up === 'down' ? r.rot : -r.rot);
-  const gap = !data.units || wide.length < 2 ? 1 : median(wide.map(a => Math.min(...wide.filter(b => b !== a).map(b => dist3(a.p, b.p) || Infinity)) / side(a))) || 1;
+  const gap = !data.units || wide.length < 2 ? 1 : median(wide.map(a => Math.min(...wide.filter(b => b !== a).map(b => v3.far(a.p, b.p) || Infinity)) / side(a))) || 1;
   const reach = r => { const [x, y, z] = up(r.p), c = Math.cos(rad(turned(r))), s = Math.sin(rad(turned(r))), [a, b] = (r.grid || [r.n - 1, 0]).map(v => v / 2 * gap); return [[a, b], [a, -b], [-a, b], [-a, -b]].map(([u, v]) => [x + u * c - v * s, y - u * s - v * c, z]); };
   const all = runs.flatMap(run => run.flatMap(r => (r.n > 1 ? reach(r) : [up(r.p)])));
-  const { lo, hi } = boxOf3(all), mid = lo.map((v, q) => (v + hi[q]) / 2), deep = hi[2] - lo[2] > 1e-6 * Math.max(1, hi[0] - lo[0]);
-  // as large in space as it is drawn on the canvas
-  const { k, at } = sketch3(all), flat = r => at(up(r.p)), place = p => up(p).map((v, q) => r3((v - mid[q]) * k));
-  if (geomDirty) rebuildGeometry();
-  const by = deep ? besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }, floorY()) : [0, 0, 0], there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
-  const names = new Set(project.fixtures.map(f => f.name)), groups = new Map(), ctrls = new Map(), made = [], homes = new Set(data.rows.filter(r => r.u != null && r.proto !== 'kinet').map(r => `${r.ip}|${r.proto}`));
-  const last = new Map();   // each name's last number
-  const nameFor = run => {
-    const a = run[0], own = a.name && (a.strip || a.sub || (a.order && !data.by)), base = (own ? a.name : a.name.replace(/[\s_#-]*\d+$/, '')).slice(0, 60) || (a.product || a.group).slice(0, 60) || 'Pixels';
-    let n = last.get(base) || (own ? 1 : 0), s = own ? base : `${base} ${++n}`;
-    while (names.has(s)) s = `${base} ${++n}`;
-    last.set(base, n); names.add(s); return s;
+  const { lo, hi } = boxOf3(all), deep = hi[2] - lo[2] > 1e-6 * Math.max(1, hi[0] - lo[0]), { k, at, place, there } = settle3(all, floorY(), deep), flat = r => at(up(r.p));
+  const groups = new Map(), ctrls = new Map(), made = [], homes = new Set(data.rows.filter(r => r.u != null && r.proto !== 'kinet').map(r => `${r.ip}|${r.proto}`));
+  const named = newNames(), nameFor = run => {
+    const a = run[0], own = !!a.name && !!(a.strip || a.sub || (a.order && !data.by));
+    return named((own ? a.name : a.name.replace(/[\s_#-]*\d+$/, '')).slice(0, 60) || (a.product || a.group).slice(0, 60) || 'Pixels', own);
   };
   runs.forEach(run => {
-    const a = run[0], P = run.map(r => place(r.p)), order = a.order || opt.orders[a.per] || csvOrder(a.per), common = { name: nameFor(run), order, bits: a.bits };
+    const a = run[0], P = run.map(r => place(up(r.p))), order = a.order || opt.orders[a.per] || csvOrder(a.per), common = { name: nameFor(run), order, bits: a.bits };
     let f;
     if (a.n > 1) {
       const [cx, cy] = flat(a), g = gap * k, turn = turned(a);
@@ -295,7 +287,7 @@ function pixelCsv() {
   let unit = Infinity;
   for (const { f, P } of list) {
     const d = [];
-    for (let i = 0; i < f._n; i++) { const p = at(P, i); for (let q = 0; q < 3; q++) lo[q] = Math.min(lo[q], p[q]); if (i && d.length < 500) d.push(dist3(p, at(P, i - 1))); }
+    for (let i = 0; i < f._n; i++) { const p = at(P, i); for (let q = 0; q < 3; q++) lo[q] = Math.min(lo[q], p[q]); if (i && d.length < 500) d.push(v3.far(p, at(P, i - 1))); }
     const m = median(d); if (m > 1e-6) unit = Math.min(unit, m);
   }
   if (!isFinite(unit)) unit = 1;

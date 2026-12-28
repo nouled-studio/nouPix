@@ -63,6 +63,9 @@ function tlPlay(T) {
   tlAudioSync(T, tl.pos, true);
   refreshTimeline(); refreshScenes();
 }
+// Whether this one plays now; and what its button and Space do
+const tlPlaying = T => tl.playing && tl.id === T.id;
+function tlToggle(T) { if (tlPlaying(T)) tlPause(); else tlPlay(T); }
 function tlPause() {
   if (!tl.playing) return;
   tl.pos = tlPos(); tl.playing = false;

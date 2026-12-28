@@ -193,6 +193,13 @@ try:
     check("…a level moved by hand too", b == [sc(0, 1), 0.4] and c == [sc(0, 1), 0.9], [b, c])
     E("goScene(project.zones[0], project.zones[0].scenes[0], true)"); time.sleep(0.5); E("goScene(project.zones[0], project.zones[0].scenes[2], true)"); time.sleep(0.5); E("undo()"); time.sleep(0.2)
     check("…a scene picked by hand is a step of undo, as before", zone(0)[0] == sc(0, 0), zone(0))
+    # (a zone deleted by mistake during the show, or gone with the undo of its being added)
+    E(f"cueGo({U}, {U}.cues[0])"); time.sleep(0.3); a = zone(0); i0 = E("project.zones[0].id"); E("deleteZone(project.zones[0])"); time.sleep(0.2); gone = E("i => !zoneById(i)", i0); E("undo()"); time.sleep(0.2)
+    check("…a zone deleted and undone comes back as the show had it: its scene, its level, still the cues'", gone and a == [sc(0, 1), 0.4] and zone(0) == a and E("project.zones[0]._by") == "cues", [a, zone(0), E("project.zones[0]._by")])
+    # (further back than the scene it plays: it was stored after)
+    new = E("(() => { const z = project.zones[0]; goScene(z, z.scenes[0], true); for (const c of ',;') { project.fixtures[0].name += c; commit(); } z.layers = [newLayer('b-lava')]; storeScene(z); project.cueLists.find(l => l.id === 'u').cues[0].actions[0].scene = z.scene; commit(); return z.scene; })()"); E(f"cueGo({U}, {U}.cues[0])"); time.sleep(0.3)
+    look = lambda: E("[project.zones[0].layers.map(L => L.src).join(), project.zones[0].scene]"); a = look(); b = [(E("undo()"), look())[1] for _ in range(4)]; c = [(E("redo()"), look())[1] for _ in range(4)]
+    check("…undone to before its scene was stored, its content stays, as no scene; redone, the scene again", a == ["b-lava", new] and all(x[0] == "b-lava" for x in b) and b[-1][1] is None and c[-1] == a, [a, b, c]); E("i => deleteScene(project.zones[0], project.zones[0].scenes.find(s => s.id === i))", new)
     E("project.settings.master = 1; renderAll(); project.cueLists.pop(); commit()"); time.sleep(0.2)
 
     # ---------- undo, files

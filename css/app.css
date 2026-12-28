@@ -2021,8 +2021,8 @@ body.panelwin > .dockbody { flex: 1; min-height: 0; overflow: hidden; }
 .m3imp { width: min(560px, calc(100vw - 32px)); }
 .m3imp .mb > p { margin: 2px 0 8px; }
 .shape3 { width: min(400px, calc(100vw - 32px)); }
-.m3pic { display: block; width: 100%; height: 210px; border: 1px solid var(--line2); background: var(--canvas); margin: 6px 0 10px; }
-.m3parts { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 6px; max-height: 240px; overflow: auto; }
+.m3pic { display: block; width: 100%; height: clamp(120px, 26vh, 210px); border: 1px solid var(--line2); background: var(--canvas); margin: 6px 0 10px; }
+.m3parts { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 6px; max-height: max(240px, calc(100vh - 556px)); overflow: auto; }   /* (as tall as the window leaves it: the rest of its own window takes 556) */
 .m3part { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); }
 .m3name { display: flex; flex-direction: column; min-width: 0; }
 .m3name b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

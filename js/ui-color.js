@@ -94,15 +94,19 @@ function openColorPicker(anchor, o) {
   if (!COLOR_MODES.some(([m]) => m === ui.colorMode)) ui.colorMode = 'wheel';
 
   // A change from anywhere: keep both RGB and HSV (hue stays put on greys and black), show it, send it to the layer
+  const show = c => {
+    const sw = anchor.isConnected ? anchor : document.querySelector(`.cswatch[data-cp="${CSS.escape(o.key)}"]`);
+    if (sw && sw._show) sw._show(c);
+    refresh();
+  };
   const apply = () => {
     if (o.link && !keep && o.link.get()) o.link.set(null);   // a colour of its own: no longer the palette's
     o.set([...rgb, alpha]);
-    const sw = anchor.isConnected ? anchor : document.querySelector(`.cswatch[data-cp="${CSS.escape(o.key)}"]`);
-    if (sw && sw._show) sw._show([...rgb, alpha]);
-    refresh();
+    show([...rgb, alpha]);
   };
   const lift = () => { if (solid) { solid = false; alpha = 1; } };
-  const fromRGB = c => { lift(); rgb = c.map(x => clamp(x, 0, 1)); const n = rgbToHsv(...rgb); hsv = [n[1] ? n[0] : hsv[0], n[2] ? n[1] : hsv[1], n[2]]; apply(); };
+  const setRGB = c => { rgb = c.map(x => clamp(x, 0, 1)); const n = rgbToHsv(...rgb); hsv = [n[1] ? n[0] : hsv[0], n[2] ? n[1] : hsv[1], n[2]]; };
+  const fromRGB = c => { lift(); setRGB(c); apply(); };
   const fromHSV = c => { lift(); hsv = [((c[0] % 360) + 360) % 360, clamp(c[1], 0, 1), clamp(c[2], 0, 1)]; rgb = hsvToRgb(...hsv); apply(); };
   const done = () => { o.done(); rememberColor(toHex(rgb)); showRecent(); showPalettes(); };
 
@@ -326,12 +330,8 @@ function openColorPicker(anchor, o) {
   const sync = () => {
     const c = o.get().slice(0, 3);
     if (c.every((x, k) => Math.abs(x - rgb[k]) < 1e-4)) return;
-    rgb = c.map(x => clamp(x, 0, 1));
-    const n = rgbToHsv(...rgb);
-    hsv = [n[1] ? n[0] : hsv[0], n[2] ? n[1] : hsv[1], n[2]];
-    const sw = anchor.isConnected ? anchor : document.querySelector(`.cswatch[data-cp="${CSS.escape(o.key)}"]`);
-    if (sw && sw._show) sw._show(o.get());
-    refresh();
+    setRGB(c);
+    show(o.get());
   };
   colorPop = { key: o.key, pop, sync, close: () => {
     pop.remove(); anchor.classList.remove('open');

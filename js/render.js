@@ -355,7 +355,7 @@ function recallScene(z, sc, fade) {
   z.scene = sc.id; z._stopping = null;
 }
 // The same by itself, not by hand: a playlist's, a cue's or the timeline's (autoOf)
-function autoScene(z, sc, fade) { recallScene(z, sc, fade); Object.assign(autoOf(z), { scene: sc.id, sceneAt: ++moment, by: z._by, moved: null }); }
+function autoScene(z, sc, fade) { recallScene(z, sc, fade); Object.assign(autoOf(z), { scene: sc.id, sceneAt: ++moment, by: z._by, moved: null, look: sc }); }
 // Play a source in a layer of the selected zone (the selected layer by default), crossfading over the transition time
 function loadSource(id, L = selLayer()) {
   const z = selZone();

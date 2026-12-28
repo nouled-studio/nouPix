@@ -2,7 +2,7 @@
 # one works in); the 2D showing each fixture where its zone's mapping puts it (picked there, not moved nor drawn by hand, a window
 # saying why with No mapping as the way out, on their way to a new one, the Zone tool showing the drawing); Wiring on the canvas, between
 # the fixtures and not along a strip; the guide's icon with a guide only; the drawing tools in 3D (a strip joined to another and
-# straight up, a circle, a matrix on the floor, a curve whose plane stays while the view turns, a path, dots, each lit by the
+# straight up, a circle, a matrix on the floor, a curve whose plane stays while the view turns, a path, dots, Esc halfway, each lit by the
 # zone picked); a curve's points, a matrix's corner, a circle's edge and a path's point dragged in 3D; a double-click ending a path.
 import base64, json, math, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -91,6 +91,8 @@ try:
     ev("() => { ui.sel = new Set(['R9']); onSelection(); }"); pg.mouse.click(*on3('R9', 3)); wait(); y0 = ev("fxById('R9').t3.x"); pg.keyboard.press('ArrowRight'); wait(); check("in the 3D it is moved as ever", ev("fxById('R9').t3.x") == y0 + 1 and pg.locator('.modal').count() == 0, [y0, ev("fxById('R9').t3.x")]); ev("undo()"); wait(500)
     pg.mouse.move(700, 300); pg.keyboard.press('z'); wait(600); a = ev("project.fixtures.every(f => shownAt(f) === f._pts)"); pg.keyboard.press('v'); wait(600); check("with the Zone tool, which is about the drawing, each where it is drawn; then back", a and ev(same))
     g = ev("() => { const z = project.zones[0]; ui.zone = z.id; const L = newLayer('b-fxchase'); z.layers.push(L); freshLayout(); const r = project.fixtures.every(f => shownAt(f).every((v, i) => Math.abs(v - spaceMap(z).get(f)[i]) < 0.01)); z.layers.pop(); return r; }"); check("content by fixture moves none of them", g)
+    ev("() => { setSpace({ map: 'flat', axis: 'z' }, addZone({ x: 0, y: 610, w: 30, h: 28 })); }"); wait(700); c = on2('R9', 3); drag(c, (c[0] + 60, c[1] + 40)); b = box(); shut()
+    check("that window lets go of the picture of a Flat zone beside it too", 'Zone 1 has the Cylinder mapping' in b and ev("project.zones.map(z => !!z._held)") == [False, False], [b, ev("project.zones.map(z => !!z._held)")])
 
     # ---- 3b. Wiring on the canvas: where data comes in and the cables from one fixture to the next, no line along a strip
     ev("""() => { olm.loadProject(JSON.parse(JSON.stringify(blankProject('Wires'), replacer))); project.fixtures = [newFixture('line', { id: 'A', x1: 100, y1: 100, x2: 400, y2: 100, pixels: 20 }), newFixture('line', { id: 'B', x1: 500, y1: 200, x2: 800, y2: 200, pixels: 20 }),
@@ -142,6 +144,16 @@ try:
     pg.keyboard.press('d'); n = ev("project.fixtures.length"); pg.mouse.click(*to([-150, 100, 0])); pg.mouse.click(*to([-150, 140, 0])); wait(); a = ev("[project.fixtures.length, ui.tool]"); pg.keyboard.press('Escape'); check("dots one after another", a == [n + 2, 'dot'])
     pg.keyboard.press('l'); pg.mouse.click(*to([0, -100, 0])); wait(); f = last(); check("a click without a drag: a strip of the usual length there", abs(f['a3'][0] - f['b3'][0]) == 200 and abs(f['a3'][1] - f['b3'][1]) < .01, [f['a3'], f['b3']])
     wait(300); check("every one drawn inside the zone picked, and lit by it", ev("project.fixtures.every(f => f._pts.every((v, i) => v >= 0 && v <= (i % 2 ? 640 : 1000)) && f._col.some(v => v > 100))"), ev("project.fixtures.map(f => [f.name, Math.max(...f._col)])"))
+    # Esc, or another tool, while one is being dragged out: it is let go of, there and on the canvas
+    left = []
+    for three, tools in ((True, 'lmc'), (False, 'lmcz')):
+        ev("on => { set3dView(on); fitAll(); }", three); wait(300)
+        for t in tools:
+            for k in ('Escape', 'v'):
+                n = ev("[project.fixtures.length, project.zones.length]"); pg.mouse.move(640, 300); pg.keyboard.press(t); pg.mouse.down(); pg.mouse.move(700, 340, steps=3); pg.keyboard.press(k); pg.mouse.move(740, 380, steps=3); pg.mouse.up(); wait(40)
+                now = ev("[[project.fixtures.length, project.zones.length], ui.tool, !drag && !drag3 && !draft && !draft3 && !zoneDraft]")
+                if now != [n, 'select', True]: left.append([three, t, k, n, now])
+    ev("() => { set3dView(true); fit3d(); }"); wait(300); check("Esc or another tool while one is being drawn: nothing added, in 3D or in 2D", not left, left or '')
     # very far out, or in, each has a number of pixels one can work with
     big = []
     for t in 'mclp':

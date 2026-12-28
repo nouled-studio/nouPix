@@ -321,7 +321,7 @@ function hydrate(p) {
     L.on = L.on !== false;
     return L;
   };
-  const fixScenes = (list, ids = new Set()) => (Array.isArray(list) ? list : []).filter(isObj).map((sc, i) => { const o = Object.assign({ name: 'Scene ' + (i + 1), fade: 2 }, sc, { id: uniqueId(sc.id, ids), layers: (Array.isArray(sc.layers) ? sc.layers : []).map(fixLayer) }); if (tagOf(o.tag)) o.tag = tagOf(o.tag); else delete o.tag; if (!SHOT_RE.test(o.thumb) || o.thumb.length > 400000) delete o.thumb; return o; });   // its colour, if the user gave it one; its picture, if it has one
+  const fixScenes = (list, ids = new Set()) => (Array.isArray(list) ? list : []).filter(isObj).map((sc, i) => { const o = Object.assign({ id: '', name: 'Scene ' + (i + 1), fade: 2 }, sc, { id: uniqueId(sc.id, ids), layers: (Array.isArray(sc.layers) ? sc.layers : []).map(fixLayer) }); if (tagOf(o.tag)) o.tag = tagOf(o.tag); else delete o.tag; if (!SHOT_RE.test(o.thumb) || o.thumb.length > 400000) delete o.thumb; return o; });   // its colour, if the user gave it one; its picture, if it has one
   const zoneIds = new Set();
   out.zones = out.zones.map((zn, i) => {
     const z = Object.assign(newZone({ name: 'Zone ' + (i + 1) }), zn);
@@ -404,12 +404,19 @@ function pushHistory() {
   updateUndoButtons();
   remoteChanged();
 }
+// The zones that went (deleted, or undone away), by id: an undo that brings one back leaves what the show had brought there and its
+// macros as they were then, as it does in the zones that stayed (a few at most are kept)
+const goneZones = new Map();
+function keepGoneZone(z) {
+  goneZones.delete(z.id); goneZones.set(z.id, z);
+  if (goneZones.size > 32) goneZones.delete(goneZones.keys().next().value);
+}
 // Another copy of the project: a step of undo, made at a moment, or a device's
 function restore(s, at = null) {
   const p = hydrate(JSON.parse(s)), pic = o => (o.guide && o.guide.src) || null, was = pic(project);
   if (p.guide && !p.guide.src) p.guide = was || lastGuide ? { ...p.guide, src: was || lastGuide } : null;   // (the steps leave its picture out)
   // Playlists carry on
-  const before = new Map(project.zones.map(z => [z.id, z]));
+  const before = new Map([...goneZones, ...project.zones.map(z => [z.id, z])]);
   for (const z of p.zones) {
     const o = before.get(z.id), q = o && o._play, pl = q && playlistOf(z, q.list);
     if (!pl || !pl.steps.length) continue;
@@ -427,8 +434,8 @@ function restore(s, at = null) {
   // the master and the macros are live controls, as on a desk: an undo, or a device's copy, leaves them where they are
   p.macros = project.macros; p.settings.master = project.settings.master;
   // each zone's too; a zone that goes with this keeps them for when it comes back, one that comes back takes them
-  for (const z of project.zones) if (!p.zones.some(x => x.id === z.id)) keepGoneMacros(z);
-  for (const z of p.zones) { const m = (before.get(z.id) || {}).macros || goneMacros.get(z.id); if (m) z.macros = m; }
+  for (const z of project.zones) if (!p.zones.some(x => x.id === z.id)) keepGoneZone(z);
+  for (const z of p.zones) { const o = before.get(z.id); if (o && o.macros) z.macros = o.macros; }
   const lit = new Map(project.fixtures.map(f => [f.id, f]));   // (the LEDs stay lit until the next frame)
   for (const f of p.fixtures) { const o = lit.get(f.id); if (o) { f._col = o._col; f._disp = o._disp; } }
   project = p;
@@ -452,7 +459,9 @@ function showGoesOn(z, o, at) {
   if (A.sceneAt && (at != null ? A.sceneAt > at : A.scene === o.scene && (A.scene ? z.scene !== o.scene && (!z.scene || o.scenes.some(s => s.id === z.scene)) : !o.layers.length))) {
     const sc = A.scene && z.scenes.find(s => s.id === A.scene);
     if (sc || !A.scene) { z.layers = sc ? cloneLayers(sc.layers) : []; z.scene = A.scene; if (sc) setSpaceOf(z, sc.space); }
-    else if (o.scene === A.scene) { z.layers = o.layers; z.scene = null; setSpaceOf(z, o.space); }   // (a scene that copy doesn't have)
+    // a scene that copy doesn't have (stored later): its content all the same, as no scene
+    else if (o.scene === A.scene) { z.layers = o.layers; z.scene = null; setSpaceOf(z, o.space); }
+    else if (A.look) { z.layers = cloneLayers(A.look.layers); z.scene = null; setSpaceOf(z, A.look.space); }
   }
   // a scene picked by hand, undone: the zone is the show's again
   if (A.scene && z.scene === A.scene && o.scene !== A.scene) { z._by = A.by === 'tl' && !tl.playing ? null : A.by; if (A.by === 'tl') tl.free.delete(z.id); }
@@ -491,7 +500,7 @@ let softOn = false;
 function takeSoft() { if (softOn) { softOn = false; pushHistory(); saveSoon(); renderFxList(); } }
 const takeSoon = debounce(takeSoft, 350), commitSoft = () => { softOn = true; takeSoon(); };
 function loadProject(p, { resetView = true } = {}) {
-  tlForget(); cuesForget();   // (what played was the one open before)
+  tlForget(); cuesForget(); goneZones.clear();   // (what played was the one open before)
   project = hydrate(p);
   ui.selRot = null;
   pruneRuntimes();

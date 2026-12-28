@@ -177,8 +177,9 @@ try:
     sel = op.locator("#rightBody .row:has-text('Source') select").first
     sel.select_option("b-rainbow")
     check("operator: changing a layer's source reaches the main computer", until(host, "olm.project.zones.at(-2).layers.some(L => L.src === 'b-rainbow')"), H("olm.project.zones.at(-2).layers.map(L => L.src)"))
-    O("(() => { const z = olm.project.zones.at(-2); storeScene(z); })()")
+    k = O("(() => { const z = olm.project.zones.at(-2), k = hist.idx; storeScene(z); return k; })()")
     check("operator: storing a scene", until(host, "olm.project.zones.at(-2).scenes.length === 5"))
+    time.sleep(1); check("one step of undo there, also once the main computer's copy is back", O("hist.idx") == k + 1, [k, O("hist.idx")])
     O("(() => { const z = olm.project.zones.at(-2); goScene(z, z.scenes[2]); })()")
     check("operator: playing a scene fades on the main computer", until(host, "(() => { const z = olm.project.zones.at(-2); return z.scene === z.scenes[2].id; })()"))
     rng = op.locator(f"#rightBody input[data-zone-op]").first

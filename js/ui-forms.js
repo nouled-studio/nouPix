@@ -288,6 +288,16 @@ function dressWindow(w, title, cls) {
   watchDoc(d);
   return d;
 }
+// Undo, redo and save in such a window, as in this page: a field typed in keeps its own undo, and a window over it its keys
+function windowKeys(w) {
+  w.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (!(e.ctrlKey || e.metaKey) || (k !== 's' && (typingIn(e.target) || $('.modal-bg', w.document)))) return;
+    if (k === 's') { e.preventDefault(); saveProjectFile(e.shiftKey); }
+    else if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    else if (k === 'y') { e.preventDefault(); redo(); }
+  });
+}
 // An element's children made these: only what comes, goes or moves is touched, the rest keeps its place and its layout. One that
 // comes where another goes takes its place in one step, so what is after it doesn't move meanwhile, nor the list's scroll with it
 function setKids(el, kids) {

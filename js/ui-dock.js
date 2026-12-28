@@ -109,15 +109,13 @@ function openScenesWindow() {
   watchScenes(d);
   midiCapture(d);   // learning picks a scene or a playlist there too
   // the keys that play: 1–9 the selected zone's scenes (Shift cuts), B blackout; and undo, redo, save
+  windowKeys(w);
   w.addEventListener('keydown', e => {
-    if (typingIn(e.target) || $('.modal-bg', d)) return;
-    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), digit = /^Digit([1-9])$/.exec(e.code);
+    if (typingIn(e.target) || $('.modal-bg', d) || e.ctrlKey || e.metaKey) return;
+    const digit = /^Digit([1-9])$/.exec(e.code);
     if (e.key === 'Escape' && midi.learn.on) midiSetLearn(false);
-    else if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
-    else if (mod && k === 'y') { e.preventDefault(); redo(); }
-    else if (mod && k === 's') { e.preventDefault(); saveProjectFile(e.shiftKey); }
-    else if (!mod && digit) { const z = selZone(), sc = z && z.scenes[+digit[1] - 1]; if (sc) goScene(z, sc, e.shiftKey); }
-    else if (!mod && k === 'b') toggleBlackout();
+    else if (digit) { const z = selZone(), sc = z && z.scenes[+digit[1] - 1]; if (sc) goScene(z, sc, e.shiftKey); }
+    else if (e.key.toLowerCase() === 'b') toggleBlackout();
   });
   w.addEventListener('pagehide', () => { if (scenesWin === w) { scenesWin = null; renderDock(); } });
   // With this page minimized or behind another, the browser stops its frames (frameLoop): the Scenes window's own
@@ -157,17 +155,12 @@ function openPanelWindow(k) {
   d.addEventListener('input', rangeInput, true);
   if (k === 'timeline') for (const [on, fn] of [['keydown', tlDeleteKey], ['keydown', tlMarkerKey], ...TL_COPY_KEYS]) d.addEventListener(on, fn, true);
   d.addEventListener('focusout', () => setTimeout(() => { if (k === 'timeline' ? tlPending && !tlDrag : cuesPending) panelRefresh(k); }), true);
+  windowKeys(w);
   w.addEventListener('keydown', e => {
-    if (typingIn(e.target) || $('.modal-bg', d)) return;
-    const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-    if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
-    else if (mod && key === 'y') { e.preventDefault(); redo(); }
-    else if (mod && key === 's') { e.preventDefault(); saveProjectFile(e.shiftKey); }
-    else if (e.code === 'Space' && !e.repeat) {
-      e.preventDefault();
-      if (k === 'cues' && shownCueList()) cueGo(shownCueList());
-      if (k === 'timeline' && shownTimeline()) { const T = shownTimeline(); if (tl.playing && tl.id === T.id) tlPause(); else tlPlay(T); }
-    }
+    if (typingIn(e.target) || $('.modal-bg', d) || e.code !== 'Space' || e.repeat) return;
+    e.preventDefault();
+    if (k === 'cues' && shownCueList()) cueGo(shownCueList());
+    if (k === 'timeline' && shownTimeline()) tlToggle(shownTimeline());
   });
   w.addEventListener('pagehide', () => { if (panelWins[k] === w) { panelWins[k] = null; renderDock(); panelRefresh(k); } });
   // with this page minimized or behind another, its frames stop: the window's own draw the playhead and the progress
@@ -637,7 +630,7 @@ function cueListTile(L) {
 // A timeline's tile: its name, where it is and how long it is; a click plays it from the start (looping if it loops)
 const tShort = t => { t = Math.max(0, Math.floor(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 function timelineTile(T) {
-  const live = tl.id === T.id && tl.playing, loops = T.loop.mode !== 'off';
+  const live = tlPlaying(T), loops = T.loop.mode !== 'off';
   const tile = showTile(T, 'tl', live ? ' live' : '', [h('span', { class: 'nm' }, T.name)],
     [h('span', { class: 'vloop', html: lineIcon(loops ? (T.loop.mode === 'region' ? 'region' : 'loop') : 'once') }),
       h('span', { class: 'vtime' }, tShort(tl.id === T.id ? tlPos() : 0) + ' / ' + tShort(T.length))],
@@ -1406,7 +1399,7 @@ function openMonitor() {
   if (!w) { toast('The Channel monitor could not open: allow pop-up windows for this page.', 'err'); return; }
   monWin = w;
   const d = dressWindow(w, 'Channel monitor · nouPix', 'monwin');
-  w.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } });
+  windowKeys(w);
   w.addEventListener('pagehide', () => { if (monWin === w) monClosed(); });
   monEl = d.body;
   $('#btnMon').classList.add('on');

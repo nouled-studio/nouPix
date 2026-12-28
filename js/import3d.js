@@ -406,24 +406,18 @@ function drawModelPic(cv2, rows, up) {
 function import3d(name, rows, up, pixelsOf) {
   const gives = rows.map(r => [r, rowGives(r)]), all = gives.flatMap(([, g]) => [...g.strips.flatMap(s => s.p), ...g.dots.map(d => d.p)]).map(up);
   if (!all.length) return;
-  const { lo, hi } = boxOf3(all), mid = lo.map((v, q) => (v + hi[q]) / 2);
-  // as large in space as it is drawn on the canvas
-  const { k, at } = sketch3(all), flat = p => at(up(p)), place = p => up(p).map((v, q) => r3((v - mid[q]) * k));
-  if (geomDirty) rebuildGeometry();
-  const by = besideRig({ lo: lo.map((v, q) => (v - mid[q]) * k), hi: hi.map((v, q) => (v - mid[q]) * k) }, floorY()), there = p => p.map((v, q) => r3(v + by[q]));   // (next to a rig there already)
-  const made = [], names = new Set(project.fixtures.map(f => f.name)), last = new Map();
-  const nameFor = (base, alone) => { let n = last.get(base) || (alone ? 1 : 0), s = alone ? base : `${base} ${++n}`; while (names.has(s)) s = `${base} ${++n}`; last.set(base, n); names.add(s); return s; };
+  const to = settle3(all, floorY()), flat = p => to.at(up(p)), there = p => to.there(to.place(up(p))), made = [], nameFor = newNames();
   for (const [r, { strips, dots }] of gives) {
     // each named by its object, numbered where that gives several
     const list = [], from = new Map(), of = x => x.of.slice(0, 40) || 'Part';
     for (const x of [...strips, ...dots]) from.set(of(x), (from.get(of(x)) || 0) + 1);
     for (const s of strips) {
-      const p = s.p.map(place), n = pixelsOf(r, s), name = nameFor(of(s), from.get(of(s)) === 1);
-      if (p.length === 2) { const [x1, y1] = flat(s.p[0]), [x2, y2] = flat(s.p[1]); list.push(newFixture('line', { name, x1, y1, x2, y2, pixels: n, a3: there(p[0]), b3: there(p[1]) })); }
-      else list.push(newFixture('path', { name, pts: s.p.flatMap(flat), closed: !!s.closed, pixels: n, p3: p.flatMap(there) }));
+      const n = pixelsOf(r, s), name = nameFor(of(s), from.get(of(s)) === 1);
+      if (s.p.length === 2) { const [x1, y1] = flat(s.p[0]), [x2, y2] = flat(s.p[1]); list.push(newFixture('line', { name, x1, y1, x2, y2, pixels: n, a3: there(s.p[0]), b3: there(s.p[1]) })); }
+      else list.push(newFixture('path', { name, pts: s.p.flatMap(flat), closed: !!s.closed, pixels: n, p3: s.p.flatMap(there) }));
     }
     for (const d of dots) {
-      const [cx, cy] = flat(d.p), [x, y, z] = there(place(d.p));
+      const [cx, cy] = flat(d.p), [x, y, z] = there(d.p);
       list.push(newFixture('dot', { name: nameFor(of(d), from.get(of(d)) === 1), cx, cy, size: 8, t3: { x, y, z, rx: 0, ry: 0, rz: 0 } }));
     }
     if (list.length > 1) { const g = { id: uid(), name: r.name.slice(0, 40) || 'Part', tag: '', open: false }; project.groups.push(g); list.forEach(f => { f.group = g.id; }); }

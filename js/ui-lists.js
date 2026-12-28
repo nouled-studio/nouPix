@@ -90,7 +90,7 @@ function updateGroupButton() {
   const b = $('#btnGroup'), a = groupAction();
   b.replaceChildren(icon(a === 'ungroup' ? 'ungroup' : 'groupAdd'));
   b.disabled = !a; b.classList.toggle('ready', !!a);
-  b.title = a === 'ungroup' ? 'Ungroup: keep the fixtures, remove the group (Ctrl Shift G)' : a === 'group' ? 'Group the selected fixtures (Ctrl G)' : 'Group: select two or more fixtures (Ctrl G)';
+  b.title = a === 'ungroup' ? `Ungroup: keep the fixtures, remove the group (${MOD}Shift G)` : a === 'group' ? `Group the selected fixtures (${MOD}G)` : `Group: select two or more fixtures (${MOD}G)`;
   b.setAttribute('aria-label', a === 'ungroup' ? 'Ungroup' : 'Group');
 }
 function updateLockButton() {

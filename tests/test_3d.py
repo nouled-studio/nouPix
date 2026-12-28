@@ -312,6 +312,18 @@ try:
     check("In runs uses as few outputs as continuous runs need, not all of them", big[0] == [3, 3, 3, 3, 0, 0, 0, 0] or (sorted(big[0], reverse=True)[:4] and sum(1 for n in big[0] if n) == 4 and big[1] == 0), big)
     ev("(() => { const f = project.fixtures.find(f => f.name === 'Top front'); f.pixels = 900; markGeom(); rebuildGeometry(); suggestRunsOn(ctrlById('C8')); })()"); frame()
     check("a strip longer than an output takes is said so", 'longer than an output takes' in ev("[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')"), ev("[...document.querySelectorAll('.toast')].map(t => t.textContent).slice(-1)"))
+    # what doesn't touch: each on to the nearest one, turned so the cables between are short, and shared out in that order
+    runs = ev("""() => { const made = (id, set, dx = 0) => { const r = shapeStrips(id, set); return shapeFixtures(r.strips, r.set.px, [dx, 0, 0]).map(f => { f._pts = computePoints(f); f._n = f._pts.length / 2; return f; }); };
+      const say = (L, outs, cap) => suggestRuns(L, outs, cap).map(r => r.map(s => (L.indexOf(s.f) + 1) + (s.flip ? "'" : '')).join(' ')), arches = made('arches', { w: 360, h: 330, d: 900, n: 10, px: 90 }), col = n => ({ w: 200, h: 400, n, px: 60 });
+      return { arches: say(arches, 4, 340), mixed: say([9, 2, 5, 0, 7, 1, 8, 3, 6, 4].map(k => arches[k]), 4, 340), alone: say(arches, 16, 680), rings: say(made('rings', { w: 440, h: 380, n: 7, px: 140 }), 4, 340), column: say(made('column', { w: 260, h: 480, n: 16, px: 70 }), 4, 340),
+        sphere: say(made('sphere', { w: 440, n: 18, px: 70 }), 8, 340), cone: say(made('cone', { w: 300, h: 480, n: 12, px: 50 }), 4, 680), apart: say(made('column', col(10)).concat(made('column', col(4), 1500)), 2, 680) }; }""")
+    check("In runs with a tunnel's arches: 1 to 3, 4 to 6, 7 and 8, 9 and 10, from one side to the other and back", runs['arches'] == ["1 2' 3", "4 5' 6", "7 8'", "9 10'"], runs['arches'])
+    names = ['10', '3', '6', '1', '8', '2', '9', '4', '7', '5']; told = [[int(names[int(w.strip("'")) - 1]) for w in r.split()] for r in runs['mixed']]
+    check("the same picked in any order: the ones next to each other together", all(abs(b - a) == 1 for r in told for a, b in zip(r, r[1:])) and sorted(len(r) for r in told) == [2, 2, 3, 3], told)
+    check("with an output for each, one each in their order, none turned", runs['alone'] == [str(k) for k in range(1, 11)], runs['alone'])
+    check("rings, closed: in their order, none turned; a column's strips up and down", runs['rings'] == ['1 2', '3 4', '5 6', '7'] and runs['column'] == ["1 2' 3 4'", "5 6' 7 8'", "9 10' 11 12'", "13 14' 15 16'"], [runs['rings'], runs['column']])
+    check("a sphere's and a cone's, that all meet at one place: each on to the one beside it", runs['sphere'] == ["1 2' 3 4'", "5 6' 7 8'", "9 10' 11 12'", "13 14' 15 16'", "17 18'"] and runs['cone'] == ["1 2' 3 4'", "5 6' 7 8'", "9 10'", "11 12'"], [runs['sphere'], runs['cone']])
+    check("two columns far apart on two outputs: one each, not a cable from one to the other", runs['apart'] == ["1 2' 3 4' 5 6' 7 8' 9 10'", "11 12' 13 14'"], runs['apart'])
     ev("(() => { project.fixtures.find(f => f.name === 'Top front').pixels = 30; project.controllers = project.controllers.filter(c => c.id !== 'C8'); markGeom(); markPatch(); rebuildGeometry(); commit(); })()"); frame()
     ev("(() => { const c = project.controllers[0]; c.chains = [[], [], [], []]; markPatch(); commit(); ui.sel.clear(); onSelection(); })()"); frame()
     order = ['Front right post', 'Bottom front']

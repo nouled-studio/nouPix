@@ -371,8 +371,7 @@ function initUI() {
   init3dUI();
   $('#projName').addEventListener('change', e => { project.name = e.target.value.trim() || 'Untitled'; commit(); });
   $('#btnFile').addEventListener('click', e => projectMenu(e.currentTarget));
-  $('#btnUndo').addEventListener('click', undo);
-  $('#btnRedo').addEventListener('click', redo);
+  for (const [id, what, key, fn] of [['#btnUndo', 'Undo', 'Z', undo], ['#btnRedo', 'Redo', 'Shift Z', redo]]) { $(id).title = `${what} (${MOD}${key})`; $(id).addEventListener('click', fn); }
   $('#btnAddFx').addEventListener('click', e => (shows3() ? shapeMenu : addFixtureMenu)(e.currentTarget));
   initFxListDrop();
   $('#btnImportSvg').addEventListener('click', () => (shows3() ? pickFile3d('.obj,.stl,.gltf,.glb,.dxf,.csv') : $('#fileSvg').click()));
@@ -474,10 +473,9 @@ function toggleBlackout() {
 }
 function onKey(e) {
   const t = e.target;
-  const typing = t && (t.tagName === 'INPUT' && !['checkbox', 'range', 'color'].includes(t.type) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProjectFile(e.shiftKey); return; }
-  if (typing) return;
+  if (typingIn(t)) return;
   if ($('.modal-bg')) return;   // (a window over the page takes its own keys: openBox)
   const k = e.key.toLowerCase();
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -500,7 +498,7 @@ function onKey(e) {
   // Space is GO while a cue list shows and the mouse is off the stage (on it, Space held pans the view)
   if (e.code === 'Space' && !e.repeat && cuesShown() && shownCueList() && !stageEl.matches(':hover')) { e.preventDefault(); cueGo(shownCueList()); return; }
   // and plays or pauses the timeline shown
-  if (e.code === 'Space' && !e.repeat && timelineShown() && shownTimeline() && !stageEl.matches(':hover')) { e.preventDefault(); const T = shownTimeline(); if (tl.playing && tl.id === T.id) tlPause(); else tlPlay(T); return; }
+  if (e.code === 'Space' && !e.repeat && timelineShown() && shownTimeline() && !stageEl.matches(':hover')) { e.preventDefault(); tlToggle(shownTimeline()); return; }
   if (e.code === 'Space') { spaceHeld = true; cv.style.cursor = 'grab'; e.preventDefault(); return; }
   // T taps the tempo
   if (k === 't' && !e.repeat && !e.altKey) { e.preventDefault(); tempoTap(); return; }

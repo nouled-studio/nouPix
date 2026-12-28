@@ -70,9 +70,9 @@ LOOK = r"""() => {
   const diff = window.diffOf = (a, b, at = '') => { if (a === b) return ''; if (typeof a !== typeof b || !a || !b || typeof a !== 'object') return `${at}: ${JSON.stringify(a)} | ${JSON.stringify(b)}`.slice(0, 300); for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = diff(a[k], b[k], at + '.' + k); if (d) return d; } return ''; };
   window.settle = () => { clk.go(1000 / project.settings.fps); tick(); tick(); };   // (the colours come a frame later: the same moment twice)
   window.HOLDS = {
-    'saved and opened, the same project': () => { const a = copy(); return diff(a, JSON.parse(JSON.stringify(hydrate(JSON.parse(JSON.stringify(a))), replacer))); },
+    'saved and opened, the same project, word for word': () => { const a = copy(), s = JSON.stringify(a), t = JSON.stringify(hydrate(JSON.parse(s)), replacer); let i = 0; while (i < s.length && s[i] === t[i]) i++; return diff(a, JSON.parse(t)) || (i < s.length ? `in another order: ${s.slice(Math.max(0, i - 80), i + 60)} | ${t.slice(Math.max(0, i - 20), i + 60)}` : ''); },
     'no number lost': () => { const bad = [], walk = (v, at) => { if (typeof v === 'number') { if (!isFinite(v)) bad.push(at); } else if (v && typeof v === 'object') for (const k of Object.keys(v)) if (k[0] !== '_') walk(v[k], at + '.' + k); }; walk(project, ''); return bad.slice(0, 3).join(); },
-    'each LED somewhere': () => { freshLayout(); const ok = (P, n) => P && P.length === n && P.every(isFinite); return project.fixtures.filter(f => !ok(f._pts, 2 * f._n) || !ok(f._at, 2 * f._n) || (need3() && !ok(f._p3, 3 * f._n))).map(f => f.name).slice(0, 3).join(); },
+    'each LED somewhere': () => { freshLayout(); const ok = (P, n) => P && P.length === n && P.every(isFinite), used = f => shows3() || project.zones.some(z => mapped(z) && placesIn(z, f) !== NO_PLACES); return project.fixtures.filter(f => !ok(f._pts, 2 * f._n) || !ok(f._at, 2 * f._n) || ((f._p3 || used(f)) && !ok(f._p3, 3 * f._n))).map(f => f.name).slice(0, 3).join(); },
   };
   // the light, the places and the addresses, against the same project opened afresh by the same clock (fades let end first)
   const lights = () => { freshLayout(); ensurePatch(); sizeContent(); renderContent(); renderContent(); buildOutput(); return project.fixtures.map(f => [f.name, Array.from(f._col), Array.from(f._at, v => Math.round(v * 100) / 100), f._patch ? [f._patch.first, f._patch.last, f._patch.overflow] : null]); };
@@ -121,7 +121,7 @@ try:
             if i % 8 == 7: look('the light, the places and the addresses as opened afresh', ev("afresh()"))
             if i % 40 == 39: look('what is drawn as with nothing kept', ' '.join(filter(None, (ev("v => drawn(v)", v) for v in (False, 'both', True)))))
         n, back = ev("andBack()"); look('undone and redone, each step as it was', back); look('no errors on the page', errs[:2])
-        for name in ('nothing thrown', 'saved and opened, the same project', 'no number lost', 'each LED somewhere', 'the light, the places and the addresses as opened afresh', 'what is drawn as with nothing kept', 'undone and redone, each step as it was', 'no errors on the page'):
+        for name in ('nothing thrown', 'saved and opened, the same project, word for word', 'no number lost', 'each LED somewhere', 'the light, the places and the addresses as opened afresh', 'what is drawn as with nothing kept', 'undone and redone, each step as it was', 'no errors on the page'):
             check(f"{STEPS} things at random (seed {seed}, {n} steps of undo): {name}", name not in found, found.get(name))
     br.close()
 finally:

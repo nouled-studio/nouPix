@@ -67,14 +67,16 @@ function sizePane() {
   // While a panel is dragged the canvas keeps its size, as large as the stage has been (the part past the stage is
   // cut off): a new size every step of the drag means a new canvas each time, which stalls the output
   if (stageHeld) { w = Math.max(w, cv.width); hh = Math.max(hh, cv.height); }
+  sizeCanvas(w, hh);
+  if (stageHeld) { cv.style.width = w / DPR + 'px'; cv.style.height = hh / DPR + 'px'; }
+}
+// A new size clears the canvas, and the next drawing may be a few frames away (it waits for the output's time): the last
+// picture is put back meanwhile, where it was, so the stage doesn't flash empty while a panel is resized
+function sizeCanvas(w, hh) {
   if (cv.width === w && cv.height === hh) return;
-  // A new size clears the canvas, and the next drawing may be a few frames away (it waits for the output's
-  // time): the last picture is put back meanwhile, where it was, so the stage doesn't flash empty while a
-  // panel is resized
   const old = cv.width > 1 && cv.height > 1 && SC ? stageCopy() : null;
   cv.width = w; cv.height = hh;
-  if (stageHeld) { cv.style.width = w / DPR + 'px'; cv.style.height = hh / DPR + 'px'; }
-  if (old && SC) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = SC.out; ctx.fillRect(0, 0, w, hh); ctx.drawImage(old, 0, 0); }
+  if (old) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = SC.out; ctx.fillRect(0, 0, w, hh); ctx.drawImage(old, 0, 0); }
 }
 // Holding the canvas's size while a panel is dragged: from the start it is as tall as the window, so the drag
 // needn't make it bigger; when the drag ends it takes the stage's size again
@@ -85,12 +87,8 @@ function holdStage(on, across) {
   for (const p of panesShown()) inPane(p, () => {
     if (!on) { cv.style.width = cv.style.height = ''; return; }
     // as tall as the window while the bottom panel's edge is dragged; as wide as it while the scenes' column's is
-    const old = cv.width > 1 && cv.height > 1 && SC ? stageCopy() : null;
     const w = Math.max(cv.width, Math.round((across ? innerWidth : VW) * DPR)), hh = Math.max(cv.height, Math.round((across ? VH : innerHeight) * DPR));
-    if (w !== cv.width || hh !== cv.height) {
-      cv.width = w; cv.height = hh;
-      if (old) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = SC.out; ctx.fillRect(0, 0, w, hh); ctx.drawImage(old, 0, 0); }
-    }
+    sizeCanvas(w, hh);
     cv.style.width = w / DPR + 'px'; cv.style.height = hh / DPR + 'px';
   });
   if (!on) resizeView();
@@ -982,10 +980,13 @@ function drawZones() {
     ctx.globalAlpha = editing ? 1 : 0.8;
     ctx.strokeRect(Math.round(sx) + 0.5, Math.round(sy) + 0.5, Math.max(1, Math.round(z.w * zm) - 1), Math.max(1, Math.round(z.h * zm) - 1));
     ctx.setLineDash([]); ctx.globalAlpha = 1;
-    // label: name, its mapping when it is one from space, and what covers it or its opacity
-    const over = zoneAbove(i), state = over ? (over.through ? `under ${over.name}, showing where it is see-through` : `under ${over.name} ${pct(zoneLevel(over))}`) : zoneLevel(z) < 1 ? pct(zoneLevel(z)) : '', extra = [mapped(z) && spaceMapOf(spaceOf(z).map).name, state].filter(Boolean).join(' · ');
+    // label: name, its mapping when it is one from space, and what covers it or its opacity; in few words, or none, where the zone
+    // shows too small for them, so it doesn't run over the names and lights beside it
+    const over = zoneAbove(i), says = over ? (over.through ? [`under ${over.name}, showing where it is see-through`, `under ${over.name}`, ''] : [`under ${over.name} ${pct(zoneLevel(over))}`, '']) : [zoneLevel(z) < 1 ? pct(zoneLevel(z)) : ''];
     ctx.font = '600 11px ' + FONT_UI; const nw = ctx.measureText(z.name).width;
-    ctx.font = '400 11px ' + FONT_UI; const ew = extra ? ctx.measureText(extra).width + 6 : 0;
+    ctx.font = '400 11px ' + FONT_UI;
+    const wide = t => (t ? ctx.measureText(t).width + 6 : 0), texts = says.map(s => [mapped(z) && spaceMapOf(spaceOf(z).map).name, s].filter(Boolean).join(' · '));
+    const extra = texts.find(t => nw + wide(t) + 14 <= z.w * zm) ?? texts[texts.length - 1], ew = wide(extra);
     const lx = Math.round(sx), ly = z.y * zm >= 22 ? Math.round(sy) - 21 : Math.round(sy) + 5, lw = Math.round(nw + ew + 14);
     ctx.fillStyle = withAlpha(SC.bg1, 0.85); ctx.fillRect(lx, ly, lw, 18);
     ctx.strokeStyle = on ? SC.sel : z.tag || SC.muted; ctx.lineWidth = 1; ctx.strokeRect(lx + 0.5, ly + 0.5, lw - 1, 17);
@@ -1083,11 +1084,8 @@ function selCursor(hd) {
   return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][k];
 }
 function hitHandle(sx, sy) {
-  if (!drag) for (const hd of selHandles().reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
-  const sel = selected();
-  if (sel.length !== 1 || sel[0].locked) return null;
-  for (const hd of handles2(sel[0]).reverse()) { const [hx, hy] = toS(hd.x, hd.y); if (Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7) return hd; }
-  return null;
+  const near = hd => { const [hx, hy] = toS(hd.x, hd.y); return Math.abs(hx - sx) <= 7 && Math.abs(hy - sy) <= 7; }, sel = selected();
+  return (!drag && selHandles().reverse().find(near)) || (sel.length === 1 && !sel[0].locked && handles2(sel[0]).reverse().find(near)) || null;
 }
 // (first: the fixture under the pointer, of several whose LEDs show at one place)
 function hoverPixel(x, y, first = null) {
@@ -1328,7 +1326,7 @@ function stageMove(e) {
     return;
   }
   if (drag.kind === 'move') {
-    if (drag.held) { if (Math.hypot(sx - drag.sx, sy - drag.sy) > 6) { const z = placedBy(drag.held); drag = null; placedAsk(z); } return; }
+    if (drag.held) { if (Math.hypot(sx - drag.sx, sy - drag.sy) > 6) { const z = placedBy(drag.held); drag = null; freeEyes(); placedAsk(z); } return; }
     let dx = x - drag.x0, dy = y - drag.y0;
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
     dx = snapV(dx, e); dy = snapV(dy, e);
@@ -1467,6 +1465,9 @@ function setTool(t) {
   if (mappingLocked()) t = 'select';
   if (t === 'zone' && !shows2()) set3dView(false);   // (zones are drawn in 2D)
   if (pathDraft && t !== ui.tool) { if (pathDraft.pts.length >= 4) pathFromDraft(); else pathDraft = null; }
+  // what is being dragged out with the tool before (Esc, or another one, meanwhile) is let go of
+  if (drag && (drag.kind === 'create' || drag.kind === 'zoneNew')) drag = draft = zoneDraft = null;
+  if (drag3 && drag3.kind === 'draw') drag3 = null;
   ui.tool = t;
   drawRest3();
   $$('#rail button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));

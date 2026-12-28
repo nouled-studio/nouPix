@@ -73,7 +73,7 @@ function renderTimeline(body) {
       h('button', { type: 'button', class: 'btn primary', onclick: () => addTimeline() }, '+ New timeline')));
     return;
   }
-  const mine = tl.id === T.id, playing = mine && tl.playing;
+  const mine = tl.id === T.id, playing = tlPlaying(T);
   const fileIn = h('input', { type: 'file', accept: 'audio/*', hidden: true, onchange: e => { const f = e.target.files[0]; if (f) addTimelineAudio(T, f, T.audios.length && mine ? tlPos() : 0); } });
   // the bar: buttons without boxes, in groups (transport, loop, grid, snap; zoom, fit, marker, audio)
   const setLoop = v => { T.loop.mode = v; commit({ lists: false }); refreshTimeline(); };
@@ -81,7 +81,7 @@ function renderTimeline(body) {
   const sep = () => h('span', { class: 'gsep' });
   panel.append(h('div', { class: 'tlbar' },
     h('button', { type: 'button', class: 'gbtn tlplay' + (playing ? ' on' : ''), 'aria-label': playing ? 'Pause' : 'Play', title: (playing ? 'Pause' : 'Play') + ' (Space, with the mouse off the stage)',
-      onclick: () => (playing ? tlPause() : tlPlay(T)), html: lineIcon(playing ? 'pause' : 'play') }),
+      onclick: () => tlToggle(T), html: lineIcon(playing ? 'pause' : 'play') }),
     h('button', { type: 'button', class: 'gbtn tlplay', 'aria-label': 'Stop', title: 'Stop: back to the start (of the loop)', onclick: () => tlStop(T), html: lineIcon('stop') }),
     h('span', { class: 'tltime mono', 'data-tl-time': '' }, fmtTime(mine ? tlPos() : 0)),
     // its length, typed (1:30 or 90), and set to the end of what is on it
@@ -208,7 +208,7 @@ function tlTracks(T, mine) {
           : '<svg viewBox="0 0 16 16" width="12" height="12"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/><path d="M11 5.5a3.5 3.5 0 010 5M12.5 3.5a6 6 0 010 9" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>',
         onclick: () => tlAudioMute(T, A) }),
       h('input', { type: 'range', class: 'tlvolr', min: 0, max: 1, step: 0.01, value: numOr(A.vol, 1), 'aria-label': 'Volume of ' + A.name, title: 'Volume (its keys, on its waveform, go up to this)',
-        oninput: e => { A.vol = +e.target.value; tlAudioSync(T, tlPos(), tl.playing && tl.id === T.id, false); }, onchange: () => commit({ lists: false }) })) : null;
+        oninput: e => { A.vol = +e.target.value; tlAudioSync(T, tlPos(), tlPlaying(T), false); }, onchange: () => commit({ lists: false }) })) : null;
     const label = h('div', { class: 'tllabel tlalabel' }, h('span', { class: 'tlz', title: A ? A.name : '' }, fold ? '' : A ? A.name.replace(/\.[a-z0-9]+$/i, '') : 'No audio'), volBox);
     if (A) onRightClick(label, e => audioMenu(e, T, A));
     grid.append(h('div', { class: 'tlrow' + (fold ? ' afold' : A ? '' : ' anone') + (i ? ' sub' : '') }, label, alane));
@@ -461,7 +461,7 @@ function audioEl(T, A) {
 }
 function tlAudioMute(T, A) {
   if (A.mute) delete A.mute; else A.mute = true;
-  tlAudioSync(T, tlPos(), tl.playing && tl.id === T.id, false);
+  tlAudioSync(T, tlPos(), tlPlaying(T), false);
   commit({ lists: false }); refreshTimeline();
 }
 function audioMenu(anchor, T, A) {
@@ -587,7 +587,7 @@ function drawTimelineHead() {
     // scrolled past it, under the names column: hidden (the ruler's corner can't cover it)
     if (hd && sc) { const under = x - sc.scrollLeft < TL_LABEL - 1; if (hd.hidden !== under) hd.hidden = under; }
     if (tm && tm.firstChild && tm.firstChild.nodeType === 3) { const s = fmtTime(p); if (tm.firstChild.nodeValue !== s) tm.firstChild.nodeValue = s; }
-    if (sc && tl.playing && tl.id === T.id && !tlDrag) {
+    if (sc && tlPlaying(T) && !tlDrag) {
       const vis = sc.clientWidth - TL_LABEL;
       if (x - sc.scrollLeft > TL_LABEL + vis - 20 || x - sc.scrollLeft < TL_LABEL) sc.scrollLeft = Math.max(0, x - TL_LABEL - 40);
     }
@@ -598,7 +598,7 @@ function drawTimelineHead() {
   for (const r of tlRoots()) if (r._tlLive !== live) { r._tlLive = live; for (const el of $$('.tlclip', r)) el.classList.toggle('live', live.includes(el.dataset.clip)); }
   // the play button follows a timeline that stopped by itself
   const pb = tlRoots().map(r => $('.tlplay', r)).find(Boolean);
-  if (pb && pb.classList.contains('on') !== (tl.playing && tl.id === T.id)) refreshTimeline();
+  if (pb && pb.classList.contains('on') !== tlPlaying(T)) refreshTimeline();
 }
 // The clip ({ z, c }) or the audio track ({ A }) picked
 function tlPicked(T) {
@@ -782,11 +782,12 @@ function paintGraph(g, c) {
     g.append(ke);
   }
 }
+// When in a clip the mouse is, on its picture or on one of its tracks (el), snapped
+const tlInClip = (T, c, el, e) => clamp(tlSnapT(T, c.start + (e.clientX - el.getBoundingClientRect().left) / ui.tlZoom, null) - c.start, 0, c.dur);
 // A control's track and the mouse: a key picked and dragged (a colour's opens the colour picker on a click), a box picks
 // several (on every track of the clip), a double-click adds a key at the height clicked
 function wireGraph(g, T, z, c) {
   const cv = g._cv, el = () => $(`.tlclip[data-clip="${c.id}"]`, g.ownerDocument);
-  const tAt = ev => clamp(tlSnapT(T, c.start + (ev.clientX - g.getBoundingClientRect().left) / ui.tlZoom, null) - c.start, 0, c.dur);
   const fAt = ev => tlFOf(ev.clientY - g.getBoundingClientRect().top, g._H);
   const isCol = () => { const i = tlCurveInput(cv); return !!i && i.TYPE === 'color'; };
   let down = null;
@@ -809,7 +810,7 @@ function wireGraph(g, T, z, c) {
     if (!inp) return;
     const kel = e.target.closest && e.target.closest('.tlkey');
     if (kel) { if (isCol()) colorKeyPicker(T, z, c, cv, kel._key, kel); else keyDialog(T, c, cv, kel._key); return; }
-    const t = tAt(e), v = isCol() ? undefined : tlFromNorm(inp, fAt(e)), k = setKey(T, c, cv, t, v !== undefined ? v : tlCurveAt(cv, t, inp));
+    const t = tlInClip(T, c, g, e), v = isCol() ? undefined : tlFromNorm(inp, fAt(e)), k = setKey(T, c, cv, t, v !== undefined ? v : tlCurveAt(cv, t, inp));
     tlKeys.clear(); tlKeys.add(k); refreshTimeline();
   });
 }
@@ -855,7 +856,6 @@ function fadeMenu(e, T, c, k, name) {
 // On the picture: a key dragged (with the others picked), the line between two keys dragged up or down, a
 // double-click adding a key; elsewhere the clip moves as before
 function wireLevel(ov, T, z, c, el) {
-  const tAt = ev => clamp(tlSnapT(T, c.start + (ev.clientX - ov.getBoundingClientRect().left) / ui.tlZoom, null) - c.start, 0, c.dur);
   const fAt = ev => clamp(tlFOf(ev.clientY - ov.getBoundingClientRect().top, tlStripH()), 0, 1);
   const ensure = () => tlLevelCurve(c) || addCurve(T, z, c, { kind: 'level' }, true);
   ov.addEventListener('pointerdown', e => {
@@ -877,7 +877,7 @@ function wireLevel(ov, T, z, c, el) {
   });
   ov._dbl = e => {
     if (e.target.closest && e.target.closest('.tlkey')) return;
-    const L = ensure(), k = setKey(T, c, L, tAt(e), Math.round(fAt(e) * 1000) / 1000);
+    const L = ensure(), k = setKey(T, c, L, tlInClip(T, c, ov, e), Math.round(fAt(e) * 1000) / 1000);
     tlKeys.clear(); tlKeys.add(k); refreshTimeline();
   };
 }

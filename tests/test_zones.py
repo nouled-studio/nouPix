@@ -54,7 +54,7 @@ with sync_playwright() as p:
       const t0 = olm.clockT; while (olm.clockT - t0 < 0.7) await wait(20);
       const mid = col();
       olm.goScene(B, B.scenes[0], true);
-      const c0 = olm.clockT; while (olm.clockT - c0 < 0.1) await wait(20);
+      const c0 = olm.clockT, f0 = frameIndex; while (olm.clockT - c0 < 0.1 || frameIndex < f0 + 3) await wait(20);   // (the colours come a frame later, however slow the frames are)
       const afterCut = col(), stillFading = !!A._fade;
       while (A._fade) await wait(40);
       await wait(150);

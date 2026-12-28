@@ -68,12 +68,12 @@ function openMidiWindow() {
   if (!w) { toast('The MIDI window could not open: allow pop-up windows for this page.', 'err'); return; }
   midiWin = w;
   const d = dressWindow(w, 'Control · nouPix', 'midiwin');
+  windowKeys(w);
   w.addEventListener('keydown', e => {
     if (e.key === 'Escape' && midi.learn.on) midiSetLearn(false);
     // the patch bay: Delete removes the wire picked, Esc lets it go
     if (bay.sel && !typingIn(e.target) && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); bayRemoveSel(); }
     if ((bay.sel || bay.pin) && e.key === 'Escape') { bay.sel = null; bay.pin = null; bayWires(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     // keys 1 to 8 play the virtual controller's pads
     const pad = /^[1-8]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && ctlAny() && ui.midiVc && !typingIn(e.target);
     if (pad) { e.preventDefault(); if (!e.repeat) vcPad(+e.key - 1, true); }

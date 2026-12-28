@@ -178,9 +178,9 @@ function newLayer(src = null) { return { id: uid(), src, params: {}, opacity: 1,
 const cloneLayers = layers => JSON.parse(JSON.stringify(layers));
 // What a playlist, a cue or the timeline brings to a zone by itself is no step of undo. The last of it is noted on the zone
 // (z._auto, never saved) with when it was, as the steps of undo note when they were made (moment, counted on by each): its
-// scene (null: stopped) and whose it is, its level, and the controls of effects moved in a scene (on), [effect, control, value,
-// when] each. So going back to a step from before that leaves the lights as the show has them (showGoesOn), and what it moved
-// doesn't end up in the scene (keepScenes)
+// scene (null: stopped), as it was then (look), and whose it is, its level, and the controls of effects moved in a scene (on),
+// [effect, control, value, when] each. So going back to a step from before that leaves the lights as the show has them
+// (showGoesOn), and what it moved doesn't end up in the scene (keepScenes)
 let moment = 0;
 const autoOf = z => z._auto || (z._auto = {});
 // Colour palettes: the show's colours, by name (project.palettes: [{ id, name, colors: [{ id, name, hex }] }]). A
