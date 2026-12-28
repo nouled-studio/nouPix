@@ -15,16 +15,16 @@ function workIn(three) {
   if (ui.rightTab === 'inspector' && ui.sel.size) renderRight();
 }
 // The points of view: the one the 3D opens with, at an angle, and one for each side of the cube in its corner. Where one looks from
-// (at: yaw and pitch), its name and its key on the number pad (as in Blender); of a side also which way it faces (n), which way its
-// name runs (u), and how far the cube stays turned from it, so that the sides next to it are there to click too (tilt)
+// (at: yaw and pitch), its name and its key on the number pad (as in Blender); of a side also which way it faces (n) and how far
+// the cube stays turned from it, so that the sides next to it are there to click too (tilt)
 const CAM_VIEWS = {
   iso: { name: 'Reset', key: 0, at: [-35, 25] },
-  front: { name: 'Front', key: 1, from: 'the front', at: [0, 0], tilt: [-35, 25], n: [0, 0, 1], u: [1, 0, 0] },
-  side: { name: 'Side', key: 3, from: 'its left side', at: [-90, 0], tilt: [35, 25], n: [-1, 0, 0], u: [0, 0, 1] },
-  top: { name: 'Top', key: 7, from: 'above', at: [0, 89.9], tilt: [-35, -35], n: [0, 1, 0], u: [1, 0, 0] },
-  back: { name: 'Back', from: 'behind', at: [180, 0], tilt: [-35, 25], n: [0, 0, -1], u: [-1, 0, 0] },
-  right: { name: 'Side', from: 'its right side', at: [90, 0], tilt: [-35, 25], n: [1, 0, 0], u: [0, 0, -1] },
-  bottom: { name: 'Bottom', from: 'below', at: [0, -89.9], tilt: [-35, 35], n: [0, -1, 0], u: [1, 0, 0] },
+  front: { name: 'Front', key: 1, from: 'the front', at: [0, 0], tilt: [-35, 25], n: [0, 0, 1] },
+  side: { name: 'Side', key: 3, from: 'its left side', at: [-90, 0], tilt: [35, 25], n: [-1, 0, 0] },
+  top: { name: 'Top', key: 7, from: 'above', at: [0, 89.9], tilt: [-35, -35], n: [0, 1, 0] },
+  back: { name: 'Back', from: 'behind', at: [180, 0], tilt: [-35, 25], n: [0, 0, -1] },
+  right: { name: 'Side', from: 'its right side', at: [90, 0], tilt: [-35, 25], n: [1, 0, 0] },
+  bottom: { name: 'Bottom', from: 'below', at: [0, -89.9], tilt: [-35, 35], n: [0, -1, 0] },
 };
 
 /* ---------- the camera ---------- */
@@ -228,17 +228,17 @@ function drawFloor(C, M, B) {
   if (wall) { ctx.strokeStyle = withAlpha(SC.canvasInk, 0.35); seg(at(0, 0), at(k, 0)); }   // (the floor)
   ctx.restore();
 }
-// The cube in the corner turns with the view, so one always sees which side of the rig one is on. A click on a side looks from there;
-// that one is then lit, and clicked again looks at an angle, as the corner of the cube nearest does (Reset). Dragged, it turns the view
-const cube3 = { sides: [], corner: null, key: '', at: '', t: 0 }, CUBE_R = 20;   // (at: the side one looks from; t: when it was last clicked; half its edge)
+// In the corner, X, Y and Z as they point in the view, and beside them a small cube that turns with it too. A click on one of its
+// sides looks from there; that one is then lit, and clicked again looks at an angle, as the corner of the cube nearest does (Reset).
+// Dragged, it turns the view
+const cube3 = { sides: [], corner: null, axes: [], key: '', at: '', t: 0 }, CUBE_R = 12;   // (at: the side one looks from; t: when it was last clicked; half its edge)
 function initCube3() {
-  const box = $('#views3'), svg = svgEl('<svg viewBox="-36 -36 72 72"><circle data-v="iso" role="button" aria-label="Reset" r="5"/></svg>');
-  cube3.corner = svg.firstChild;
+  const axis = (name, ink) => `<g style="color:var(--${ink})"><path/><text>${name}</text></g>`;   // (in the colours of the arrows that move along them)
+  const side = ([v, V]) => (V.n ? `<path class="side" data-v="${v}" role="button" aria-label="From ${V.from}"/>` : '');
+  const box = $('#views3'), svg = svgEl(`<svg viewBox="-94 -35 116 70"><g class="axes" transform="translate(-62 0)" aria-hidden="true">${axis('X', 'danger')}${axis('Y', 'canvas-sel')}${axis('Z', 'canvas-ink')}<circle r="2.5"/></g>${Object.entries(CAM_VIEWS).map(side).join('')}<circle class="corner" data-v="iso" role="button" aria-label="Reset" r="4"/></svg>`);
+  cube3.axes = [...$$('.axes g', svg)]; cube3.corner = svg.lastChild;
+  cube3.sides = [...$$('.side', svg)].map(el => ({ el, v: el.dataset.v, V: CAM_VIEWS[el.dataset.v] }));
   cube3.corner.dataset.tip = 'Reset · Num 0|The whole rig in view, at an angle: as the 3D opens.';
-  for (const [v, V] of Object.entries(CAM_VIEWS)) if (V.n) {
-    const el = svgEl(`<svg><g data-v="${v}" role="button" aria-label="From ${V.from}"><path/><text y="3.3">${V.name}</text></g></svg>`).firstChild;
-    cube3.sides.push({ v, V, el, d: v3.cross(V.u, V.n) }); svg.insertBefore(el, cube3.corner);
-  }
   box.append(svg);
   box.addEventListener('wheel', e => { usePane(pane3()); stageWheel(e); }, { passive: false }); box.addEventListener('contextmenu', e => e.preventDefault());
   box.addEventListener('pointerdown', e => {
@@ -255,21 +255,27 @@ function initCube3() {
 }
 function drawCube3(C) {
   const from = ({ V: { at: [yaw, pitch] } }) => Math.abs(wrap180(C.yaw - yaw)) < 0.5 && Math.abs(C.pitch - pitch) < 0.5;
-  const at = (cube3.sides.find(from) || { v: '' }).v, yaw = C.yaw + C.tilt[0], pitch = C.pitch + C.tilt[1], key = [yaw, pitch, at].join();
+  const at = (cube3.sides.find(from) || { v: '' }).v, yaw = C.yaw + C.tilt[0], pitch = C.pitch + C.tilt[1], key = [C.yaw, C.pitch, yaw, pitch, at].join();
   if (key === cube3.key) return;
   Object.assign(cube3, { key, at });
-  const M = camM({ yaw, pitch }), flat = p => { const v = mulV(M, p); return [r3(v[0]), r3(-v[1]), v[2]]; }, R = CUBE_R;
-  for (const { v, V, el, d } of cube3.sides) {
-    const [x, y, z] = flat(V.n), [ux, uy] = flat(V.u), [dx, dy] = flat(d), on = v === at;
+  const A = camM(C);
+  cube3.axes.forEach((el, q) => {
+    const x = r3(A[q]), y = r3(-A[3 + q]), [line, name] = el.children;
+    line.setAttribute('d', `M0 0L${22 * x} ${22 * y}`);
+    name.setAttribute('x', 31 * x); name.setAttribute('y', 31 * y + 3.5);
+    name.style.display = Math.hypot(x, y) > 0.2 ? '' : 'none';   // (pointing at the eye it has no room)
+  });
+  const M = camM({ yaw, pitch }), flat = p => { const v = mulV(M, p); return [r3(CUBE_R * v[0]), r3(-CUBE_R * v[1]), v[2]]; };
+  for (const { v, V, el } of cube3.sides) {
+    const [x, y, z] = flat(V.n), [[ax, ay], [bx, by]] = AXIS3.filter(e => !v3.dot(e, V.n)).map(flat), on = v === at;   // (its middle, and from there along its two edges)
     el.style.display = z > 0.03 ? '' : 'none';
     if (z <= 0.03) continue;
     el.classList.toggle('on', on);
     el.dataset.tip = on ? `${V.name}|Click it again to look at an angle.` : `${V.name}${V.key ? ' · Num ' + V.key : ''}|The whole rig from ${V.from}, without perspective.`;
-    el.firstChild.setAttribute('d', `M${R * (x - ux - dx)} ${R * (y - uy - dy)}l${2 * R * ux} ${2 * R * uy} ${2 * R * dx} ${2 * R * dy} ${-2 * R * ux} ${-2 * R * uy}z`);
-    el.lastChild.setAttribute('transform', `matrix(${ux} ${uy} ${dx} ${dy} ${R * x} ${R * y})`);
+    el.setAttribute('d', `M${x - ax - bx} ${y - ay - by}l${2 * ax} ${2 * ay} ${2 * bx} ${2 * by} ${-2 * ax} ${-2 * ay}z`);
   }
   const [cx, cy] = flat([M[6], M[7], M[8]].map(v => (v < 0 ? -1 : 1)));
-  cube3.corner.setAttribute('cx', R * cx); cube3.corner.setAttribute('cy', R * cy);
+  cube3.corner.setAttribute('cx', cx); cube3.corner.setAttribute('cy', cy);
 }
 // A fixture's line, under the LEDs: white when selected, else its group's colour or grey; dashed when it is off or, with
 // Wiring, not patched (its colour, how strong, how wide, and whether dashed)

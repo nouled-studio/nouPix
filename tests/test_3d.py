@@ -120,15 +120,20 @@ try:
     def at(name, k=0.5):
         return ev(f"(() => {{ const s = pick3.find(s => s.f.name === '{name}'), r = cv.getBoundingClientRect(), i = Math.round((s.f._n - 1) * {k}); return [r.left + s.sp[2 * i], r.top + s.sp[2 * i + 1]]; }})()")
     fly = lambda: pg.wait_for_timeout(420)
-    # the cube in the corner: it turns with the view, its sides named; a click on one looks from there with all in view, flat
-    side = lambda v: pg.click(f'#views3 [data-v={v}]'); names = lambda: sorted(ev("$$('#views3 g').filter(g => g.getBoundingClientRect().width).map(g => g.textContent)")); lit = lambda: ev("$$('#views3 .on').map(g => g.dataset.v)")
+    # the cube in the corner: it turns with the view, its sides named when pointed at; a click on one looks from there with all in view, flat
+    side = lambda v: pg.click(f'#views3 [data-v={v}]'); names = lambda: sorted(ev("$$('#views3 .side').filter(g => g.getBoundingClientRect().width).map(g => g.dataset.tip.split(/ ·|[|]/)[0])")); lit = lambda: ev("$$('#views3 .on').map(g => g.dataset.v)")
     cam = lambda: ev("(() => { const C = cam3(), W = whole3(); return { yaw: C.yaw, pitch: C.pitch, deep: C.deep, whole: Math.abs(C.dist - W.dist) < .01 && C.t.every((v, q) => Math.abs(v - W.t[q]) < .01) }; })()"); angle = dict(yaw=-35, pitch=25, deep=1, whole=True)
-    middle = lambda v: ev(f"(() => {{ const r = $('#views3 [data-v={v}]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"); place = lambda: ev("$$('#views3 g').map(g => g.style.display + g.firstChild.getAttribute('d')).join()")
+    middle = lambda v: ev(f"(() => {{ const r = $('#views3 [data-v={v}]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"); place = lambda: ev("$$('#views3 .side').map(g => g.style.display + g.getAttribute('d')).join()")
     ev("set3dView(false)"); frame(); flat = names(); ev("set3dView(true)"); frame()
-    check("a cube in the corner, in the 3D view only, its front, side and top named", flat == [] and names() == ['Front', 'Side', 'Top'] and lit() == [], [flat, names()])
+    size = ev("(() => { const b = $$('#views3 .side').map(g => g.getBoundingClientRect()).filter(r => r.width); return [Math.max(...b.map(r => r.right)) - Math.min(...b.map(r => r.left)), Math.max(...b.map(r => r.bottom)) - Math.min(...b.map(r => r.top))]; })()")
+    check("a small cube in the corner, in the 3D view only, its front, side and top", flat == [] and names() == ['Front', 'Side', 'Top'] and lit() == [] and max(size) < 40, [flat, names(), size])
+    # beside it X, Y and Z as they point in the view: where each line ends, and the letters there is room for
+    axes = lambda: ev("$$('#views3 .axes g').map(g => { const [x, y] = g.firstChild.getAttribute('d').split('L')[1].split(' ').map(Number); return [Math.round(x), Math.round(y), g.lastChild.style.display ? '' : g.textContent]; })"); a0 = axes()
+    check("and beside it X, Y and Z: X to the right, Y up, Z towards the eye, below", [x[2] for x in a0] == ['X', 'Y', 'Z'] and a0[0][0] > 10 and a0[1][1] < -10 and abs(a0[1][0]) <= 1 and a0[2][0] > 5 and a0[2][1] > 5, a0)
     pg.mouse.move(*middle('front')); pg.mouse.wheel(0, -900); frame(); before = cam(); p0 = place(); side('front'); pg.wait_for_timeout(90); p1 = place(); fly(); c = cam()
     sq = ev("(() => { drawView(); const p = (n, k) => { const s = pick3.find(s => s.f.name === n), i = k ? s.n - 1 : 0; return [s.sp[2 * i], s.sp[2 * i + 1]]; }; return [p('Top front', 0), p('Top back', 0), p('Top front', 1), p('Top back', 1)]; })()")
     check("Front from near (the wheel works over it too): the whole rig from the front, flat: what is behind right behind, that side lit", not before['whole'] and c == dict(yaw=0, pitch=0, deep=0, whole=True) and math.dist(sq[0], sq[1]) < .01 and math.dist(sq[2], sq[3]) < .01 and lit() == ['front'], [before, c, sq, lit()])
+    check("the axes as they are from the front: X across, Y up", axes() == [[22, 0, 'X'], [0, -22, 'Y'], [0, 0, '']], axes())
     check("the cube stays at its angle, the other sides there to click", names() == ['Front', 'Side', 'Top'] and p0 == p1 == place(), [names(), p0[:80], p1[:80], place()[:80]])
     side('top'); fly(); c = cam(); check("Top: from above, flat", c['pitch'] > 89 and c['deep'] == 0 and c['whole'] and lit() == ['top'], [c, lit()])
     side('side'); half = []
@@ -141,7 +146,7 @@ try:
     x, y = middle('back'); pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 30, y - 20, steps=4); pg.mouse.move(x + 100, y - 100, steps=4); fly(); pg.mouse.up(); frame(); c = cam()
     check("dragged, it turns the view, its perspective back", abs(c['yaw'] - 140) < .01 and abs(c['pitch'] + 40) < .01 and c['deep'] == 1 and names() == ['Back', 'Bottom', 'Side'] and lit() == [], [c, names()])
     clear = "(() => { const a = $('#views3 svg').getBoundingClientRect(), b = $('#rail').getBoundingClientRect(); return [a.left >= b.right || a.top >= b.bottom, Math.round(a.left - b.left)]; })()"; tall = ev(clear); pg.set_viewport_size({"width": 1440, "height": 640}); frame(); low = ev(clear); pg.set_viewport_size({"width": 1440, "height": 950}); frame()
-    check("on a low window it stands beside the tools, not under them", tall == [True, 4] and low[0] and low[1] > 40, [tall, low])
+    check("on a low window it stands beside the tools, not under them", tall == [True, 0] and low[0] and low[1] > 40, [tall, low])
     # flat, what is under the pointer is still what is picked, and a drag moves it as far as the pointer
     side('iso'); fly(); side('front'); fly(); x, y = at('Top front', .3); under = ev("([x, y]) => { const b = cv.getBoundingClientRect(), r = ray3(x - b.left, y - b.top), f = project.fixtures.find(f => f.name === 'Top front'), p = onPlane(r, f.a3, [0, 0, 1]), i = Math.round((f._n - 1) * .3), P = f._p3; return Math.hypot(p[0] - P[3 * i], p[1] - P[3 * i + 1]); }", [x, y])
     check("flat, a point on the stage is that point in space", under < .5, under)
