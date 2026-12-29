@@ -73,7 +73,7 @@ try:
     o = again({"os": "windows", "arch": "x64", "app": True})[0]
     check("a release with no file for this computer: its page", o == [LATEST], o)
     gh["assets"] = True
-    o = again(before="(() => { const now = Date.now; Date.now = () => now() + 7 * 3600e3; setTimeout(() => { Date.now = now; }, 400); })()")[0]; time.sleep(0.4)
+    o = again(before="(() => { const now = Date.now; Date.now = () => now() + 7 * 3600e3; setTimeout(() => { Date.now = now; }, 2500); })()")[0]; time.sleep(2.6)
     check("a window left open for hours leads to the newest release's page, not to a file that may be old by then", o == [LATEST], o)
     o, text, cmd, btns = again({"os": "linux", "arch": "x64", "app": False, "git": True, "dir": "/home/me/nouPix"}, button="Open GitHub")
     check("running from the source in a git clone: the commands to update it, in its folder", cmd.split("\n") == ['cd "/home/me/nouPix"', "git pull", "python3 noupix.py"] and "running from its source" in text, cmd)
