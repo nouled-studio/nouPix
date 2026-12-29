@@ -2,7 +2,7 @@
 
 Everything nouPix 1.8.0 does, in detail (the version shows next to the app name, top left). Up to 0.9 it was called openLedMapper. This is the source text for the PDF guide; the [README](../README.md) has the essentials.
 
-A basic pixel-mapping tool: draw or import LED fixtures (lines, matrices, circles, free paths), split the canvas into zones, layer generators, ISF shaders, images, video or a screen capture in each zone, store looks as scenes to play live or in playlists, follow the music's beat or a finger on a pad, patch the fixtures to controller outputs, and send it out over Art-Net, sACN or DDP.
+A basic pixel-mapping tool: draw or import LED fixtures (lines, matrices, circles, free paths) on a canvas or in space (3D, beta), split the canvas into zones, layer generators, ISF shaders, images, video or a screen capture in each zone, store looks as scenes to play live or in playlists, follow the music's beat or a finger on a pad, patch the fixtures to controller outputs, and send it out over Art-Net, sACN or DDP.
 
 The interface runs in your browser. `noupix.py` is a small local server that sends the Art-Net packets, because browsers cannot send UDP.
 
@@ -48,9 +48,9 @@ The interface is black, so the light on the stage is the brightest thing on scre
 ## Workflow
 
 1. **Settings → Canvas.** Set the size of the canvas the content is rendered at. Fixture coordinates use these units.
-2. **Fixtures.** Pick a tool on the stage: `L` line, `M` matrix, `C` circle/ring, `D` dot, `P` path (straight segments), `N` pen (curves). Drag to draw, or click for a default size. You can also bring fixtures in with **SVG…** or **Import .mad file (beta)** (see below). Edit exact values in the Inspector, including pixel count, color order, wiring start and direction.
+2. **Fixtures.** Pick a tool on the stage: `L` line, `M` matrix, `C` circle/ring, `D` dot, `P` path (straight segments), `N` pen (curves). Drag to draw, or click for a default size. You can also bring fixtures in with **SVG…** under the list, or from the Project menu: an SVG, a 3D model (beta), a list of pixels (CSV) or a .mad file (beta) (see below). Edit exact values in the Inspector, including pixel count, color order, wiring start and direction.
 3. **Patch.** In the Patch panel, add a controller with **+ Controller**, or find it with **Discovery…**: its IP address, its protocol (Art-Net, sACN or DDP) and its **Patch mode**, set as the device's own setup page is: **Unis** (universes per output), **Pix** (pixels per output) or **Man** (each fixture at its own universe and channel). Then drag fixtures from the list onto an output, or onto a Manual controller. Fixtures chained on one output are addressed in order, automatically (see *How addressing works*).
-4. **Content.** Click a generator in Sources to play it in the selected layer of the selected zone. Add zones, layers, blend modes and parameters in the Content tab (see below). You can also add your own ISF shader, an image, a video, a window capture (for example Resolume's output) or an NDI or OMT stream.
+4. **Content.** Click a generator in Sources to play it in the selected layer of the selected zone. Add zones, layers, blend modes and parameters in the Content tab (see below). You can also add your own ISF shader, an image, a video, a window capture (for example Resolume's output) or an NDI or OMT stream. The tiles at the end of Sources add them.
 5. **Scenes.** When a zone's look is right, press **+ Store** on its row in the Scenes panel. Put scenes in a **playlist** to have the zone play them one after another by itself.
 6. **Art-Net, sACN and DDP** go out from the start, every time nouPix opens, each controller on its own protocol (see *Art-Net, sACN and DDP*). The status bar's right end shows how many packets go out each second, or what is wrong. **Output settings** (the button at the right of the Patch tab) → **Art-Net/sACN enabled** switches it off (for example while another console drives the lights) and on again. **Blackout** (the slashed sun at the right of the top bar, or `B`) turns every light off at once; it breathes red until you press it again.
 
@@ -64,7 +64,7 @@ The interface is black, so the light on the stage is the brightest thing on scre
 
 **Pen** (`N`) draws curved strips as in Illustrator: click for a corner point, click and drag to pull out the handles of a smooth point, click the first point to close the shape, double-click or `Enter` to finish (`Backspace` removes the last point, `Esc` cancels). Pixels are spaced evenly along the curve. On a selected path, drag a handle to reshape the curve (the point's other handle turns with it; hold `Alt` to move one handle on its own), and double-click a point to switch it between smooth and corner.
 
-With **Wiring** on, the stage also draws the data cable between fixtures chained on one output: a thin dashed line with an arrow from the last pixel of one to the first pixel of the next.
+With **Wiring** on, the stage draws where data comes into each fixture and which way it goes, the way through a matrix, and the cable from one fixture to the next on its output: a thin dashed line with an arrow.
 
 **Right-click** anything for its options: a fixture (patch it to an output, group, lock, reverse, bring to front…), the empty stage (add a fixture there, paste there), a zone, a layer, a scene, a source, a controller or a patched fixture in the Patch panel. A right-drag on the stage still pans.
 
@@ -78,7 +78,7 @@ With **Wiring** on, the stage also draws the data cable between fixtures chained
 
 **Ctrl D** duplicates. Copies are numbered on from the original: Matrix 1 becomes Matrix 2, Matrix 10 becomes Matrix 11, skipping numbers already used; a name without a number gets 2 (Wave → Wave 2). The same goes for pasted fixtures and duplicated groups, zones and scenes. When the originals are on one output, the copies go on that output after the fixtures already there, while they fit; a copy that doesn't fit stays unpatched. When the originals are spread over several outputs (for example a group across two outputs), the copies stay unpatched: right-click → **Patch to**.
 
-The stage bar shows the stage's options as icons: content (with its opacity), guide image, grid, snap, labels, wiring and zones; rest the mouse on one to see what it does. The guide image's opacity is in **Settings → Canvas**, next to **Load guide image…**. With many pixels on screen, the stage shows the content through each pixel's circle, dimmed by its fixture's and group's dimmers, the master and blackout; zoomed in close, or while highlighting, each pixel shows exactly the colour it sends. Gamma, dimming curves and colour trims are seen on the real lights only. The status bar keeps to the frame rate, the pixels and universes, what isn't patched yet, and the pixel under the mouse.
+Three small buttons at its left show the 2D, the 3D (beta) or both (see [3D](3d.md)). The stage bar shows the stage's options as icons: content (with its opacity), guide image, grid, snap, labels, wiring and zones; rest the mouse on one to see what it does. The guide image's icon is there only while there is one. The guide image's opacity is in **Settings → Canvas**, next to **Load guide image…**. With many pixels on screen, the stage shows the content through each pixel's circle, dimmed by its fixture's and group's dimmers, the master and blackout; zoomed in close, or while highlighting, each pixel shows exactly the colour it sends. Gamma, dimming curves and colour trims are seen on the real lights only. The status bar keeps to the frame rate, the pixels and universes, what isn't patched yet, and the pixel under the mouse.
 
 The Inspector / Content / Settings panel on the right can be hidden for a bigger stage: **»** in its tabs, the panel button at the right of the stage bar, or `H`. Double-clicking a fixture to rename it brings it back. The left panel (fixtures and sources) folds the same way: **«** in its head, the panel button at the left of the stage bar, or `Shift H`. With both folded, the stage takes the whole width. The stage draws in step with the output, so a strobe or a fast line looks on screen as it does on the LEDs.
 
@@ -89,6 +89,7 @@ The Inspector / Content / Settings panel on the right can be hidden for a bigger
 - **Color check**: red, green, blue and white in turn, a second each. Checks the colour order (RGB, GRB…).
 - **Spotlight**: the selected fixtures yellow and all the others blue. Shows which fixture is which on site.
 - **Pixel finder**: click a pixel on the stage and only that pixel lights; its fixture, number and universe/channel show. `←` `→` step to the next pixel (`Shift` ×10). Clicks on the stage pick pixels instead of selecting or moving fixtures while it is on.
+- **Output run**: a white dot with a red tail runs along each output, fixture after fixture. Checks the order of the cables.
 
 **Arrange** in the Inspector lines fixtures up. With several selected: align their left edges, centres or right edges, or their tops, middles or bottoms, to the box around all of them; distribute 3 or more so their centres are evenly spaced (the outermost two stay where they are); or centre them together on the canvas. With one selected, the same buttons align it to the canvas. Locked fixtures stay put but still count for the box, so the others can line up with a locked one. **Ctrl Z** undoes.
 
@@ -120,6 +121,14 @@ A zone is a rectangle of the canvas with its own layers, its own scenes and one 
 - A zone can have a colour (Inspector, with the Zone tool): its scenes show it on their edge, here and on the phones.
 - Projects from earlier versions open as one zone covering the whole canvas.
 
+## 3D (beta)
+
+Three small buttons at the left of the stage bar show the **2D**, **both side by side**, or the **3D** (a cube, marked β). In the 3D, drag on an empty place to turn the view (**Alt** + drag from anywhere), right-drag to move it, scroll to come nearer; **F** fits the rig in view, and four small cubes in the corner look from Perspective, the Front, the Side or the Top (the number pad's 0, 1, 3, 7). Your 2D projects don't change: every fixture lies flat where you drew it until you move it in space, and with the 2D on the stage you see nothing of the 3D.
+
+Every fixture keeps its **drawing in 2D**, which says which zone lights it, and has a **place in space**: X to the right, Y up, Z towards the front. **+ Add 3D** under the fixture list has twelve ready-made shapes (cube, pyramid, arches, rings, column, dome…); the drawing tools draw on the floor, the front or the side; the arrows and rings of a selection move and turn it, and **In space** in the Inspector has the numbers.
+
+A zone plays a flat picture. With the 3D on the stage, its **Mapping** (Content tab, under the zones) says where in that picture each LED takes its colour: **No mapping** (where you drew it in 2D), **Flat** (a projector from the front, the side, the top or your view), **Cylinder** and **Sphere** (wrapped round) or **Unroll** (every ring, arch or strip pulled straight into a line, for tunnels). Each zone has its own, and scenes keep it: over a fade the light glides from one mapping to the next. Right-click → **Patch to → In runs** shares strips over a controller's outputs with the shortest cables. Everything, step by step, is in [3D (beta)](3d.md) ([PDF](nouPix-3d.pdf)).
+
 ## Layers
 
 The Content tab lists the zones, then the layers of the selected zone (top layer first, each with an opacity slider and an eye to hide it). Change their order as in the Patch panel: drag a layer by its grip, or use its **↑ ↓** buttons; a moved layer slides into its new place. The trash icon on a layer (or a zone), shown on the one selected or pointed at, removes it, and **Ctrl Z** brings it back; **Ctrl D** duplicates the selected layer while the Content tab is open. Then come the selected layer's settings with a live preview above its parameters. Clicking a source plays it in the selected layer, crossfading over the Crossfade time. Each layer has its own parameters, so two layers can run the same generator with different settings.
@@ -142,6 +151,8 @@ The Content tab lists the zones, then the layers of the selected zone (top layer
 The list next to the search box shows the sources for one **use** (All, Architectural, Ambient, Show, Utility), each with how many it has. The other facets are found through the search: calm, drift, party, particles… Words combine: *calm drift* with Architectural chosen lists the slow façade looks.
 
 **Search** finds sources by name, description or keyword (sky, stars, fire, bpm…); several words narrow it down. Words for a mood or use also work: smooth → Calm, disco → Party, atmospheric → Ambient. Hover over a source to see its facets and keywords.
+
+**Solid color** comes first, then the effects, then the sources you added. At the end, tiles add more: **Image / video**, **ISF shader**, **Camera input**, **Video input**, **NDI stream**, **OMT stream** and **Screen capture**.
 
 To see more sources at once, drag the top edge of the Sources panel up (double-click it for the usual height); the height is kept for next time.
 
@@ -238,9 +249,11 @@ The Interact window follows its zone: switch the zone from Paint to another inte
 
 Each zone has its own scenes. A scene stores the zone's layers: sources, parameters, blend modes and opacity. The Scenes panel has one row per zone, with the zone's opacity slider (its master) and **+ Store** on the left:
 
+An undo leaves the show alone: the scenes, levels and controls a playlist, a cue list or the timeline brought stay as they are.
+
 - Click a scene to fade that zone to it over the scene's fade time; other zones carry on. **Shift**-click cuts straight to it. Keys **1–9** do the same for the first nine scenes of the selected zone.
 - With a zone's master at 0 you can still recall its scenes; they just don't show until you bring the master up.
-- The fade crossfades the zone's picture, so any two looks fade smoothly into each other. Starting another scene in the middle of a fade continues from what the zone shows at that moment.
+- The fade crossfades the zone's picture, so any two looks fade smoothly into each other. Starting another scene in the middle of a fade continues from what the zone shows at that moment. What was playing keeps moving until it is gone.
 - **The fade time** shows on each scene's button (◢ 2 s, or **cut**). Drag it sideways to change it (**Shift** for bigger steps), click it to type one, or select it and use **↑ ↓**. It works on the scene playing too, so you can try a fade and change it straight away. 0 cuts.
 - **⋯** on a scene: add it to a playlist, update it with the zone's current layers, rename it, change its fade time or colour, duplicate or delete it. **Play when the project opens** (one scene per zone, marked with ⏻ on its button) plays it at once whenever the project opens, and when nouPix starts with it (see *Starting by itself*); a playlist set to play on open goes first. Drag scenes to reorder them, or onto another zone's row (even one with no scenes yet) to move them there.
 - **The scene playing keeps what you change live.** Change a speed, a colour or a layer's opacity (in the Content tab, or from MIDI) while a scene plays, and the scene keeps it: recall it later and it comes back as you left it. **Ctrl Z** takes the change back from both. Not while the zone is still fading in.
@@ -313,8 +326,8 @@ A timeline lays scenes out in time, in step with your music. Open it in the bott
 - **The bar:** play or pause (**Space**, with the mouse off the stage), stop, the time and the timeline's length (type it as 1:30 or 90; its button fits it to what is on it), **Loop** (off, all, or a region between two markers on the ruler; or around everything), **Grid** in seconds or bars with the BPM, **Snap**, zoom, **To Scenes** and ⋯.
 - **The ruler:** click or drag to move the playhead. Right-click: **Bar 1 starts here**, **Add a marker here**.
 - **Audio:** **+ Audio**, or drop a file on the audio rows, adds a track, as many as you need. Drag it to move it, by its edges to trim the file. Its volume is a line on its waveform that takes keys; mute and volume are beside its name. Its menu finds the tempo in it (**Detect**: the BPM and bar 1), puts another file in its place or removes it. **×2** and **÷2** next to the BPM halve or double it. **+ Marker** (or **M**) adds a marker at the playhead: a flag with a name and a colour, dragged to move it.
-- **Zones:** each zone with clips has a head row with its name, **+ −** to add or remove a lane, and **▾** to fold it (its clips then thin marks on the head). Its lanes are numbered under it; where clips overlap, the highest lane shows.
-- **Clips:** drag a scene from the Scenes panel onto its zone's track, or double-click the track to pick one. Drag a clip to move it (onto another lane too), by its edges to resize it, by its top corners for its fades. Right-click it for **Play from here**, its scene, **Duplicate**, **Delete**. While a clip shows, its zone plays its scene, crossfading from the clip before; a zone is dark in a gap between clips, and zones with no clips are left alone.
+- **Zones:** each zone with clips has a head row with its name, **+** to add a lane on top, over the work already there, and **−** to remove the highest empty one, and **▾** to fold it (its clips then thin marks on the head). Its lanes are numbered under it; where clips overlap, the highest lane shows. Drag a lane by its number to put it above or below another; right-click it to add one above or below, or to delete it with its clips.
+- **Clips:** drag a scene from the Scenes panel onto its zone's track, or double-click the track to pick one. Drag a clip to move it (onto another lane too), by its edges to resize it, by its top corners for its fades. Right-click it for **Play from here**, its scene, **Duplicate**, **Delete**. While a clip shows, its zone plays its scene, crossfading from the clip before; a zone is dark in a gap between clips, and zones with no clips are left alone. **Ctrl C**, **Ctrl X** and **Ctrl V**, or the right-click menus, copy, cut and paste a clip or an audio track: at the playhead or where you right-click, also on another zone (with a scene of the same name), another timeline or another project.
 - **The opacity line** is always drawn on the clip's snapshot, solid even without keys. Double-click the picture to add a key; once the clip is picked, drag the line. **Fades** are drawn as ramps from the clip's edges up to the line; right-click a fade's handle for **Linear**, **Ease in**, **Ease out** or **Ease in and out**.
 - **Control tracks:** **+ Control** at the top right of every clip animates the level or a control of its scene's effects. A clip with controls has a row under its lane, **▸** with the scene's name and how many controls; click it (or double-click the clip's header) to fold or unfold them. Unfolded, each control has its own track: its name on the left with **◆** (a key at the playhead) and **×** (remove it), its curve over the clip's time. A colour is a band of its colours with large keys; click one to change its colour. The tracks grow with the track height.
 - **Keys:** double-click a track to add one. Click, Shift-click or drag a box to pick several, then drag them in time and value together. Right-click for **Linear**, **Ease in**, **Ease out**, **Ease in and out**, **Hold**, **Value…** and **Delete**. Keys move with their clip.
@@ -327,7 +340,7 @@ A timeline lays scenes out in time, in step with your music. Open it in the bott
 - If the page still stops sending, the bridge repeats the last frame every half second so the LEDs hold their look. The terminal (or the app's log file) shows when that starts and when frames come back.
 - Only one nouPix window sends at a time. A second nouPix window opened on this computer starts sending and the first one stops.
 - If the graphics driver resets (after a driver update, or when a laptop switches graphics chips), the output holds its last colours until the browser restores the GPU, then nouPix carries on by itself.
-- The stage preview is redrawn at most 30 times a second for moving content (60 while you drag or zoom), and less often on very large projects or with a slow GPU, so the Art-Net frame rate holds, up to 100 a second. Moving the mouse redraws it only when what is under the mouse changes. The status bar shows the output frame rate.
+- The stage is drawn on the output's own frames, up to 60 a second, and less often on very large projects or with a slow GPU, so the Art-Net frame rate holds, up to 100 a second. **Performance mode** (Settings → This computer) draws it 20 times a second, and the 3D without glow. When the frame rate can't be kept, **Running slow…** shows in the status bar, with what helps: performance mode, or half the canvas in one click, the layout scaled with it. Moving the mouse redraws it only when what is under the mouse changes. The status bar shows the output frame rate.
 
 ## How addressing works
 
@@ -382,9 +395,19 @@ Pixel types **WC** and **CW** (Inspector → Pixels → Color order) are tunable
 
 Circles, arcs, lines and paths become fixtures, fitted into the composition. Circles keep the start point and drawing direction from the SVG. Shapes drawn exactly on top of each other are imported once. The SVG can also be kept as a guide image for tracing. Set the real pixel count per fixture afterwards; select several fixtures to set them all at once.
 
+## 3D models (beta)
+
+**Project ▾ → Import 3D model (beta)…**, **Import…** under the list in the 3D view, or a file dropped on the window: OBJ, STL, glTF (`.glb`, or `.gltf` with its data inside) and DXF. Lines become strips; bars, bent tubes and rings one strip along their middle; flat parts their outline; other solids their edges; small balls or points dots. The window shows the size (change the **Units** if it is wrong) and, for each part, **Strips**, **Edges**, **Dots** or **Skip** with its pixels per metre or each. The rig stands on the floor, a group per part, drawn in 2D too; one undo takes it back. See [3D](3d.md).
+
+## Pixels as a CSV
+
+**Project ▾ → Import pixels (CSV)…** brings in a list with a row per pixel, each at its place, universe and channel: MADRIX's fixture list, ENTTEC ELM's pixel lists (2D and 3D stages), nouPix's own (**Project ▾ → Export pixels (CSV)**) or a spreadsheet with the columns *Name, Group, Color Order, Universe, Channel, Position X, Position Y, Position Z, IP* (universes and channels from 1; only the positions are needed). Pixels that follow each other on their addresses become one fixture, and a **Manual** controller is added for each IP, so every pixel stays at its address. Right-click a fixture → **Show its pixels** lists each pixel with its universe and channels; in the Inspector, **Light only this one** lights just that pixel. If your list doesn't open as it should, send it to us on [GitHub](https://github.com/nouled-studio/nouPix/issues). See [3D](3d.md).
+
+*MADRIX is a trademark of inoage GmbH; ENTTEC and ELM belong to ENTTEC. nouPix is not affiliated with them; it reads the lists you export.*
+
 ## Import .mad file (beta)
 
-**Project → Import .mad file (beta)…**, next to Import SVG (also on the stage's right-click and in **+ Add**), reads a `.mad` project file (made with MadMapper 6): pick the `.mad` file inside the `.madproject` folder (a zipped `.madproject` opens too). A window says what it holds before anything is added.
+**Project → Import .mad file (beta)…**, in the Project menu, reads a `.mad` project file (made with MadMapper 6): pick the `.mad` file inside the `.madproject` folder (a zipped `.madproject` opens too). A window says what it holds before anything is added.
 
 - Its rings, lines and matrices come in fitted to the canvas, with their pixel counts, pixel types, wiring and groups.
 - With **Patch** ticked, each device in the file becomes a **Manual** controller with its address, and each fixture goes at its universe and channel.
@@ -395,7 +418,7 @@ MadMapper is a trademark of GarageCUBE. nouPix is not affiliated with or endorse
 
 ## Videos and images
 
-Add one with **+ Add → Image or video file…** in Sources, or drop the file on the window.
+Add one with the **Image / video** tile at the end of Sources, or drop the file on the window.
 
 - **Formats.** Videos: MP4 or MOV with H.264, WebM (VP8, VP9 or AV1), and MKV with those codecs. Images: PNG, JPEG, GIF, WebP, AVIF, BMP. A file is tried before it is added: one that can't play is refused with the reason instead of becoming a black layer. H.265 (HEVC) and ProRes don't play: export them as H.264 MP4 or WebM. A file with only sound is refused too.
 - **Timeline.** The Content tab shows the video's size and length and a timeline: the lit part is what plays, the orange line is where it is now. Click or drag on it to go to a moment. Drag the handles at the two ends of the lit part to trim the start and the end with the mouse; the video shows the frame you are at while you drag. (When the two handles are on top of each other, drag left to move the start, right to move the end.)
@@ -406,9 +429,17 @@ Add one with **+ Add → Image or video file…** in Sources, or drop the file o
 - **Speed** from 0.1× to 4×. **Play its sound** (off by default) with **Volume**. **Volume follows its zone's level**: fading the zone (its fader, the X-Fader) or the layer fades the sound with the picture. If the browser blocks the sound until you click in the page, the video plays silent and says so.
 - A video plays only while a layer shows it.
 
+## Cameras, capture cards and the Ambilight
+
+**Camera input** (a webcam) and **Video input** (a capture card: HDMI or SDI in) are tiles at the end of Sources. Each opens its device when a layer shows it and closes it a few seconds after nothing does; the browser asks once for permission.
+
+- In the Content tab: the **device** (found again by its name on another computer), **Start** or **Stop**, **Refresh list**, **resolution**, **frame rate** and **fit**.
+- **Image:** flip across or up and down, rotate by 90°, invert, brightness, contrast, saturation, and **Crop** (folded). **Reset image** takes it all back.
+- **Ambilight** takes another source (a video input, a camera, an effect) as the picture in the middle of its zone and spreads each edge's colours outward over the rest, as a TV's back light does: its **width** and **height**, how deep each edge is read, in how many **segments**, how **smooth** it eases, how it **falls off** to the outside, its **softness**, **gain** and **saturation**, and the middle shown, glowing or black.
+
 ## NDI and OMT
 
-Video from other programs and computers on the network: Resolume, TouchDesigner, OBS, vMix, NDI Tools' Screen Capture, cameras… sent with **NDI** or **OMT** (Open Media Transport, the open-source alternative). Add a stream with **+ Add → NDI or OMT stream…** in Sources: the window lists every source nouPix finds on the network (sources from other computers can take a few seconds to appear). Click one to add it; it plays in the selected layer like any other source.
+Video from other programs and computers on the network: Resolume, TouchDesigner, OBS, vMix, NDI Tools' Screen Capture, cameras… sent with **NDI** or **OMT** (Open Media Transport, the open-source alternative). Add a stream with the **NDI stream** or **OMT stream** tile at the end of Sources: the window lists every source nouPix finds on the network (sources from other computers can take a few seconds to appear). Click one to add it; it plays in the selected layer like any other source.
 
 - **NDI needs NDI Tools.** nouPix uses the NDI library that NDI Tools installs (free, from ndi.video) and doesn't include it. Without it, the window says so. Install NDI Tools and restart nouPix. To use a library somewhere else: `python3 noupix.py --ndi-lib /path/to/libndi.so` (or the environment variable `NOUPIX_NDI_LIB`).
 - **OMT needs libomt.** Download the release of `libomtnet` from github.com/openmediatransport for your computer and put `libomt` and `libvmx` (`.dylib` on a Mac, `.dll` on Windows) in the folder `.noupix/omt` in your home folder, then restart nouPix. On a Mac, files downloaded from the internet are blocked until you run `xattr -dr com.apple.quarantine ~/.noupix/omt` in Terminal. Or name it: `--omt-lib /path/to/libomt.dylib` (or `NOUPIX_OMT_LIB`).
@@ -568,7 +599,7 @@ nouPix is free and stays free. **Settings → Support nouPix** has **Sponsor on 
 - **Project → Save** (`Ctrl S`, `⌘S` on a Mac) writes the project to a `.noupix` file you can open again later or on another computer. The first time it asks where; after that it writes over the same file without asking. **Save as…** (`Ctrl Shift S`) always asks, for a copy under another name. **Project → Autosave** (on or off, kept on this computer) writes every change to that file a moment later. Saving over the same file, and autosave, work in the app and in Chrome or Edge; other browsers download a copy each time. In the app, a project saved, or opened by a double-click, is written back to its file by `Ctrl S` without asking. A `.noupix` file is JSON inside: older `.json` and `.noupix.json` files open too. Files from older versions (`.openledmapper.json` files from openLedMapper and `.weft.json` files from Weft too), or edited by hand, open with defaults for anything missing or unreadable.
 - **In the desktop app**, project files (`.noupix`) and packages (`.noupixpkg`) have their own icons on Mac and Windows, and double-clicking one opens it in nouPix (in the window already open, if there is one).
 - **The project's name is its file's.** Saved as `name2.noupix` (Save as…), the project is called name2, in the top bar and in the file; a file opened takes the file's name. Saving under the name nouPix suggests keeps the name as it is.
-- **Project → Export patch list** writes a CSV with every fixture's controller, output and start/end universe and channel, for the install crew.
+- **Project → Export patch list** writes a CSV with every fixture's controller, output and start/end universe and channel, to print or share. **Export pixels (CSV)** writes a row for every pixel: its place, color order, universe and channel. MADRIX reads it too.
 - **The media library.** Images and videos you add are copied once into nouPix's media library (`.noupix/media` in your home folder) and play from there, so a project opens with them on this computer every time, without relinking. The same file added twice is kept once. **Settings → This computer → Media library** shows its size, and **Clean up…** removes what this project doesn't use (other projects that used those files then ask to relink them; your original files aren't touched). This needs nouPix started from `noupix.py` or the app; a page opened straight from disk asks to relink each session, as before.
 - **Project → Export package…** writes one file, `name.noupixpkg`, with the project and its images and videos, to take it to another computer. Before writing it shows what goes in, each file's size and the total, and names any file that isn't in the library (relink it first). Shaders and the guide image are inside the project anyway. **Open project…** (or dropping it on the window) opens a package too: its media go into that computer's library and the project opens with them, playing. Save then writes a plain `.noupix` (it asks where).
 - Projects made before 1.2.0 ask to relink their files once; relinked, they go into the library.
@@ -594,7 +625,7 @@ Their controllers have made-up 10.0.0.x addresses: set your own in the Patch pan
 
 ## Limits of this version
 
-No Syphon or Spout: use NDI or OMT, or window capture, instead. Rendering lives in the nouPix window, so closing it stops the output. It's been tested in Chromium; Firefox and Safari should work but are less tested and don't get the keep-running switches.
+No Syphon or Spout: use NDI or OMT, or window capture, instead. Rendering lives in the nouPix window, so closing it stops the output. It's been tested in Chromium; Firefox and Safari should work but are less tested and don't get the keep-running switches. The 3D is a beta.
 
 ## Building the apps
 
