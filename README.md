@@ -4,13 +4,13 @@
 
 Free, open-source LED pixel mapping software for LED installations, by nouled.studio. Website and downloads: [noupix.nouled.com](https://noupix.nouled.com). Draw or import your LED fixtures, play effects, shaders, images, video or live streams on them, store looks as scenes and playlists, and send it all out over Art-Net, sACN or DDP.
 
-![nouPix playing a geometric show: rings, triangles and a diamond matrix in four zones; the fixture list, the stage, the scenes of the X-Fader's two zones side by side with their playlists, the X-Fader under them, and the Content panel](docs/images/app-hero.webp)
+![nouPix with its stage in 2D and 3D side by side: a pyramid of LED strips with an upside-down red pyramid inside it, drawn on the canvas and lit in space; the fixture list, the Pyramid zone's scenes and its Flat mapping in the Content panel](docs/images/app-hero.webp)
 
 ## What it does
 
 **Map your LEDs.** Strips, matrices, rings, ovals, curved paths and big single lights (Dot), drawn on the stage or imported from an SVG, a 3D model, a list of pixels (CSV) or a .mad file (beta). Lock a strip's pitch and its length sets its pixels, as on a real strip.
 
-![The stage with rings, triangles and a diamond matrix turned 45°, one ring selected, the Inspector open](docs/images/feature-map.webp)
+![The stage in 2D alone with rings, triangles and a diamond matrix turned 45°, one ring selected, the Inspector open](docs/images/feature-map.webp)
 
 **In space, too (beta).** Build cubes, tunnels, domes and columns in 3D from twelve ready-made shapes, draw them with the same tools, or import them: OBJ, STL, glTF, DXF, and lists of pixels from MADRIX, ENTTEC ELM or a spreadsheet. Choose how each zone's picture falls on the rig: as drawn, flat, round a cylinder or a sphere, or unrolled for tunnels and rings. Scenes keep their mapping, and the light glides from one to the next. Your 2D projects play as before.
 
@@ -20,7 +20,7 @@ Free, open-source LED pixel mapping software for LED installations, by nouled.st
 
 **Follow the music.** nouPix listens to a sound input and finds the beat, or you tap it (from MIDI too). Effects pulse, chase and swell with the beat, the bass or the part of the spectrum you choose. The Fixture Chase lights your groups or fixtures one after another on the beat, on its own or as a mask over any content.
 
-![The Fixture Chase filling the rings, the prism and the diamond with white one fixture after another on the beat, red rings pulsing on the kick behind them; its settings in the Content tab follow the beat at 124 BPM](docs/images/feature-music.webp)
+![The Fixture Chase lighting the rings white on the beat, a red pulse behind them; its settings in the Content tab](docs/images/feature-music.webp)
 
 **Touch it.** Interactive effects (blobs, clouds, particles, ripples, smoke) drift by themselves and follow a finger on a pad: in a window on the computer, or full screen on a phone from the Remote page. Several people can play at once. With **Paint**, they paint with light: glow, neon and smoke brushes, a colour wheel and a palette.
 
@@ -32,7 +32,7 @@ Free, open-source LED pixel mapping software for LED installations, by nouled.st
 
 **Colour palettes.** Name your show's colours and keep them in palettes, under Presets in the colour picker: pick one and the effect's colour stays linked to it. Change it once, and every layer and scene using it changes with it. Start from a mood or from colour theory round a hue.
 
-![The colour picker open over the stage: Color 1 linked to Stage red from the Festival palette, with the Festival, Sunset and Ice palettes under the presets](docs/images/feature-palettes.webp)
+![The colour picker open over the stage: the presets, and two palettes of the project, Show in reds and whites and Whites from candle to cool](docs/images/feature-palettes.webp)
 
 **Cue lists and a timeline.** Run a show cue by cue with GO: each cue plays or stops scenes, sets levels and effects' controls over its fade, and can go on by itself. Or lay scenes on a timeline, a track per zone, in time with your music on as many audio tracks as you need, with eased fades, lanes, loops, markers and a track per control with keys; its tempo is found in the audio. Both can open in a window of their own, or sit as tiles in the Scenes panel, next to your scenes.
 
@@ -53,7 +53,7 @@ Free, open-source LED pixel mapping software for LED installations, by nouled.st
 
 **Black or white.** Black by default, so the light on the stage is the brightest thing on screen; white for daylight, in one click.
 
-![nouPix in its white look, with the same show on the black stage](docs/images/app-white.webp)
+![nouPix in its white look, with the stage in 3D alone: the pyramid lit, its zone's mapping in the Content panel](docs/images/app-white.webp)
 
 ## Download
 
