@@ -175,11 +175,12 @@ function takesWhole(src, inp) {
 }
 // A float called speed that the shader multiplies with TIME (every built-in one does)
 const isSpeedInput = (src, inp, code = sourceCode(src)) => inp.TYPE === 'float' && /^speed$/i.test(inp.NAME) && (!!src.builtin || SPEED_USE.test(code));
-const speedClocks = new Map();   // layer id | source id -> { tau, t }
+const speedClocks = new Map();   // zone id | layer id | source id -> { tau, t } (a zone's copy has its layers' ids)
+const clockKey = (L, src) => (drawZone ? drawZone.id : '') + '|' + L.id + '|' + src.id;
 // While what a zone fades out from is drawn (renderOut, render.js): its own clocks, as what comes in may be the same effect at another
 // speed, and whether it follows the macros
 let goingOut = null;
-const clocksNow = layers => new Map([...speedClocks].filter(([k]) => layers.some(L => k.startsWith(L.id + '|'))).map(([k, c]) => [k, Object.assign({}, c)]));
+const clocksNow = z => new Map([...speedClocks].filter(([k]) => z.layers.some(L => k.startsWith(z.id + '|' + L.id + '|'))).map(([k, c]) => [k, Object.assign({}, c)]));
 function speedTime(key, rate) {
   const clocks = goingOut ? goingOut.clocks : speedClocks;
   let c = clocks.get(key);
@@ -210,7 +211,7 @@ function applyParams(rt, L, src) {
     if (role && role !== 'speed' && !ownsCtl(L, src.id, inp.NAME)) v = macroOver(role, inp, v, M);
     if (inp === rt.speed && L.id != null && isfTime == null) {
       const M = speedMax(inp);
-      layerTime = speedTime(L.id + '|' + src.id, Math.abs(v) / M * rate(inp));
+      layerTime = speedTime(clockKey(L, src), Math.abs(v) / M * rate(inp));
       v = v < 0 ? -M : M;
     }
     try { rt.R.setValue(inp.NAME, typeof v === 'boolean' ? (v ? 1 : 0) : v); } catch (e) { /* input not used by the shader */ }
@@ -218,7 +219,7 @@ function applyParams(rt, L, src) {
   rt._alphas = !rt.hdr.OLM_ALPHA && L.id != null && alphas.some(a => a[1] < 0.999) ? alphas : null;
   if (rt.clocks) for (const [name, c] of Object.entries(rt.clocks)) {
     const r = numOr(paramValue(L, src, c.from), 0) * c.scale * rate(c.from);
-    let ph = isfTime != null ? isfTime * r : L.id != null ? speedTime(L.id + '|' + src.id + '|' + name, r) : clockT * r;
+    let ph = isfTime != null ? isfTime * r : L.id != null ? speedTime(clockKey(L, src) + '|' + name, r) : clockT * r;
     if (c.wrap) ph = ((ph % c.wrap) + c.wrap) % c.wrap;
     try { rt.R.setValue(name, ph); } catch (e) { /* not used */ }
   }
@@ -245,9 +246,9 @@ function drawMedia(src, w, h) {
   mctx.restore();
   return ok;
 }
-// Draw one layer's source at w × h (for zone z); returns the canvas holding it, or null if there is nothing to show
-// The zone a layer is drawn for, while its inputs are set (the finger on that zone's pad)
+// The zone a layer is drawn for, while its inputs are set (its clocks, the finger on that zone's pad)
 let drawZone = null;
+// Draw one layer's source at w × h (for zone z); returns the canvas holding it, or null if there is nothing to show
 function renderSource(src, L, w, h, z) {
   if (!src) return null;
   alphaDraw = null;
@@ -270,12 +271,14 @@ function renderSource(src, L, w, h, z) {
   }
   return drawMedia(src, w, h) ? mediaCanvas : null;
 }
+// Every layer the zones show: the ones playing, and those still fading out
+const layersShown = () => project.zones.flatMap(z => z.layers.concat(z._fade ? z._fade.from.flatMap(o => o.layers) : []));
 // Play the videos that some layer shows (also restarts ones the browser paused in the background),
 // pause the ones nothing shows.
 function syncMedia() {
   loadLibraryMedia();
   const used = new Set();
-  for (const z of project.zones) for (const L of z.layers.concat(z._fade ? z._fade.from.flatMap(o => o.layers) : [])) if (L.on && L.src) used.add(L.src);
+  for (const L of layersShown()) if (L.on && L.src) used.add(L.src);
   ambiUses(used);      // the pictures Ambilights follow play as if shown
   syncDevices(used);   // cameras and video inputs open while shown (videoin.js)
   for (const [id, el] of mediaEls) {
@@ -472,9 +475,15 @@ function loadLibraryMedia() {
     if (!s.media || mediaEls.has(s.id) || mediaLoading.has(s.id) || s._mediaGone === s.media) continue;
     mediaLoading.add(s.id);
     const name = s.media;
+    // (the source as it is by then: an undo, or another project opened, makes them anew)
+    const now = () => { const x = srcById(s.id); return x && x.media === name ? x : null; };
     probeMedia({ name, url: mediaUrl(name) })
-      .then(probe => { if (s.media === name && !mediaEls.has(s.id)) { attachMedia(s, probe); syncMedia(); renderSrcList(); if (ui.rightTab === 'content') renderRight(); } })
-      .catch(() => { s._mediaGone = name; renderSrcList(); })   // not in this computer's library: relink it, or open its package
+      .then(probe => {
+        const x = now();
+        if (!x || mediaEls.has(x.id)) { if (probe.kind === 'video') { probe.el.pause(); probe.el.removeAttribute('src'); probe.el.load(); } return; }
+        attachMedia(x, probe); syncMedia(); renderSrcList(); if (ui.rightTab === 'content') renderRight();
+      })
+      .catch(() => { const x = now(); if (x) { x._mediaGone = name; renderSrcList(); } })   // not in this computer's library: relink it, or open its package
       .finally(() => mediaLoading.delete(s.id));
   }
 }

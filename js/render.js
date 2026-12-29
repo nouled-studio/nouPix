@@ -341,7 +341,7 @@ function startFade(z, dur, scene = null) {
   const from = (z._fade ? z._fade.from : []).filter(o => stillOut(o) > 0), now = 1 - from.reduce((a, o) => a + stillOut(o), 0);
   const within = (o, s) => { if (o.start + o.dur > clockT + s) Object.assign(o, { share: stillOut(o), start: clockT, dur: s }); };
   for (const o of from) within(o, dur);
-  if (now > 0.004) from.push({ layers: cloneLayers(z.layers), clocks: clocksNow(z.layers), follows: zoneFollows(z), share: now, start: clockT, dur });
+  if (now > 0.004) from.push({ layers: cloneLayers(z.layers), clocks: clocksNow(z), follows: zoneFollows(z), share: now, start: clockT, dur });
   const SOON = 0.3, least = from.filter(o => o.start + o.dur > clockT + SOON).sort((a, b) => stillOut(a) - stillOut(b));
   for (const o of least.slice(0, Math.max(0, least.length - LOOKS_OUT))) within(o, SOON);
   while (from.length > 2 * LOOKS_OUT) from.splice(from.indexOf(from.reduce((a, o) => (stillOut(o) < stillOut(a) ? o : a))), 1);

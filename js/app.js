@@ -374,7 +374,7 @@ function initUI() {
   for (const [id, what, key, fn] of [['#btnUndo', 'Undo', 'Z', undo], ['#btnRedo', 'Redo', 'Shift Z', redo]]) { $(id).title = `${what} (${MOD}${key})`; $(id).addEventListener('click', fn); }
   $('#btnAddFx').addEventListener('click', e => (shows3() ? shapeMenu : addFixtureMenu)(e.currentTarget));
   initFxListDrop();
-  $('#btnImportSvg').addEventListener('click', () => (shows3() ? pickFile3d('.obj,.stl,.gltf,.glb,.dxf,.csv') : $('#fileSvg').click()));
+  $('#btnImportSvg').addEventListener('click', () => (shows3() ? pickFile3d(MODEL_KINDS + ',.csv') : $('#fileSvg').click()));
   $('#srcFind').addEventListener('input', e => { ui.srcFilter = e.target.value; renderSrcList(); });
   $('#srcFind').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ui.srcFilter = ''; renderSrcList(); } });
   $('#btnBlackout').addEventListener('click', toggleBlackout);
@@ -486,7 +486,7 @@ function onKey(e) {
   if (mod && k === 'd') { e.preventDefault(); if (ui.rightTab === 'content' && !ui.rightHidden && selZone() && selLayer()) duplicateLayer(selZone(), selLayer()); else duplicateSel(); return; }
   if (mod && k === 'g') { e.preventDefault(); e.shiftKey ? ungroupSel() : groupSel(); return; }
   if (mod && k === 'l') { e.preventDefault(); toggleLockSel(); return; }
-  if (mod && k === 'a') { e.preventDefault(); ui.sel = new Set(project.fixtures.filter(f => !f.locked).map(f => f.id)); onSelection(); return; }
+  if (mod && k === 'a') { e.preventDefault(); selectAll(); return; }
   if (mod) return;
   const digit = /^Digit([1-9])$/.exec(e.code);
   if (digit) { const z = selZone(), sc = z && z.scenes[+digit[1] - 1]; if (sc) goScene(z, sc, e.shiftKey); return; }

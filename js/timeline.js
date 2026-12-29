@@ -95,9 +95,11 @@ function tlStop(T) {
   for (const z of project.zones) if (z._by === 'tl') z._by = null;
   refreshTimeline(); refreshScenes();
 }
+// A track's element let go, its file with it (an undo makes it again)
+function tlAudioGone(id) { const a = tlAudios.get(id); if (a) { a.pause(); a.removeAttribute('src'); a.load(); tlAudios.delete(id); } }
 function tlHalt() { for (const a of tlAudios.values()) a.pause(); tl.playing = false; }
 // Another project opened (or the same one again): none plays, each from its start
-function tlForget() { tlHalt(); Object.assign(tl, { id: null, pos: 0, at: 0, clips: {}, free: new Set() }); }
+function tlForget() { tlHalt(); for (const id of [...tlAudios.keys()]) tlAudioGone(id); Object.assign(tl, { id: null, pos: 0, at: 0, clips: {}, free: new Set() }); }
 // Another copy of the project (an undo, a device's change): where the clip showing now plays another scene, it is applied again
 function tlAgain() {
   const T = tl.id && tlOf(tl.id);

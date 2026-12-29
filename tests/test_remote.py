@@ -272,6 +272,17 @@ try:
     check("reopened, it switches remote control on again by itself", until(host, "remote.status && remote.status.on && remote.clients.size >= 4", 20000), H("remote.status"))
     check("and the devices carry on without logging in again", until(ph, "document.querySelector('#wait').hidden") and until(op, "!document.querySelector('#remoteWait')") and until(pr, "!document.querySelector('#remoteWait')"))
 
+    # ---------- a device that stops taking what it is sent (out of range, asleep) holds nobody up
+    tok = json.loads(req("POST", "/login", {"role": "remote"})[2])["token"]
+    stuck = socket.socket(); stuck.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096); stuck.connect(("127.0.0.1", RP))
+    stuck.sendall(f"GET /rws?token={tok} HTTP/1.1\r\nHost: 127.0.0.1:{RP}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+    n = H("remote.clients.size"); joined = until(host, "n => remote.clients.size > n", 8000, n) or H("remote.clients.size") == n
+    cid = H("Math.max(...remote.clients.keys())")
+    H("cid => { for (let i = 0; i < 160; i++) bridgeSend({ t: 'rout', to: cid, m: { t: 'x', x: 'y'.repeat(50000) } }); remote.status = null; remoteConfigure(); }", cid)
+    check("a device that takes nothing more: the main window's connection goes on at once", until(host, "!!remote.status && remote.status.on", 15000))
+    check("…and the other devices still get what it sends", (H("(() => { project.name = 'Still going'; commit(); })()"), until(ph, "document.querySelector('#pname').textContent === 'Still going'", 6000))[1])
+    stuck.close()
+
     # ---------- a new password logs the programmers out
     H("remote.cfg.password = 'new one'; remoteConfigure()")
     check("a new password logs the programmers out, with a message", until(pr, "!!document.querySelector('#remoteWait') && document.querySelector('#remoteWait').innerText.includes('password changed')"))

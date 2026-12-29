@@ -140,7 +140,7 @@ function oscCommand(p, args) {
     const d = (b || 'play').toLowerCase();
     if (!press) return ok('');
     if (d === 'play') { tlTilePlay(T); return ok(T.name + ' · play'); }
-    if (d === 'stop') { if (tl.id === T.id) tlStop(); return ok(T.name + ' · stop'); }
+    if (d === 'stop') { if (tl.id === T.id) tlStop(T); return ok(T.name + ' · stop'); }
     if (d === 'pause') { if (tl.id === T.id) tlPause(); return ok(T.name + ' · pause'); }
     return no(`A timeline does play, pause or stop, not ${b}.`);
   }

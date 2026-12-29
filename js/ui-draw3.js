@@ -30,7 +30,7 @@ function planeNow() {
   return { q, n, v, u: v3.cross(v, n), at: B && B.size[q] < 1 ? r3(B.c[q]) : last ?? (q === 1 ? floorY() ?? rig.lo[1] : g > 0 ? Math.round((rig.lo[q] + rig.hi[q]) / 2 / g) * g : (rig.lo[q] + rig.hi[q]) / 2) };
 }
 // A place in space as the canvas counts them on that plane (x to the right, y down, the canvas's middle at 0), and back
-const onto3 = (pl, p) => [project.settings.compW / 2 + dot3(p, pl.u), project.settings.compH / 2 - dot3(p, pl.v)];
+const onto3 = (pl, p) => [project.settings.compW / 2 + v3.dot(p, pl.u), project.settings.compH / 2 - v3.dot(p, pl.v)];
 const outOf3 = (pl, x, y) => [0, 1, 2].map(k => pl.u[k] * (x - project.settings.compW / 2) + pl.v[k] * (project.settings.compH / 2 - y) + (pl.o ? pl.o[k] : k === pl.q ? pl.at : 0));
 // The place under the pointer: another fixture's end close to it on screen (e: that end), else on the plane, on the grid (Alt: free)
 let ends3 = { of: null, list: [] };
@@ -48,7 +48,7 @@ function alongAxis(from, sx, sy, e) {
   const ways = AXIS3.map((a, q) => { const [x, y] = proj3(C, M, from.map((v, k) => v + a[k])); return { q, x: x - x0, y: y - y0, l: Math.hypot(x - x0, y - y0) }; }), seen = Math.max(...ways.map(w => w.l)) * 0.12;
   const { q } = ways.filter(w => w.l > seen).reduce((a, b) => (Math.abs(dx * b.x + dy * b.y) / b.l > Math.abs(dx * a.x + dy * a.y) / a.l ? b : a));
   // where the axis passes closest to what is under the pointer
-  const r = ray3(sx, sy), w = v3.sub(from, r.eye), b = r.dir[q], c = dot3(r.dir, r.dir), t = (b * dot3(r.dir, w) - c * w[q]) / (c - b * b || 1e-9);
+  const r = ray3(sx, sy), w = v3.sub(from, r.eye), b = r.dir[q], c = v3.dot(r.dir, r.dir), t = (b * v3.dot(r.dir, w) - c * w[q]) / (c - b * b || 1e-9);
   return { p: from.map((v, k) => (k === q ? (ui.snap && !e.altKey && g > 0 ? Math.round((v + t) / g) * g : v + t) : v)) };
 }
 
@@ -162,9 +162,9 @@ function drawRest3() { plane3 = spot3 = draft3 = null; }   // (no tool in hand, 
 // the other mappings, which bend the picture round the rig or pull it straight, it is drawn on the canvas, and stays there: addFixture)
 function planeSeen(zone) {
   const K = eyeOf(zone), n = eyeM(K).slice(6), there = project.fixtures.filter(f => inZone(f) === zone), sel = there.filter(f => ui.sel.has(f.id)), B = bounds3(sel.length ? sel : there);
-  return { K, zone, n, u: K.a, v: K.b.map(v => -v), o: n.map(v => (B ? v * dot3(n, B.c) : 0)), ends: ends2(zone) };
+  return { K, zone, n, u: K.a, v: K.b.map(v => -v), o: n.map(v => (B ? v * v3.dot(n, B.c) : 0)), ends: ends2(zone) };
 }
-const beginOn = (pl, s) => { if (s.end) pl.o = pl.n.map(v => v * dot3(pl.n, s.p)); };
+const beginOn = (pl, s) => { if (s.end) pl.o = pl.n.map(v => v * v3.dot(pl.n, s.p)); };
 // A place on the canvas as that plane counts them, and as the tools have it: there (at), and through an eye in space (p)
 const onto2 = ({ K }, x, y) => [project.settings.compW / 2 + (x - K.x) / K.s, project.settings.compH / 2 + (y - K.y) / K.s];
 const spot2 = (pl, x, y) => ({ at: [x, y], p: pl && outOf3(pl, ...onto2(pl, x, y)) });
@@ -193,7 +193,7 @@ function drawTool3(C, M) {
   ctx.save();
   if (pl && spot3) {
     // the plane, a grid round the pointer that fades away from it
-    const [x, y, , k] = on(spot3.p), U = dot3(spot3.p, pl.u), V = dot3(spot3.p, pl.v), N = 6;
+    const [x, y, , k] = on(spot3.p), U = v3.dot(spot3.p, pl.u), V = v3.dot(spot3.p, pl.v), N = 6;
     let g = project.settings.grid > 0 ? project.settings.grid : 10;
     while (g * k < 16) g *= 2;
     const a = Math.round(U / g), b = Math.round(V / g), at = (i, j) => pl.u.map((v, q) => v * i * g + pl.v[q] * j * g + (q === pl.q ? pl.at : 0)), fade = ctx.createRadialGradient(x, y, 0, x, y, N * g * k);

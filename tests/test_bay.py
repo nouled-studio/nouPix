@@ -62,6 +62,10 @@ try:
     wires = W.locator(".bwires path.wire")
     check("a wire for each mapping", wires.count() == 7, wires.count())
     check("into a folded zone the scenes' wires are dashed, ending at the zone", W.locator(".bwires path.wire.folded").count() == 2, W.locator(".bwires path.wire.folded").count())
+    more = ev("""async z => { const was = project.midi.maps, zz = zoneById(z), key = was[0].key; zz.playlists.push(newPlaylist({ id: 'plx', name: 'X', steps: [newStep(zz.scenes[0].id)] }));
+      project.midi.maps = ['sv:' + z, `pn:${z}:plx`, `pv:${z}:plx`].map(to => newMidiMap(key, to)); updateMidiUI(); await new Promise(r => setTimeout(r, 400)); const n = midiDoc().querySelectorAll('.bwires path.wire.folded').length;
+      project.midi.maps = was; zz.playlists = zz.playlists.filter(p => p.id !== 'plx'); updateMidiUI(); await new Promise(r => setTimeout(r, 400)); return n; }""", Z)
+    check("…and a scene, a next step and a step by value too", more == 3, more)
     check("an effect's mapped control shows while the effect is folded", W.locator(f'.bay .bfx [data-in="{FX}"]').count() == 1)
     W.locator(f'.bay [data-group="z:{Z}"] .mfold').click(); settle(0.5)
     check("opening the zone: its scenes, the next scene and its playlists, and solid wires to them", W.locator(f'.bay [data-g="z:{Z}"] .bsub .brow').count() >= 3

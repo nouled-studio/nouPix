@@ -68,7 +68,13 @@ function toast(msg, kind = '', ms = kind === 'err' ? 6000 : 3200) {
   setTimeout(() => t.remove(), ms);
   return t;
 }
-function debounce(fn, ms) { let id; return (...a) => { clearTimeout(id); id = setTimeout(() => fn(...a), ms); }; }
+// fn once nothing has asked for it for ms; now(): at once, when it is still to come
+function debounce(fn, ms) {
+  let id = 0, args;
+  const run = () => { id = 0; fn(...args); }, soon = (...a) => { args = a; clearTimeout(id); id = setTimeout(run, ms); };
+  soon.now = () => { if (id) { clearTimeout(id); run(); } };
+  return soon;
+}
 // An error in one part of a frame (a shader, the stage) must not stop the output or the stage: it is logged once
 const reported = new Set();
 function report(where, e) {
@@ -202,10 +208,6 @@ const pct = v => Math.round(v * 100) + '%';
 const fmtBytes = n => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' kB' : n + ' B');
 // For JSON.stringify: leaves out the keys starting with _ (worked out at run time, never saved)
 const replacer = (k, v) => (k.startsWith('_') ? undefined : v);
-// Several fixtures align to the box around all of them, a single one to the canvas. Locked fixtures stay put,
-// but still count for the box, so the others can be lined up with one that is locked.
-// With one whole group selected, its fixtures are lined up with each other. Otherwise each whole group in the
-// selection moves as one block (a block holding a locked fixture stays put), and the other fixtures one by one.
 const r3 = v => Math.round(v * 1000) / 1000;
 // Points in space, [x, y, z]: to, the one k of the way from a to b
 const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],

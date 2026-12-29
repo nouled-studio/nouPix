@@ -84,6 +84,7 @@ function drawWheelImage(px) {
 
 function openColorPicker(anchor, o) {
   closeColorPicker();
+  const D = anchor.ownerDocument || document, W = D.defaultView || window;   // (the Cue list's or Timeline's own window too)
   const before = o.get().slice(), beforeLink = o.link ? o.link.get() : null;
   let alpha = before[3] ?? 1;
   let keep = false;   // a change that keeps the palette link: a palette colour picked, the alpha moved
@@ -122,7 +123,7 @@ function openColorPicker(anchor, o) {
     const notch = Math.max(step, niceStep((max - min) / 100));
     let moved = false;
     shiftWheel(el, k => { const v = notchFrom(get(), k, notch); put(unit === '°' ? ((v % 360) + 360) % 360 : clamp(v, min, max)); moved = true; }, () => { if (moved) { moved = false; done(); } });
-    el._sync = () => { const v = get(); if (document.activeElement !== r) r.value = v; if (document.activeElement !== n) n.value = step >= 1 ? Math.round(v) : Math.round(v * 10) / 10; r.style.background = track(); };
+    el._sync = () => { const v = get(); if (D.activeElement !== r) r.value = v; if (D.activeElement !== n) n.value = step >= 1 ? Math.round(v) : Math.round(v * 10) / 10; r.style.background = track(); };
     return el;
   };
   const css = c => `rgb(${c.map(x => Math.round(x * 255)).join(',')})`;
@@ -145,8 +146,7 @@ function openColorPicker(anchor, o) {
     const r = wheel.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
     fromHSV([(Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360, Math.min(1, Math.hypot(dx, dy) / (r.width / 2)), hsv[2] || 1]);
   };
-  wheel.addEventListener('pointerdown', e => { wheel.setPointerCapture(e.pointerId); pickWheel(e); wheel.onpointermove = pickWheel; });
-  wheel.addEventListener('pointerup', () => { wheel.onpointermove = null; done(); });
+  wheel.addEventListener('pointerdown', e => { wheel.setPointerCapture(e.pointerId); pickWheel(e); followPointer(wheel, pickWheel, () => done()); });
   const drawWheel = () => {
     const x = wheel.getContext('2d'), R = px / 2;
     if (!wheelImage || wheelImage.width !== px) wheelImage = drawWheelImage(px);
@@ -296,7 +296,7 @@ function openColorPicker(anchor, o) {
     was.style.background = alphaFill(before);
     now.style.background = alphaFill(rgb.concat(alpha));
     alphaRow._sync();
-    if (document.activeElement !== hexIn) hexIn.value = toHex(rgb);
+    if (D.activeElement !== hexIn) hexIn.value = toHex(rgb);
     if (ui.colorMode === 'wheel') drawWheel();
     for (const el of body.children) if (el._sync) el._sync();
     showPalNote();
@@ -309,14 +309,13 @@ function openColorPicker(anchor, o) {
     h('div', { class: 'cplbl' }, 'Presets'), h('div', { class: 'cpchips grid' }, LIGHT_COLORS.map(([n, x]) => chip(n, x))),
     palNote, palBox,
     h('div', { class: 'cplbl' }, 'Recent'), recentBox);
-  const D = anchor.ownerDocument || document, W = D.defaultView || window;   // (the Cue list's or Timeline's own window too)
   D.body.append(pop);
   showMode(); showRecent(); showPalettes();
 
   // beside the swatch: below it, or above when there is no room, always inside the window
   const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, ht = pop.offsetHeight;
-  pop.style.left = clamp(r.right - w, 8, innerWidth - w - 8) + 'px';
-  pop.style.top = clamp(r.bottom + 6 + ht < innerHeight - 8 ? r.bottom + 6 : r.top - ht - 6, 8, Math.max(8, innerHeight - ht - 8)) + 'px';
+  pop.style.left = clamp(r.right - w, 8, W.innerWidth - w - 8) + 'px';
+  pop.style.top = clamp(r.bottom + 6 + ht < W.innerHeight - 8 ? r.bottom + 6 : r.top - ht - 6, 8, Math.max(8, W.innerHeight - ht - 8)) + 'px';
 
   // (a window opened over it, as its (i) does, has the keys and clicks to itself: the picker stays under it)
   const over = () => [...D.querySelectorAll('.modal-bg')].some(m => pop.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING);

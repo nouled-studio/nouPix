@@ -78,13 +78,13 @@ try:
     ev("project.macros = defaultMacros(); project.zones.forEach(z => z.macros = defaultMacros()); updateMacrosUI()")
 
     load("b-rainbow")
-    key = "project.zones[0].layers[0].id + '|b-rainbow'"
+    key = "project.zones[0].id + '|' + project.zones[0].layers[0].id + '|b-rainbow'"
     r1 = rate(key); ev("setMacro('speed', { v: 2 })"); r2 = rate(key)
     ev("setMacroLink(srcById('b-rainbow'), 'speed', '')"); r3 = rate(key)
     check("an effect taken out of Speed runs at its own speed while Speed is 2×", abs(r2 / r1 - 2) < 0.15 and abs(r3 / r1 - 1) < 0.15, (r1, r2, r3))
     load("b-checker", links={"b-checker": {"scroll": ""}})
     ev("project.zones[0].layers[0].params['b-checker'] = { rate: 2, scroll: 1 }")
-    ka, kb = "project.zones[0].layers[0].id + '|b-checker|flip'", "project.zones[0].layers[0].id + '|b-checker|travel'"
+    ka, kb = "project.zones[0].id + '|' + project.zones[0].layers[0].id + '|b-checker|flip'", "project.zones[0].id + '|' + project.zones[0].layers[0].id + '|b-checker|travel'"
     ev("setMacro('speed', { v: 1 })"); a1, b1 = rate(ka), rate(kb)
     ev("setMacro('speed', { v: 2 })"); a2, b2 = rate(ka), rate(kb)
     check("each clock's rate on its own: one still follows Speed, the one taken out doesn't", abs(a2 / a1 - 2) < 0.15 and abs(b2 / b1 - 1) < 0.15, (a1, a2, b1, b2))

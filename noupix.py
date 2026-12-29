@@ -26,6 +26,7 @@ packed with PyInstaller (noupix.spec), with --embedded.
 
 import argparse
 import base64
+import collections
 import hashlib
 import hmac
 import html
@@ -46,6 +47,7 @@ import time
 import urllib.parse
 import uuid
 import webbrowser
+import zlib
 
 VERSION = "1.8.0"
 HERE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -59,6 +61,8 @@ POLL_AGAIN = 0.25  # seconds before each ArtPoll goes out a second time
 POLL_WAIT = 4.0    # seconds a Discover waits for answers: a device on a network it asked that didn't answer is gone
 MOVED_AFTER = 2.0  # a device (by its MAC) answering from a new address: its old address, quiet this long, is let go
 WS_SILENT = 10.0   # seconds a window may not answer the bridge's pings before it is taken as gone
+DEVICE_STUCK = 10  # seconds a device (a phone, a tablet) may take nothing of what it is sent before it is let go
+DEVICE_QUEUE = 64 << 20   # ...or how much may wait for it, in bytes
 
 # sACN (ANSI E1.31), sent instead of Art-Net when the project says so: the same universes, numbered from 1 (the page's
 # universe 0 is sACN universe 1), to each controller's address or to the universe's multicast group (239.255.hi.lo).
@@ -159,7 +163,7 @@ class ArtNet:
         self.listeners = set()
         self.wled = WledFinder(self.found)   # WLEDs set to sACN never hear ArtPoll: found by mDNS
         self.owner = None  # the window allowed to send: the last one that switched Art-Net on
-        self.held = None   # last frame from the owner, repeated if the window stalls
+        self.held, self.held_priority = None, 100   # last frame from the owner, repeated if the window stalls
         self.dmx_in = None  # ArtDmx that comes in: ControlIn's, while DMX in is on
         self.sent = {}      # universe -> the channels of the last ArtDmx this bridge sent on it
         self.holding = False
@@ -183,9 +187,9 @@ class ArtNet:
     def frame_from(self, ws, payload):
         if ws is not self.owner:
             return
-        self.send_frame(payload, getattr(ws, "sacn_priority", 100))
+        self.send_frame(payload, ws.sacn_priority)
         self.frames += 1
-        self.held, self.held_priority, self.last_frame = payload, getattr(ws, "sacn_priority", 100), time.time()
+        self.held, self.held_priority, self.last_frame = payload, ws.sacn_priority, time.time()
         if self.holding:
             self.holding = False
             log("Frames from the nouPix window resumed.")
@@ -245,7 +249,8 @@ class ArtNet:
         while True:
             time.sleep(0.1)
             now = time.time()
-            if self.owner is None or not self.owner.alive or self.held is None or now - self.last_frame < HOLD_AFTER:
+            owner, held = self.owner, self.held   # (as they are now: a window may switch its output meanwhile)
+            if owner is None or not owner.alive or held is None or now - self.last_frame < HOLD_AFTER:
                 continue
             if not self.holding:
                 self.holding = True
@@ -253,7 +258,7 @@ class ArtNet:
                     "Is the window minimised, or the computer asleep?" % HOLD_AFTER)
             if now - last >= HOLD_EVERY:
                 last = now
-                self.send_frame(self.held, getattr(self, "held_priority", 100))
+                self.send_frame(held, self.held_priority)
 
     def send_dmx(self, ip, universe, data):
         key = (ip, universe)
@@ -439,8 +444,6 @@ def parse_poll_reply(d, addr):
     }
 
 
-# --------------------------------------------------------------------------- WLED
-
 # --------------------------------------------------------------------------- control in: OSC and DMX
 # Other programs and lighting desks drive nouPix as MIDI controllers do. The bridge listens and passes what comes in to
 # the window that switched it on, which maps it as it maps MIDI ({"t": "ctlin"} from the window sets it up):
@@ -564,6 +567,8 @@ class ControlIn:
     def configure(self, ws, msg):
         """{"t": "ctlin", "osc": {"on", "port"}, "dmx": {"on", "proto", "uni"}} from a window"""
         osc, dmx = msg.get("osc") or {}, msg.get("dmx") or {}
+        if self.ws not in (None, ws) and not osc.get("on") and not dmx.get("on"):
+            return   # a window with none on leaves another one's as they are
         with self.lock:
             self.ws = ws if (osc.get("on") or dmx.get("on")) else (None if self.ws is ws else self.ws)
             try:
@@ -817,6 +822,7 @@ class ControlIn:
                 self.status()
 
 
+# --------------------------------------------------------------------------- WLED
 # A WLED set to E1.31 (sACN) listens on 5568 only, so it never hears ArtPoll on 6454, and sACN has no way to ask who
 # is listening. WLED announces itself with mDNS instead (_wled._tcp), and its JSON API tells how it receives: so a
 # Discover also asks mDNS, then reads each WLED's /json/info and /json/cfg. The question goes from an ordinary port,
@@ -1035,6 +1041,8 @@ class WebSocket:
         self.lock = threading.Lock()
         self.alive = True
         self.heard = time.monotonic()   # when the other end last sent anything (a pong too)
+        self.sacn_priority = 100        # of the frames this window sends on sACN
+        self.waiting = None             # what is to go out, when it has a thread of its own to send it (send_apart)
 
     def _read(self, n):
         b = self.r.read(n)
@@ -1092,16 +1100,60 @@ class WebSocket:
             hdr = bytes((0x80 | op, 126)) + struct.pack(">H", n)
         else:
             hdr = bytes((0x80 | op, 127)) + struct.pack(">Q", n)
+        if self.waiting is None:
+            self._write(hdr + data)
+            return
+        with self.ready:
+            self.waiting.append(hdr + data)
+            self.held += len(hdr) + len(data)
+            self.ready.notify()
+        if self.held > DEVICE_QUEUE:
+            self.drop()
+
+    def _write(self, b):
         with self.lock:
             if not self.alive:
                 return
             try:
-                self.w.write(hdr + data)
+                self.w.write(b)
             except OSError:
                 self.drop()
 
     def send_json(self, obj):
         self.send(json.dumps(obj))
+
+    def send_apart(self):
+        """From now on what is sent waits its turn and goes out in a thread of its own. For devices on the network: one
+        that stops taking what it is sent (a phone out of range, or asleep) would make whoever sends to it wait,
+        and that is the main window's connection, whose frames light the LEDs. It is let go after DEVICE_STUCK."""
+        self.waiting, self.ready, self.held = collections.deque(), threading.Condition(), 0
+        # (a write that waits longer than this fails; reading waits as long as it takes)
+        ms = DEVICE_STUCK * 1000
+        try:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("L", ms) if os.name == "nt" else struct.pack("ll", DEVICE_STUCK, 0))
+        except (OSError, AttributeError, struct.error):
+            pass
+        threading.Thread(target=self._send_loop, daemon=True).start()
+
+    def _send_loop(self):
+        while self.alive:
+            with self.ready:
+                if not self.waiting:
+                    self.ready.wait(1.0)
+                    continue
+                b = self.waiting.popleft()
+                if b is not None:
+                    self.held -= len(b)
+            if b is None:   # all of it has gone (finish)
+                self.drop()
+            else:
+                self._write(b)
+
+    def finish(self):
+        """Ends the connection once what waits has gone out"""
+        with self.ready:
+            self.waiting.append(None)
+            self.ready.notify()
 
 
 # --------------------------------------------------------------------------- video from the network (NDI, OMT)
@@ -1506,10 +1558,13 @@ class OmtProcessReceiver:
         with o.changed:
             while self.seq == self.taken and o.p is self.p and time.monotonic() < end:
                 o.changed.wait(max(0.0, end - time.monotonic()))
-            if self.seq == self.taken:
+            if self.seq != self.taken:
+                self.taken = self.seq
+                return self.frame
+            if o.p is self.p:
                 return None
-            self.taken = self.seq
-            return self.frame
+        time.sleep(timeout_ms / 1000.0)   # its helper has ended: no hurry to ask again
+        return None
 
     def close(self):
         o = self.omt
@@ -1714,6 +1769,21 @@ class VideoIn:
 STARTUP_FILE = os.environ.get("NOUPIX_STARTUP_FILE") or os.path.join(os.path.expanduser("~"), ".noupix", "startup.noupix")
 
 
+def write_whole(fn, text):
+    """A file written whole or not at all: one cut short (a full disk) never takes the place of the one there"""
+    tmp = fn + ".saving"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, fn)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 class Startup:
     def __init__(self, path=None):
         self.lock = threading.Lock()
@@ -1745,10 +1815,7 @@ class Startup:
                 self.kept = msg["project"]
                 try:
                     os.makedirs(os.path.dirname(STARTUP_FILE), exist_ok=True)
-                    tmp = STARTUP_FILE + ".tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        json.dump(self.kept, f)
-                    os.replace(tmp, STARTUP_FILE)
+                    write_whole(STARTUP_FILE, json.dumps(self.kept))
                 except OSError as e:
                     log("Could not keep the startup project: %s" % e)
             elif msg.get("op") == "clear":
@@ -1910,20 +1977,37 @@ class MediaHandler:
         except ValueError:
             return 0
 
+    def take(self, n):
+        """Up to n bytes of what was posted"""
+        b = self.rfile.read(min(n, self.unread))
+        self.unread = self.unread - len(b) if b else 0
+        return b
+
     def do_POST(self):
-        u = urllib.parse.urlparse(self.path)
-        if not self.origin_ok():
+        # (no page of nouPix's posts without an address: a page opened from disk, or another site's in a frame)
+        if not self.origin_ok() or self.headers.get("Origin") == "null":
             return self.send_error(403, "Origin not allowed")
+        self.unread = self.body_length()
+        try:
+            self.post(self.unread)
+        finally:   # what a request refused halfway left unread (a full disk, a file nouPix doesn't take) goes, or the next one would start in it
+            try:
+                while self.take(1 << 20):
+                    pass
+            except OSError:
+                self.close_connection = True
+
+    def post(self, n):
+        u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
-        n = self.body_length()
         try:
             if u.path == "/media":   # a file added to a project
                 ext = media_ext(q.get("name", [""])[0])
                 if not ext:
                     return self.reply_json(400, {"error": "not an image or video nouPix takes"})
-                return self.reply_json(200, {"name": media_store(self.rfile.read, n, ext), "size": n})
+                return self.reply_json(200, {"name": media_store(self.take, n, ext), "size": n})
             if u.path == "/media/clean":   # forget what isn't in the list kept
-                keep = set(json.loads(self.rfile.read(n).decode("utf-8")).get("keep", []))
+                keep = set(json.loads(self.take(n).decode("utf-8")).get("keep", []))
                 freed = removed = 0
                 for e in os.scandir(MEDIA_DIR) if os.path.isdir(MEDIA_DIR) else []:
                     if MEDIA_NAME.match(e.name) and e.name not in keep:
@@ -1932,7 +2016,7 @@ class MediaHandler:
                         removed += 1
                 return self.reply_json(200, {"removed": removed, "freed": freed})
             if u.path == "/package":   # the project for a package: its link comes back, to fetch it
-                msg = json.loads(self.rfile.read(n).decode("utf-8"))
+                msg = json.loads(self.take(n).decode("utf-8"))
                 media = [m for m in msg.get("media", []) if media_path(m) and os.path.isfile(media_path(m))]
                 now = time.time()
                 for t in [t for t, v in PACKAGES.items() if now - v[2] > 3600]:
@@ -1943,7 +2027,7 @@ class MediaHandler:
             if u.path == "/package/open":   # a package opened: its media into the library, its project back
                 return self.package_open(n)
             if u.path == "/save-path":   # Save in the app: the project written over the file it came from or went to
-                msg = json.loads(self.rfile.read(n).decode("utf-8"))
+                msg = json.loads(self.take(n).decode("utf-8"))
                 fn, text = msg.get("path", ""), msg.get("project", "")
                 if (not isinstance(fn, str) or not isinstance(text, str) or not re.search(r"\.(noupix|json)$", fn, re.I)
                         or not os.path.isabs(fn) or not os.path.isdir(os.path.dirname(fn))):
@@ -1951,20 +2035,17 @@ class MediaHandler:
                 saved = json.loads(text)
                 if not isinstance(saved, dict) or not isinstance(saved.get("fixtures"), list):
                     return self.reply_json(400, {"error": "not a nouPix project"})
-                tmp = fn + ".saving"
-                with open(tmp, "w", encoding="utf-8") as f:
-                    f.write(text)
-                os.replace(tmp, fn)   # whole or not at all: a project cut short never replaces the one there
+                write_whole(fn, text)
                 return self.reply_json(200, {"saved": fn})
             if u.path == "/open-path":   # a project or package by its path: one double-clicked, passed on by the app
-                fn = json.loads(self.rfile.read(n).decode("utf-8")).get("path", "")
+                fn = json.loads(self.take(n).decode("utf-8")).get("path", "")
                 if not isinstance(fn, str) or not re.search(r"\.(noupix|noupixpkg|json)$", fn, re.I) or not os.path.isfile(fn):
                     return self.reply_json(400, {"error": "not a nouPix project or package"})
                 if fn.lower().endswith(".noupixpkg"):
                     return self.reply_json(200, self.package_read(fn))
                 with open(fn, "r", encoding="utf-8") as f:
                     return self.reply_json(200, {"project": json.load(f), "media": []})
-        except (ValueError, OSError, ConnectionError) as e:
+        except (ValueError, TypeError, AttributeError, OSError) as e:
             return self.reply_json(400, {"error": str(e)})
         self.send_error(404)
 
@@ -2008,19 +2089,25 @@ class MediaHandler:
         try:
             z = zipfile.ZipFile(fn)
         except zipfile.BadZipFile:
-            raise ValueError("not a nouPix package")
+            raise ValueError("not a nouPix package") from None
         with z:
             names = z.namelist()
             if "project.noupix" not in names:
                 raise ValueError("not a nouPix package (no project.noupix in it)")
-            text = z.read("project.noupix").decode("utf-8")
+            try:
+                text = z.read("project.noupix").decode("utf-8")
+            except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError):
+                raise ValueError("the package is damaged: its project can't be read") from None
             got = []
             for name in names:
                 base = name[len("media/"):] if name.startswith("media/") else ""
                 if not MEDIA_NAME.match(base):
                     continue
-                with z.open(name) as src:
-                    got.append(media_store(src.read, z.getinfo(name).file_size, base.rsplit(".", 1)[1]))
+                try:
+                    with z.open(name) as src:
+                        got.append(media_store(src.read, z.getinfo(name).file_size, base.rsplit(".", 1)[1]))
+                except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError):
+                    raise ValueError("the package is damaged: %s in it can't be read" % base) from None
         return {"project": json.loads(text), "media": got}
 
     def package_open(self, n):
@@ -2028,13 +2115,12 @@ class MediaHandler:
         fd, tmp = tempfile.mkstemp(suffix=".noupixpkg")
         try:
             with os.fdopen(fd, "wb") as f:
-                left = n
-                while left > 0:
-                    b = self.rfile.read(min(1 << 20, left))
+                while n > 0:
+                    b = self.take(1 << 20)
                     if not b:
                         raise ConnectionError("the package stopped coming")
                     f.write(b)
-                    left -= len(b)
+                    n -= len(b)
             return self.reply_json(200, self.package_read(tmp))
         finally:
             try:
@@ -2196,6 +2282,9 @@ def network_interfaces():
 
 # The interface's styles and scripts: only files in css/ and js/ (and js/vendor/), named plainly, so nothing else is served
 STATIC = re.compile(r"^/(?:css|js|js/vendor)/[A-Za-z0-9_-]+\.(css|js|woff2)$")   # woff2: the fonts in css/
+STATIC_TYPES = {"css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8", "woff2": "font/woff2"}
+
+
 def ui_build():
     """A fingerprint of the interface files (their names, sizes and times): a window that reconnects to a bridge
     serving other files than it runs (nouPix updated while that window stayed open) is told so and offered a reload."""
@@ -2210,9 +2299,6 @@ def ui_build():
                 continue
             h.update(("%s|%d|%d\n" % (os.path.relpath(fn, HERE), st.st_size, st.st_mtime_ns)).encode())
     return h.hexdigest()[:12]
-
-
-STATIC_TYPES = {"css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8", "woff2": "font/woff2"}
 
 
 class Handler(MediaHandler, http.server.BaseHTTPRequestHandler):
@@ -2470,17 +2556,14 @@ REMOTE_MAX_TRIES, REMOTE_LOCK = 8, 60.0   # wrong passwords from one address bef
 
 
 class RemoteClient:
-    def __init__(self, cid, role, ws, sock, addr):
-        self.cid, self.role, self.ws, self.sock, self.addr = cid, role, ws, sock, addr
+    def __init__(self, cid, role, ws, addr):
+        self.cid, self.role, self.ws, self.addr = cid, role, ws, addr
+        ws.send_apart()
 
     def close(self, reason=""):
         if reason:
             self.ws.send_json({"t": "bye", "reason": reason})
-        self.ws.alive = False
-        try:
-            self.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
+        self.ws.finish()
 
 
 class LanServer(http.server.ThreadingHTTPServer):
@@ -2627,16 +2710,16 @@ class Remote:
         if role == "programmer":
             now = time.time()
             with self.lock:
-                tries, until = self.tries.get(addr, [0, 0])
+                until = self.tries.get(addr, [0, 0])[1]
             if until > now:
                 return 429, {"error": "Too many wrong passwords. Try again in %d s." % (until - now + 1)}
             if not self.password:
                 return 403, {"error": "No programmer password is set on the main computer (Settings, Remote control)."}
             if not hmac.compare_digest(password.encode("utf-8"), self.password.encode("utf-8")):
-                time.sleep(0.6)   # slows down guessing
-                with self.lock:
-                    tries += 1
+                with self.lock:   # (counted at once, so several guesses at the same time count as several)
+                    tries = self.tries.get(addr, [0, 0])[0] + 1
                     self.tries[addr] = [0, now + REMOTE_LOCK] if tries >= REMOTE_MAX_TRIES else [tries, 0]
+                time.sleep(0.6)   # slows down guessing
                 return 401, {"error": "Wrong password."}
             with self.lock:
                 self.tries.pop(addr, None)
@@ -2645,12 +2728,12 @@ class Remote:
             self.tokens[token] = role
         return 200, {"token": token, "role": role}
 
-    def join(self, token, ws, sock, addr):
+    def join(self, token, ws, addr):
         with self.lock:
             role = self.tokens.get(token)
             if not role or not self.server:
                 return None
-            c = RemoteClient(self.next_cid, role, ws, sock, addr)
+            c = RemoteClient(self.next_cid, role, ws, addr)
             self.next_cid += 1
             self.clients[c.cid] = c
             host = self.host
@@ -2691,10 +2774,10 @@ class RemoteHandler(Handler):
             return self.send_file(os.path.join(HERE, "icons", "noupix.ico"), "image/x-icon")
         if path == "/trigger" or path.startswith("/trigger/"):
             status, reply = self.server.remote.trigger(self.path)
-            return self.send_json(status, reply)
+            return self.reply_json(status, reply)
         if path == "/info":
             r = self.server.remote
-            return self.send_json(200, {"version": VERSION, "hasPassword": bool(r.password), "host": r.host is not None})
+            return self.reply_json(200, {"version": VERSION, "hasPassword": bool(r.password), "host": r.host is not None})
         if path in REMOTE_PAGES:
             return self.send_file(os.path.join(HERE, REMOTE_PAGES[path]), "text/html; charset=utf-8")
         if path in REMOTE_FILES:
@@ -2708,24 +2791,17 @@ class RemoteHandler(Handler):
     def do_POST(self):
         if urllib.parse.urlparse(self.path).path != "/login" or not self.same_origin():
             return self.send_error(404)
+        n = self.body_length()
+        if n > 4096:
+            return self.send_error(413)
         try:
-            n = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(n).decode("utf-8")) if 0 < n <= 4096 else {}
+            body = json.loads(self.rfile.read(n).decode("utf-8"))
         except (ValueError, OSError):
             body = {}
         if not isinstance(body, dict):
             body = {}
         status, reply = self.server.remote.login(self.client_address[0], body.get("role"), str(body.get("password") or ""))
-        self.send_json(status, reply)
-
-    def send_json(self, status, obj):
-        data = json.dumps(obj).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(data)
+        self.reply_json(status, reply)
 
     def same_origin(self):
         origin = self.headers.get("Origin")
@@ -2737,7 +2813,7 @@ class RemoteHandler(Handler):
         token = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("token") or [""])[0]
         ws = self.upgrade()
         remote = self.server.remote
-        c = remote.join(token, ws, self.connection, self.client_address[0])
+        c = remote.join(token, ws, self.client_address[0])
         if not c:
             ws.send_json({"t": "denied", "reason": "Log in again: nouPix was restarted or remote control was switched off and on."})
             return

@@ -30,19 +30,30 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 let win = null;
 let bridge = null;
 let quitting = false;
-// The MIDI, Scenes, Channel monitor and Interact windows (the page draws into them), by their names: 'olm-midi',
-// 'olm-scenes', 'olm-monitor', 'olm-touch'
-const popups = new Map();
-// Brings one of them to the front, also from minimised; or asks the page to open it
+// The windows the page opens and draws into, by the names it gives them (window.open in js/): how large each opens and how small
+// it can get, its title until the page says its own, and what in the page opens it when asked from here. One that isn't here
+// doesn't open in the app
+const POPUPS = {
+  'olm-midi': { width: 1180, height: 760, minWidth: 720, minHeight: 420, title: 'MIDI', open: 'openMidiWindow()' },
+  'olm-scenes': { width: 1180, height: 460, minWidth: 520, minHeight: 220, title: 'Scenes', open: 'openScenesWindow()' },
+  'olm-cues': { width: 1240, height: 480, minWidth: 520, minHeight: 220, title: 'Cue lists' },
+  'olm-timeline': { width: 1240, height: 600, minWidth: 520, minHeight: 260, title: 'Timeline' },
+  'olm-monitor': { width: 1000, height: 480, minWidth: 480, minHeight: 240, title: 'Channel monitor', open: 'openMonitor()' },
+  'olm-touch': { width: 900, height: 560, minWidth: 320, minHeight: 220, title: 'Interact' },
+};
+const popups = new Map();   // the ones open now
+// A window to the front, also from minimised
+function toFront(w) {
+  if (!w) return;
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+}
+// One of those to the front; or asks the page to open it
 function raisePopup(name) {
   const w = popups.get(name);
-  if (w && !w.isDestroyed()) {
-    if (w.isMinimized()) w.restore();
-    w.show();
-    w.focus();
-  } else if (win && name !== 'olm-touch') {
-    win.webContents.executeJavaScript(({ 'olm-midi': 'openMidiWindow()', 'olm-scenes': 'openScenesWindow()', 'olm-monitor': 'openMonitor()' })[name], true).catch(() => {});
-  }
+  if (w && !w.isDestroyed()) toFront(w);
+  else if (POPUPS[name].open) tellPage(POPUPS[name].open);
 }
 
 // Project files and packages opened from the Finder or Explorer (a double-click, Open with, one dropped on the app's
@@ -109,10 +120,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', (e, argv, cwd) => {
     argv.slice(1).map(a => path.resolve(cwd || '', a)).filter(isProjectPath).forEach(openFile);
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
+    toFront(win);
   });
   app.whenReady().then(start);
 }
@@ -200,20 +208,12 @@ async function start() {
   });
 
   const wc = win.webContents;
-  // Links leave the app for the default browser; the interface itself stays on the bridge's address. The MIDI,
-  // Scenes, Channel monitor and Interact windows, which the page draws itself, are windows of the app.
+  // Links leave the app for the default browser; the interface itself stays on the bridge's address. The windows the
+  // page draws itself (POPUPS) are windows of the app.
   wc.setWindowOpenHandler(({ url: target, frameName }) => {
-    if (frameName === 'olm-midi' && (target === '' || target === 'about:blank')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 1180, height: 760, minWidth: 720, minHeight: 420, title: 'MIDI', backgroundColor: '#000000', autoHideMenuBar: true } };
-    }
-    if (frameName === 'olm-scenes' && (target === '' || target === 'about:blank')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 1180, height: 460, minWidth: 520, minHeight: 220, title: 'Scenes', backgroundColor: '#000000', autoHideMenuBar: true } };
-    }
-    if (frameName === 'olm-monitor' && (target === '' || target === 'about:blank')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 1000, height: 480, minWidth: 480, minHeight: 240, title: 'Channel monitor', backgroundColor: '#000000', autoHideMenuBar: true } };
-    }
-    if (frameName === 'olm-touch' && (target === '' || target === 'about:blank')) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 900, height: 560, minWidth: 320, minHeight: 220, title: 'Interact', backgroundColor: '#000000', autoHideMenuBar: true } };
+    if (Object.hasOwn(POPUPS, frameName) && (target === '' || target === 'about:blank')) {
+      const { open, ...look } = POPUPS[frameName];
+      return { action: 'allow', overrideBrowserWindowOptions: { ...look, backgroundColor: '#000000', autoHideMenuBar: true } };
     }
     if (UPDATE_FILE.test(target)) downloadUpdate(target);   // a new version's file: the app downloads it itself
     else openOutside(target);
@@ -224,7 +224,7 @@ async function start() {
   // The page can't restore a minimised window, nor always bring one to the front: it asks by setting the window's
   // address to #raise… (an in-page move, which the page's drawing doesn't notice), and the app does it.
   wc.on('did-create-window', (child, { frameName }) => {
-    if (!['olm-midi', 'olm-scenes', 'olm-monitor', 'olm-touch'].includes(frameName)) return;
+    if (!Object.hasOwn(POPUPS, frameName)) return;
     popups.set(frameName, child);
     child.on('closed', () => { if (popups.get(frameName) === child) popups.delete(frameName); });
     child.webContents.on('did-navigate-in-page', (e, target) => { if (/#raise/.test(target)) raisePopup(frameName); });
@@ -316,7 +316,7 @@ function setUpMenu() {
       { label: 'MIDI window', accelerator: 'CmdOrCtrl+Shift+M', click: () => raisePopup('olm-midi') },
       { label: 'Scenes window', click: () => raisePopup('olm-scenes') },
       { label: 'Channel monitor', click: () => raisePopup('olm-monitor') },
-      { label: 'Main window', click: () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } } },
+      { label: 'Main window', click: () => toFront(win) },
       { type: 'separator' }, { role: 'close' },
     ] },
     { role: 'help', submenu: [

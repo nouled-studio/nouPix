@@ -271,6 +271,19 @@ try:
     pg.locator(".menu button:has-text('Stop')").click(); time.sleep(0.2)
     check("…and its menu", E(f"zoneById('{Z}').layers.length") == 0)
 
+    # ---------- an audio track's volume key: its menu; a long timeline's ruler
+    mk = E("(() => { const K = project.timelines[0]; ui.tlId = K.id; const A = K.audios[0]; A.curves = [{ kind: 'level', keys: [{ t: 0.5, v: 1, ease: 'linear' }, { t: 1, v: 0.5, ease: 'linear' }] }]; setPanelPlace('timeline', 'bottom'); ui.tlAudioFold = false; ui.tlZoom = 60; refreshTimeline(); return A.id; })()")
+    time.sleep(0.4)
+    key = pg.locator(f".tlaclip[data-audio='{mk}'] .tlkey").last; key.scroll_into_view_if_needed(); key.click(button="right"); time.sleep(0.2)
+    names = pg.locator(".menu button").all_inner_texts()
+    pg.locator(".menu button:has-text('Hold')").click(); time.sleep(0.2)
+    check("a volume key's menu on an audio track: its ease and Delete", any(t.startswith("Delete") for t in names) and E("project.timelines[0].audios[0].curves[0].keys.map(k => k.ease)") == ["linear", "hold"], names)
+    ticks = E("""async () => { const T = project.timelines[0], raf = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), was = T.length; T.length = 7200; ui.tlZoom = 240; refreshTimeline(); await raf();
+      const see = () => { const sc = document.querySelector('.tlscroll'), S = sc.getBoundingClientRect(), L = [...document.querySelectorAll('.tltick.major')].map(e => e.getBoundingClientRect().left - S.left - TL_LABEL).filter(x => x >= 0 && x < sc.clientWidth - TL_LABEL);
+        return [document.querySelectorAll('.tltick').length < 700 && Math.round(L[0]) + ' ' + Math.round(L.at(-1)) + ' of ' + (sc.clientWidth - TL_LABEL), L.length > 1 && L[0] < 260 && L.at(-1) > sc.clientWidth - TL_LABEL - 260]; };
+      const a = see(); document.querySelector('.tlscroll').scrollLeft = 700000; await raf(); const b = see(); T.length = was; ui.tlZoom = 60; refreshTimeline(); return [...a, ...b]; }""")
+    check("two hours seen close: the ruler's ticks where one looks, not all 28,801 of them", all(ticks), ticks)
+
     # ---------- the tick box
     tb = E("(() => { const i = document.createElement('input'); i.type = 'checkbox'; document.body.append(i); const a = getComputedStyle(i), o0 = getComputedStyle(i, '::before').opacity; i.checked = true; const o1 = getComputedStyle(i, '::before').opacity; const r = [a.appearance, a.width, o0, o1]; i.remove(); return r; })()")
     time.sleep(0.2)

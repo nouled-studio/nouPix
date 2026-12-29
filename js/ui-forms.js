@@ -151,10 +151,6 @@ function checkRow(text, obj, key, onChange) {
   binders.push(() => { c.checked = !!obj[key]; });
   return h('label', { class: 'checkrow', for: id }, c, text);
 }
-// A slider and its value. Double-click the value (or Enter on it, or start typing a number on it) to type one; the
-// arrow keys on it, and Shift + scroll over the slider, move it a notch at a time (o.notch, or about a hundredth of
-// the range). A value shown as a percentage is typed as one. o.wrap: the value goes round (angles), so 370 is 10 and
-// a notch past the top starts again at the bottom. o.int: whole numbers only.
 // A small explanation under anything marked data-tip ("Title|What it does"), after a short pause over it
 function initTips(doc = document) {
   let el = null, on = null, timer = 0, pressed = null;
@@ -183,6 +179,10 @@ function initTips(doc = document) {
   doc.addEventListener('pointerdown', e => { hide(); pressed = [e.clientX, e.clientY]; }, true);
   doc.addEventListener('keydown', hide, true);
 }
+// A slider and its value. Double-click the value (or Enter on it, or start typing a number on it) to type one; the
+// arrow keys on it, and Shift + scroll over the slider, move it a notch at a time (o.notch, or about a hundredth of
+// the range). A value shown as a percentage is typed as one. o.wrap: the value goes round (angles), so 370 is 10 and
+// a notch past the top starts again at the bottom. o.int: whole numbers only.
 function sliderRow(text, obj, key, o = {}) {
   const fmt = o.fmt || (v => fmtV(v));
   const min = o.min ?? 0, max = o.max ?? 1, step = o.step ?? 0.01, k = o.fmt === pct ? 100 : 1;

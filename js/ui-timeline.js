@@ -87,7 +87,7 @@ function renderTimeline(body) {
     // its length, typed (1:30 or 90), and set to the end of what is on it
     h('span', { class: 'tllen' }, h('span', { class: 'muted' }, '/'),
       h('input', { type: 'text', class: 'mono', value: fmtTime(T.length), 'aria-label': 'Length', title: 'The timeline\'s length: type it as 1:30 or 90 (never shorter than its clips)', spellcheck: false,
-        onchange: e => { const v = parseTime(e.target.value); if (v > 0) { setTimelineLength(T, v); commit({ lists: false }); } refreshTimeline(); },
+        onchange: e => { const v = parsePlayTime(e.target.value); if (v > 0) { setTimelineLength(T, v); commit({ lists: false }); } refreshTimeline(); },
         onkeydown: e => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { e.target.value = fmtTime(T.length); e.target.blur(); } } }),
       gbtn({ icon: 'lenfit', label: 'Length to the contents', title: 'The length to the end of what is on it: the last clip, audio track or marker', onclick: () => tlFitLength(T) })),
     sep(),
@@ -128,8 +128,7 @@ function renderTimeline(body) {
 // The tracks: a ruler, the audio, the zones (top zone first); drawn again alone when zooming, so the bar and its
 // slider stay as they are while dragged
 function tlTracks(T, mine) {
-  // the tracks: a ruler, the audio, the zones (top zone first)
-  const W = Math.max(1, T.length * ui.tlZoom), st = tlSteps(T);
+  const W = Math.max(1, T.length * ui.tlZoom);
   // in bars, faint lines on every beat and stronger ones on every bar, from the first downbeat
   const beatW = 60 / T.bpm * ui.tlZoom, beats = T.grid === 'bars' && beatW >= 5;
   const laneStyle = () => (beats ? { width: W + 'px', '--beat': beatW + 'px', '--bar': beatW * 4 + 'px', '--b0': ((T.beat0 || 0) % (60 / T.bpm * 4)) * ui.tlZoom + 'px' } : { width: W + 'px' });
@@ -144,11 +143,7 @@ function tlTracks(T, mine) {
   }, { passive: false });
   // the ruler: ticks, labels, the loop's region and markers; clicked or dragged, the playhead goes there
   const ruler = h('div', { class: 'tllane tlruler', style: { width: W + 'px' }, title: 'Click or drag to move the playhead' });
-  for (let t = st.off; t <= T.length + 1e-6; t += st.minor) {
-    const q = (t - st.b0) / st.major, major = Math.abs(q - Math.round(q)) < 1e-6;
-    ruler.append(h('span', { class: 'tltick' + (major ? ' major' : ''), style: { left: t * ui.tlZoom + 'px' } }, major ? st.label(t) : null));
-    if (st.minor * ui.tlZoom < 3) break;
-  }
+  tlTicks(ruler, T, null);
   if (T.loop.mode === 'region') {
     ruler.append(h('span', { class: 'tlloop', style: { left: T.loop.a * ui.tlZoom + 'px', width: (T.loop.b - T.loop.a) * ui.tlZoom + 'px' } }));
     for (const k of ['a', 'b']) {
@@ -262,12 +257,32 @@ function tlTracks(T, mine) {
       grid.append(set);
     }
   }
-  // over all of it: the loop's region and the playhead
-  // the markers' lines through the zones
+  // over all of it: the markers' lines through the zones, the loop's region and the playhead
   for (const m of markersOn(T)) grid.append(h('div', { class: 'tlmline', 'data-marker': m.id, style: { left: TL_LABEL + m.t * ui.tlZoom + 'px', '--tag': m.color || null } }));
   if (T.loop.mode === 'region') grid.append(h('div', { class: 'tlloopcol', style: { left: TL_LABEL + T.loop.a * ui.tlZoom + 'px', width: (T.loop.b - T.loop.a) * ui.tlZoom + 'px' } }));
   grid.append(h('div', { class: 'tlhead', 'data-tl-head': '', style: { left: TL_LABEL + (mine ? tlPos() : 0) * ui.tlZoom + 'px' } }));
   return scroll;
+}
+// The ruler's ticks: all of them, or, on a long timeline seen close, the ones near what is in view of sc, the tracks as they
+// scroll (none until they are on the page)
+const TL_TICKS = 600;
+function tlTicks(ruler, T, sc) {
+  const st = tlSteps(T), px = st.minor * ui.tlZoom, last = px < 3 ? 0 : Math.floor((T.length - st.off + 1e-6) / st.minor), all = last <= TL_TICKS;
+  if (all ? ruler._ticks : !sc) return;
+  let a = 0, b = last;
+  if (!all) {
+    const v0 = sc.scrollLeft / px, v1 = v0 + sc.clientWidth / px;
+    if (ruler._ticks && v0 >= ruler._ticks[0] && v1 <= ruler._ticks[1]) return;
+    a = Math.max(0, Math.floor(2 * v0 - v1)); b = Math.min(last, Math.ceil(2 * v1 - v0));
+  }
+  ruler._ticks = [a > 0 ? a : -Infinity, b < last ? b : Infinity];
+  for (const el of $$('.tltick', ruler)) el.remove();
+  const out = [];
+  for (let i = a; i <= b; i++) {
+    const t = st.off + i * st.minor, q = (t - st.b0) / st.major, major = Math.abs(q - Math.round(q)) < 1e-6;
+    out.push(h('span', { class: 'tltick' + (major ? ' major' : ''), style: { left: t * ui.tlZoom + 'px' } }, major ? st.label(t) : null));
+  }
+  ruler.prepend(...out);
 }
 // Zoom: the tracks drawn again at the new scale, the time under the mouse (or the middle of the view) kept where it is
 function tlZoomTo(z, at) {
@@ -287,7 +302,6 @@ function tlZoomTo(z, at) {
   }
   tlBarsSync(true);
 }
-// A clip: where and how long, its scene's name, its fades drawn as the level's line, handles to change each
 // A clip: the logo's two cuts, like a scene's tile; a header with its scene's name over a filmstrip of the scene's
 // snapshot (or a quiet hatch), the strip fading in and out over the clip's fades (a mask), the fades' handles on its top
 function paintClip(el, c) {
@@ -558,7 +572,7 @@ function waveform(A) {
   if (!P || !P.pk) return h('span', { class: 'tlhint in' }, (P && P.failed ? 'Can\'t read ' : 'Reading ') + A.name + (P && P.failed ? '' : '…'));
   const w = Math.max(1, Math.min(16000, Math.round(dur * ui.tlZoom))), H = Math.max(8, tlRow() - 26), c = h('canvas', { class: 'tlwave', width: w, height: H, style: { width: dur * ui.tlZoom + 'px', height: H + 'px', marginLeft: -A.trim * ui.tlZoom + 'px' } });
   const g = c.getContext('2d');
-  g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--fader').trim() || '#999';
+  g.fillStyle = cssVar('--fader') || '#999';
   for (let x = 0; x < w; x++) { const v = P.pk[Math.min(P.pk.length - 1, Math.floor(x / w * P.pk.length))], hh = Math.max(1, v * H); g.fillRect(x, (H - hh) / 2, 1, hh); }
   return c;
 }
@@ -760,7 +774,7 @@ function controlRows(T, z, c, laneStyle) {
   return rows;
 }
 // A clip's keys wherever they are drawn: the level's on its picture, its controls' on their tracks
-const tlKeyEls = (doc, c) => $$(`.tlclip[data-clip="${c.id}"] .tlkey, .tlkgraph[data-clip="${c.id}"] .tlkey`, doc);
+const tlKeyEls = (doc, c) => $$(`.tlclip[data-clip="${c.id}"] .tlkey, .tlclip[data-audio="${c.id}"] .tlkey, .tlkgraph[data-clip="${c.id}"] .tlkey`, doc);
 // Its control tracks drawn again (after its size or a key changed)
 function paintKeys(el, T, z, c) { for (const g of $$(`.tlkgraph[data-clip="${c.id}"]`, el.ownerDocument)) paintGraph(g, c); }
 function paintGraph(g, c) {
@@ -935,7 +949,7 @@ function boxSelect(e, el, c) {
     Object.assign(band.style, { left: l + 'px', top: t + 'px', width: r - l + 'px', height: b - t + 'px' });
     tlKeys.clear();
     if (add) for (const k of before) tlKeys.add(k);
-    const all = c ? tlKeyEls(D, c) : $$('.tlkey', el);
+    const all = tlKeyEls(D, c);
     for (const k of all) {
       const q = k.getBoundingClientRect(), cx = q.left + q.width / 2, cy = q.top + q.height / 2;
       if (cx >= l && cx <= r && cy >= t && cy <= b) tlKeys.add(k._key);
@@ -960,13 +974,14 @@ function colorKeyPicker(T, z, c, cv, k, anchor) {
     done: () => { commit({ lists: false }); if (tl.id === T.id) tlApply(T, tlPos(), false); } });
 }
 // A key's menu: its ease (for every key picked), its value, Delete
-document.addEventListener('contextmenu', e => {
+function tlKeyMenu(e) {
   const kel = e.target.closest && e.target.closest('.tlclip .tlkey, .tlkgraph .tlkey');
   if (!kel) return;
   e.preventDefault(); e.stopPropagation();
   const T = shownTimeline(), k = kel._key, cv = kel._cv;
   let c = null, zc = null;
   for (const [zid, cs] of Object.entries((T && T.tracks) || {})) for (const x of cs) if ((x.curves || []).includes(cv)) { c = x; zc = zoneById(zid); }
+  if (!c && T) c = T.audios.find(A => (A.curves || []).includes(cv));   // (a key of an audio track's volume)
   if (!c) return;
   if (!tlKeys.has(k)) { tlKeys.clear(); tlKeys.add(k); }
   const picked = (c.curves || []).flatMap(v => v.keys.filter(x => tlKeys.has(x)).map(x => ({ c, cv: v, k: x })));
@@ -979,7 +994,8 @@ document.addEventListener('contextmenu', e => {
     picked.length === 1 ? (tlCurveInput(cv) && tlCurveInput(cv).TYPE === 'color' ? ['Colour…', () => colorKeyPicker(T, zc, c, cv, k, kel)] : ['Value…', () => keyDialog(T, c, cv, k)]) : null,
     ['Delete', () => { tlKeys.clear(); deleteKeys(T, picked); }, { key: 'Del' }],
   ]);
-}, true);
+}
+document.addEventListener('contextmenu', tlKeyMenu, true);
 // + Control: a control of the clip's scene's effects (or its level), from the header's + or the empty row
 function curveMenu(anchor, T, z, c) {
   const has = key => (c.curves || []).some(cv => (cv.kind === 'level' ? 'level' : cv.src + '|' + cv.ctl) === key);
@@ -1003,6 +1019,7 @@ function keyDialog(T, c, cv, k) {
 function tlDetect(T, asked, A = T.audios[0]) {
   if (!A) return;
   const P = tlPeakOf(A);
+  if (P && P.failed) { if (asked) toast(`Can't read ${A.name}.`, 'warn'); return; }
   if (!P || !P.pk) { if (asked) { A._detect = true; toast('Reading the audio first…'); } return; }
   const b = P.beat;
   // said either way, asked or not: what was found, or that nothing was
@@ -1109,11 +1126,6 @@ function tlRowTo(v) {
     sc.replaceWith(n); n.scrollLeft = x; n.scrollTop = y;
   }
   tlBarsSync(true);
-}
-// A time typed: m:ss(.cc), or seconds
-function parseTime(t) {
-  const m = /^\s*(?:(\d+):)?(\d+(?:[.,]\d*)?)\s*$/.exec(String(t));
-  return m ? (+(m[1] || 0)) * 60 + parseFloat(m[2].replace(',', '.')) : NaN;
 }
 // The length to the end of what is on it: the last clip, audio track (as long as it plays) or marker
 function tlFitLength(T) {
@@ -1222,6 +1234,7 @@ function tlBarsSync(now) {
     const key = [sc.scrollLeft, sc.scrollTop, sc.clientWidth, sc.clientHeight, sc.scrollHeight, ui.tlZoom, T.length].join();
     if (!now && sc._barKey === key) continue;
     sc._barKey = key;
+    tlTicks($('.tlruler', sc), T, sc);
     // the sliders follow too (not the one being dragged: it is already there)
     const zs = $('.tlzoom:not(.tlvzoom)', r), vs = $('.tlvzoom', r);
     if (zs && Math.abs(+zs.value - ui.tlZoom) > 0.5) zs.value = Math.round(ui.tlZoom);

@@ -108,7 +108,7 @@ with sync_playwright() as p:
         return r && { min: r.min, max: r.max, v: +r.value, rev: !!r.closest('.row').nextElementSibling.querySelector('button.rev'), same: [...document.querySelectorAll('#rightBody .sec input[type=range]')].filter(x => x.closest('.sec') === r.closest('.sec')).every(x => Math.abs(x.getBoundingClientRect().width - r.getBoundingClientRect().width) < 1) }; })()""")
     check("speed is a 0–100 % slider with a Reverse button", sp and sp["min"] == "0" and sp["max"] == "100" and abs(sp["v"] - 50 / pg.evaluate("speedTop(runtimeOf(srcById('b-bars')).speed)")) < 0.5 and sp["rev"] and sp["same"], sp)
     # the shader sees TIME × speed = layer clock × full speed; changing the slider must not make it jump
-    prod = "(() => { const c = speedClocks.get('L1|b-bars'); const v = olm.project.zones[0].layers[0].params['b-bars'].speed; return c.tau * 3 * (v < 0 ? -1 : 1); })()"
+    prod = "(() => { const c = speedClocks.get(olm.project.zones[0].id + '|L1|b-bars'); const v = olm.project.zones[0].layers[0].params['b-bars'].speed; return c.tau * 3 * (v < 0 ? -1 : 1); })()"
     p0 = pg.evaluate(prod); time.sleep(0.2)
     pg.evaluate("""(() => { const r = [...document.querySelectorAll('#rightBody input[type=range]')].find(x => x.getAttribute('aria-label') === 'Speed');
         r.value = 90; r.dispatchEvent(new Event('input', { bubbles: true })); })()""")
@@ -123,8 +123,8 @@ with sync_playwright() as p:
     check("in reverse the animation goes the other way", b < a, (a, b))
     load(base_project([{"id": "L2", "src": "b-plasma", "params": {"b-plasma": {"speed": 1.5}}, "opacity": 1, "blend": "alpha", "on": True}]))
     time.sleep(0.4)
-    c0 = pg.evaluate("[...speedClocks.entries()].find(([k]) => k.startsWith('L2|'))[1].tau"); time.sleep(0.5)
-    c1 = pg.evaluate("[...speedClocks.entries()].find(([k]) => k.startsWith('L2|'))[1].tau")
+    c0 = pg.evaluate("[...speedClocks.entries()].find(([k]) => k.includes('|L2|'))[1].tau"); time.sleep(0.5)
+    c1 = pg.evaluate("[...speedClocks.entries()].find(([k]) => k.includes('|L2|'))[1].tau")
     check("a speed that can't go below 0 can still run in reverse", pg.evaluate("(() => { const L = olm.project.zones[0].layers[0]; L.params['b-plasma'].speed = -1.5; return true; })()") and c1 > c0)
 
     # ---------- wiring: data links

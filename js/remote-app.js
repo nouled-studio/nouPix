@@ -131,6 +131,7 @@
     document.title = (state.name ? state.name + ' · ' : '') + 'nouPix Remote';
     $('#bo').hidden = !state.blackout;
     renderXfade(state.xfade);
+    if (pad && !state.zones.some(z => z.id === pad.zone)) closePad();   // its zone was deleted
     const zones = $('#zones');
     const cards = new Map([...zones.children].map(c => [c.dataset.id, c]));
     const order = [];

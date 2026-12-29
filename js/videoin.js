@@ -177,7 +177,7 @@ function ambiParams(L, src) {
 const ambiCanFollow = s => !!s && s.kind !== 'ambilight';
 // The sources the zones' Ambilights follow, which play (and open) as if shown
 function ambiUses(used) {
-  for (const z of project.zones) for (const L of z.layers) {
+  for (const L of layersShown()) {
     const s = L.on && srcById(L.src);
     if (s && s.kind === 'ambilight') { const f = ambiParams(L, s).from; if (f) used.add(f); }
   }
@@ -242,7 +242,7 @@ function drawAmbilight(src, L, w, h, z, t) {
   } else return false;
   // each edge's colours, averaged over the depth into the picture, eased over the smoothing time
   const n = p.segments, nv = Math.max(2, Math.round(n * ph / pw)), dx = Math.max(1, pw * p.depth), dy = Math.max(1, ph * p.depth);
-  const key = t == null && L.id ? L.id : null, now = performance.now(), past = key && ambiPast.get(key + '|t');
+  const key = t == null && L.id ? (z ? z.id : '') + '|' + L.id : null, now = performance.now(), past = key && ambiPast.get(key + '|t');
   const dt = past ? Math.min(1, (now - past) / 1000) : 1;
   if (key) ambiPast.set(key + '|t', now);
   const T = ambiEdge(key && key + '|top', pic, 0, 0, pw, dy, n, true, p.smooth, dt);

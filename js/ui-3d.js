@@ -114,9 +114,9 @@ function ray3(sx, sy) {
 }
 // Where a ray meets the plane through p0 facing n
 function onPlane(r, p0, n) {
-  const k = dot3(r.dir, n);
+  const k = v3.dot(r.dir, n);
   if (Math.abs(k) < 1e-6) return null;
-  const t = dot3([p0[0] - r.eye[0], p0[1] - r.eye[1], p0[2] - r.eye[2]], n) / k;
+  const t = v3.dot([p0[0] - r.eye[0], p0[1] - r.eye[1], p0[2] - r.eye[2]], n) / k;
   return t > 0 ? r.dir.map((v, q) => r.eye[q] + v * t) : null;
 }
 
@@ -494,7 +494,7 @@ function points3(M, f) {
   if (f.type === 'dot' || f.each) return [];
   if (f.p3) return f.p3.length > 72 ? [] : Array.from({ length: f.p3.length / 3 }, (_, i) => ({ kind: 'point', f, i, p: f.p3.slice(3 * i, 3 * i + 3) }));
   const T = f.t3, R = T ? rotM(T.rx, T.ry, T.rz) : rotM(0, 0, 0), n = [R[2], R[5], R[8]], t = rad(ovalRot(f)), k = f._n >> (closed3(f) ? 2 : 1);
-  if (Math.abs(dot3(n, [M[6], M[7], M[8]])) < 0.12) return [];
+  if (Math.abs(v3.dot(n, [M[6], M[7], M[8]])) < 0.12) return [];
   const hs = f.type !== 'circle' ? handlesOf(f).filter(h => !h.rot) : [isOval(f) ? { id: 'r', x: f.cx + f.r * Math.cos(t), y: f.cy + f.r * Math.sin(t) } : { id: 'r', x: f._pts[2 * k], y: f._pts[2 * k + 1] }];
   return hs.map(h => ({ kind: 'point', f, n, hd: h, p: placeOf3(f, h.x, h.y), from: h.ctl && placeOf3(f, h.ax, h.ay) }));
 }
@@ -525,7 +525,7 @@ function endsOnScreen(which, on = null) {
 // The same as the canvas shows them through a zone's eye, those that show where they stand (not moved there by hand)
 function ends2(z) {
   const K = eyeOf(z), near = eyeM(K).slice(6);
-  return endsOnScreen(f => inZone(f) === z && !handOf(z, f), p => [...seenAt(K, p), 1e7 - dot3(near, p)]);
+  return endsOnScreen(f => inZone(f) === z && !handOf(z, f), p => [...seenAt(K, p), 1e7 - v3.dot(near, p)]);
 }
 // The closest of them (of several at one place, the nearest to the eye), no further than that
 const nearestEnd = (list, x, y, within = 10) => list.reduce((best, e) => { const d = Math.hypot(e.x - x, e.y - y); return d < within && (!best || d < best.d - 0.01) ? { e, d } : best; }, null);
@@ -839,7 +839,7 @@ function corners3(f) {
   if (f.type !== 'path') return out;
   for (let i = 3; i + 5 < P.length; i += 3) {
     const a = [P[i] - P[i - 3], P[i + 1] - P[i - 2], P[i + 2] - P[i - 1]], b = [P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]];
-    if (dot3(a, b) < 0.94 * Math.hypot(...a) * Math.hypot(...b)) out.push(i / 3);
+    if (v3.dot(a, b) < 0.94 * Math.hypot(...a) * Math.hypot(...b)) out.push(i / 3);
   }
   return out.length > 80 ? [] : out;
 }

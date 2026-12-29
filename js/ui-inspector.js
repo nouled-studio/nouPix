@@ -150,8 +150,6 @@ function pitchRows(f) {
   const spin = h('div', { class: 'spin' }, arrow(1, '▴', 'Pitch up'), arrow(-1, '▾', 'Pitch down'));
   return [tipRow(row(scrub('Pitch', Pt, 'pitch', o), h('div', { class: 'pitchrow' }, inp, spin, lock)), 'The space between pixels. Locked, the length sets how many pixels there are.')];
 }
-// Red, green and blue trims (and white, for colour orders with W) scale that colour of the fixture's output, to
-// match fixtures that look different. With several fixtures, moving a slider sets it for all of them.
 // Gamma suits the LED type: about 2.2 to 2.8 for most addressable pixels, 1 for none. With several fixtures the
 // slider sets it for all of them.
 // onChange runs as it moves (the curve graph follows it).
@@ -233,6 +231,8 @@ function tunableRows(f) {
     tipRow(bal, 'Moves every colour towards the warm or the cold channel.')
   ];
 }
+// Red, green and blue trims (and white, for colour orders with W) scale that colour of the fixture's output, to
+// match fixtures that look different. With several fixtures, moving a slider sets it for all of them.
 function trimRows(list) {
   const one = list.length === 1, tmp = list[0].trim.slice();
   // tunable white: a trim for the warm channel and one for the cold; else white's only where there is some
@@ -336,7 +336,7 @@ function advancedPatch(f) {
     return res;
   }
   const out = [tipRow(checkRow(isDdp(c) ? 'Set its channel' : 'Set universe and channel', on, 'v', v => {
-    if (v) { const a = p.first >= 0 ? addrOf(p, p.first) : { u: base, ch: 1 }; f.addr = { u: a.u, ch: a.ch }; } else delete f.addr;
+    if (v) f.addr = p.first >= 0 ? addrOf(p, p.first) : { u: base, ch: 1 }; else delete f.addr;
     redo();
   }), 'Where it starts, instead of right after the fixture before it. The ones after it follow on.')];
   if (f.addr && isDdp(c)) {
@@ -345,7 +345,7 @@ function advancedPatch(f) {
     out.push(numRow('Channel', run, 'v', { int: true, min: base * 512 + 1, max: (base + L.upo) * 512, onCommit: redo }));
     out.push(h('p', { class: 'note' }, `OUT ${p.out + 1}: ${uniRange(c, L)}`));
   } else if (f.addr) {
-    const us = Array.from({ length: L.upo }, (_, i) => [String(uniAt(L, i)), 'U ' + uniLabel(uniAt(L, i), c)]);
+    const us = Array.from({ length: L.upo }, (_, i) => [String(base + i), 'U ' + uniLabel(base + i, c)]);
     out.push(row('Universe', selectEl(us, String(f.addr.u), v => { f.addr.u = +v; redo(); }, { aria: 'Start universe' })));
     out.push(numRow('Channel', f.addr, 'ch', { int: true, min: 1, max: 512, onCommit: redo }));
     out.push(h('p', { class: 'note' }, `OUT ${p.out + 1}: ${uniRange(c, L)}`));
@@ -785,13 +785,11 @@ function renderSettings(body) {
     h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => checkUpdates(true) }, 'Check now')));
   body.append(sec('This computer', parts));
   // Supporting nouPix: always here, never pushed; the occasional question (app.js, supportAsk) can be turned off
-  if (!REMOTE_CLIENT) {
-    const ask = h('input', { type: 'checkbox', id: 'supportAsk', checked: !ui.supportNever, onchange: e => { ui.supportNever = !e.target.checked; savePrefs(); } });
-    body.append(sec('Support nouPix',
-      h('p', { class: 'note' }, 'nouPix is free and open source. If it helps your work, you can support it.'),
-      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: openSponsor }, 'Sponsor on GitHub')),
-      h('label', { class: 'checkrow', for: 'supportAsk' }, ask, 'Ask me now and then')));
-  }
+  const ask = h('input', { type: 'checkbox', id: 'supportAsk', checked: !ui.supportNever, onchange: e => { ui.supportNever = !e.target.checked; savePrefs(); } });
+  body.append(sec('Support nouPix',
+    h('p', { class: 'note' }, 'nouPix is free and open source. If it helps your work, you can support it.'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: openSponsor }, 'Sponsor on GitHub')),
+    h('label', { class: 'checkrow', for: 'supportAsk' }, ask, 'Ask me now and then')));
 }
 // What goes out to the lights: sending on or off, the protocol and its options, the frame rate, and, only when the
 // page can't find noupix.py by itself, its address; the app always uses its own. Output is on from the start. A device sees the protocol

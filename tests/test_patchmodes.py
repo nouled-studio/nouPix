@@ -256,6 +256,17 @@ try:
             if over: break
         check(f"{w} px wide: nothing in the controller's settings runs past its edge", not over, over)
 
+    # ---------- copies patched after the originals, those that don't fit left out, a smaller one after them still in
+    dup = ev("""() => { loadProject(blankProject('D')); const c = newController({ ip: '10.0.0.9', outputs: 1, upo: 2 }); project.controllers.push(c); ensureChains(c);
+      for (const [i, n] of [150, 60, 5].entries()) project.fixtures.push(newFixture('line', { name: 'S ' + (i + 1), x1: 10, y1: 10 * i, x2: 300, y2: 10 * i, pixels: n }));
+      c.chains[0] = project.fixtures.map(f => f.id); markGeom(); markPatch(); rebuildGeometry(); ensurePatch(); ui.sel = new Set(project.fixtures.map(f => f.id)); duplicateSel(); ensurePatch();
+      const at = c.chains[0].map(id => fxById(id)); return [at.map(f => f.name), at.some(f => f._patch.overflow)]; }""")
+    check("several copied: each patched after them while it fits (150 more don't, 60 and 5 do)", dup == [["S 1", "S 2", "S 3", "S 5", "S 6"], False], dup)
+
+    man = ev("""() => { const c = project.controllers[0]; setCtrlMode(c, 'manual'); ensurePatch(); ui.sel = new Set(project.fixtures.slice(0, 3).map(f => f.id)); duplicateSel(); ensurePatch();
+      const at = c.chains[0].map(id => fxById(id)._patch.first).sort((a, b) => a - b); return [at.length, new Set(at).size, c.chains[0].some(id => fxById(id)._clash)]; }""")
+    check("…copied on a Manual controller: each at an address of its own, no clash", man == [8, 8, False], man)
+
     check("no errors in the page", not errs, errs[:3])
     br.close()
 finally:

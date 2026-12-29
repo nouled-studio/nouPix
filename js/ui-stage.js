@@ -1044,7 +1044,7 @@ function hitFixture(x, y) {
   // several show at the same place, as what is behind something: one selected already, else, with Flat, the nearest to the eye
   const same = there.filter(o => o.d < bd + 0.5 / ui.view.zoom && inZone(o.f) === z).map(o => o.f), sel = same.find(f => ui.sel.has(f.id));
   if (sel || !K) return sel || best;
-  const near = eyeM(K).slice(6), by = f => { const P = f._at, i = nearestLed(P, x, y); return dot3(near, [0, 1, 2].map(q => f._p3[3 * i + q])); };
+  const near = eyeM(K).slice(6), by = f => { const P = f._at, i = nearestLed(P, x, y); return v3.dot(near, [0, 1, 2].map(q => f._p3[3 * i + q])); };
   return same.reduce((a, b) => (by(b) > by(a) + 0.01 ? b : a));
 }
 // Of a line of Unroll, all of it: the strips end to end that make it (else the fixture alone)

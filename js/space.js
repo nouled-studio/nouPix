@@ -234,7 +234,6 @@ function boxOf2(P) {
   if (!k.box) { const b = k.box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; for (let i = 0; i < P.length; i += 2) { const x = P[i], y = P[i + 1]; if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y; } }
   return k.box;
 }
-const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // Where the pixels drawn in a zone take their colours in it, for the zones mapped from space (and those with points of their
 // own, below): by zone, x and y on the canvas for each of a fixture's pixels, NaN for one that isn't the zone's (zoneMaps).
 // The other zones' take them where they are drawn. Worked out again when the layout, a zone, its mapping or the kind of
@@ -564,7 +563,7 @@ function waysOf(z) {
   return M ? { a: M.slice(0, 3), b: M.slice(3, 6).map(v => -v) } : z.space.axis === 'x' ? { a: [0, 0, -1], b: [0, -1, 0] } : { a: [1, 0, 0], b: z.space.axis === 'y' ? [0, 0, 1] : [0, -1, 0] };
 }
 // Where a place in space shows, how far in space so much of the canvas is, and the eye's turn: across, up and towards it
-const seenAt = (K, p) => [K.x + K.s * dot3(K.a, p), K.y + K.s * dot3(K.b, p)];
+const seenAt = (K, p) => [K.x + K.s * v3.dot(K.a, p), K.y + K.s * v3.dot(K.b, p)];
 const alongEye = (K, dx, dy) => K.a.map((v, q) => (v * dx + K.b[q] * dy) / K.s);
 function eyeM(K) { const up = K.b.map(v => -v); return [...K.a, ...up, ...v3.cross(K.a, up)]; }
 

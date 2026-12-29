@@ -42,7 +42,20 @@ try:
         seen.append((r.status, r.will_close, c.sock is not None))
     check("errors keep their connection: 404, 403 to a post with a body, 404 to a HEAD, each followed by a page on the same connection",
           [s for s, *_ in seen] == [404, 200, 403, 200, 404, 200] and not any(w for _, w, _ in seen) and all(k for *_, k in seen), seen)
+    # a post refused before its body was read (not a file nouPix takes, no JSON): the next request starts clean
+    seen = []
+    for method, path, body in [('POST', '/media?name=x.exe', b'GET / HTTP/1.1\r\n' * 20000), ('GET', '/', None), ('POST', '/package', b'nonsense'), ('GET', '/', None), ('POST', '/media/clean', b'[1]'), ('GET', '/', None)]:
+        c.request(method, path, body=body); r = c.getresponse(); r.read(); seen.append(r.status)
+    check("a post refused with its body unread leaves the connection clean for the next request", seen == [400, 200, 400, 200, 400, 200], seen)
+    c.request('POST', '/media?name=x.webm', body=b'x', headers={'Origin': 'null'}); r = c.getresponse(); r.read()
+    check("a post from a page with no address (another site's frame) is refused", r.status == 403, r.status)
     c.close()
+    # the desktop app lets open only the windows it knows by name
+    js = ''.join(open(os.path.join(root, f), encoding='utf-8').read() for f in files if f.endswith('.js'))
+    main = open(os.path.join(root, 'desktop', 'main.js'), encoding='utf-8').read()
+    opened = set(re.findall(r"window\.open\('', '(olm-\w+)'", js)) | ({'olm-cues', 'olm-timeline'} if "'olm-' + k" in js else set())
+    known = set(re.findall(r"^  '(olm-[a-z]+)': \{", main, re.M))
+    check("every window the page opens is one the desktop app lets open", len(opened) == 6 and opened == known, (sorted(opened), sorted(known)))
 finally:
     b.terminate()
 print("FAILED:", fails or "none")

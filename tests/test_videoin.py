@@ -153,7 +153,7 @@ try:
       const paint = () => {{ x.fillStyle = '#f00'; x.fillRect(0, 0, 160, 180); x.fillStyle = '#00f'; x.fillRect(160, 0, 160, 180); }};
       paint(); setInterval(paint, 40);
       project.sources.push(fixDeviceSource({{ id: 'pic', kind: 'camera', name: 'Picture', fit: 'stretch' }}));
-      devState(srcById('pic')).off = true;
+      Object.assign(devState(srcById('pic')), {{ off: true, at: performance.now() + 60000 }});   // (not let go as one nothing has shown for 5 s)
       const v = document.createElement('video'); v.muted = true; v.srcObject = c.captureStream(30); v.play(); mediaEls.set('pic', v);
       const z = project.zones[0], L = newLayer('b-ambilight'); z.layers = [L]; ui.layer = L.id; ui.rightTab = 'content'; commit(); renderRight(); }})()""")
     settle(0.5)

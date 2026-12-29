@@ -118,14 +118,14 @@ function deleteZone(z) {
   syncMedia(); commit(); renderRight(); renderSrcList();
   toast(`${z.name} deleted. ${MOD}Z brings it back.`);
 }
-// The opacity of a zone is its master. Every slider for it (Content tab, Scenes tab, Inspector) stays in step. On the
-// X-Fader's zones it is the most the zone reaches: the fader mixes within it (zoneLevel).
 // Where a zone's content is see-through: black, or the zones below it (a step of undo)
 function setZoneThrough(z, on) {
   z.through = !!on;
   commit({ lists: false });
   renderRight();
 }
+// The opacity of a zone is its master. Every slider for it (Content tab, Scenes tab, Inspector) stays in step. On the
+// X-Fader's zones it is the most the zone reaches: the fader mixes within it (zoneLevel).
 function setZoneOpacity(z, v, from) {
   z.opacity = v;
   if (REMOTE_CLIENT && from) remoteOp({ op: 'opacity', zone: z.id, value: v });   // live on the main computer while it moves
@@ -319,16 +319,22 @@ function duplicateSel() {
   }
   if (!out.length) return;
   normalizeGroups(); markGeom(); rebuildGeometry();
-  let placed = 0, left = 0;
   const outs = new Set(pairs.filter(([p]) => p).map(([p]) => p.ctrl.id + ':' + p.out));
-  for (const [p, g] of pairs) {
-    if (!p || outs.size > 1) continue;
-    const chain = p.ctrl.chains[p.out];
-    if (p.ctrl.mode === 'manual') g.addr = manualNextFree(p.ctrl, g);
-    chain.push(g.id); markPatch(); computePatch();
-    if (g._patch && g._patch.first >= 0 && !g._patch.overflow) placed++;
-    else { chain.pop(); markPatch(); computePatch(); left++; }
+  let copies = outs.size === 1 ? pairs.filter(([p]) => p).map(([, g]) => g) : [];
+  const all = copies.length;
+  if (all) {
+    const { ctrl, out: o } = pairs.find(([p]) => p)[0], chain = ctrl.chains[o], before = chain.slice();
+    for (const g of copies) { if (ctrl.mode === 'manual') g.addr = manualNextFree(ctrl, g); chain.push(g.id); }
+    // all at once; while one doesn't fit, it goes, and with it those after it that are as large
+    for (;;) {
+      markPatch(); computePatch();
+      const k = copies.findIndex(g => !g._patch || g._patch.first < 0 || g._patch.overflow), big = copies[k];
+      if (!big) break;
+      copies = copies.filter((g, i) => i < k || (i > k && !(BPP(g) === BPP(big) && g._n >= big._n)));
+      chain.splice(0, Infinity, ...before, ...copies.map(g => g.id));
+    }
   }
+  const placed = copies.length, left = all - placed;
   onPatchChanged();
   ui.sel = new Set(out);
   commit(); renderRight();
@@ -414,6 +420,10 @@ function roomOf(units) {
   const z = zoneOfAll(units.flatMap(u => u.list)), s = project.settings;
   return z ? { x0: z.x, y0: z.y, x1: z.x + z.w, y1: z.y + z.h } : { x0: 0, y0: 0, x1: s.compW, y1: s.compH };
 }
+// Several fixtures align to the box around all of them, a single one to the canvas. Locked fixtures stay put,
+// but still count for the box, so the others can be lined up with one that is locked.
+// With one whole group selected, its fixtures are lined up with each other. Otherwise each whole group in the
+// selection moves as one block (a block holding a locked fixture stays put), and the other fixtures one by one.
 function alignSel(edge) { // l, cx, r: left edges, centres, right edges; t, cy, b likewise vertically
   const free = freeUnits(), units = arrangeUnits();
   if (!free.length) return;
@@ -553,8 +563,7 @@ function addTimelineAudio(T, file, start = 0, A = null) {
 }
 function removeTimelineAudio(T, A) {
   T.audios = T.audios.filter(x => x !== A);
-  const el = tlAudios.get(A.id);
-  if (el) { el.pause(); el.removeAttribute('src'); tlAudios.delete(A.id); }   // (an undo makes it again)
+  tlAudioGone(A.id);
   if (ui.tlSel === A.id) ui.tlSel = null;
   tlAudioSync(T, tlPos(), tlPlaying(T));
   commit({ lists: false }); refreshTimeline();
@@ -1299,8 +1308,6 @@ function pasteFixtures(d, point) {
 const pasteFromClipboard = point => fromClipboard(d => (isClip(d) ? pasteFixtures(d, point) : toast('Nothing to paste: copy fixtures first (right-click → Copy, or ' + MOD + 'C).')));
 
 /* ---------- a controller's patch: by universes, by pixels, or manual ---------- */
-// Patch mode: universes per output, pixels per output, or manual (each fixture its own address). Into Manual, every
-// fixture keeps the address it has; out of it, they all go on OUT 1 in the order of their addresses.
 // Manual: every fixture keeps an address of its own, so changing one never moves the others (one without would follow
 // the fixture before it). Those without get where they are now, or the next free address when they aren't sent.
 function manualPin(c) {
@@ -1309,15 +1316,17 @@ function manualPin(c) {
   for (const id of c.chains[0] || []) {
     const f = fxById(id), p = f && f._patch;
     if (!f || f.addr) continue;
-    f.addr = p && p.first >= 0 ? (({ u, ch }) => ({ u, ch }))(addrOf(p, p.first)) : manualNextFree(c, f);
+    f.addr = p && p.first >= 0 ? addrOf(p, p.first) : manualNextFree(c, f);
   }
 }
+// Patch mode: universes per output, pixels per output, or manual (each fixture its own address). Into Manual, every
+// fixture keeps the address it has; out of it, they all go on OUT 1 in the order of their addresses.
 function setCtrlMode(c, mode) {
   if (c.mode === mode) return;
   ensurePatch();
   const ids = c.chains.flat().filter(fxById);
   if (mode === 'manual') {
-    for (const id of ids) { const f = fxById(id), p = f._patch; if (p && p.first >= 0) { const a = addrOf(p, p.first); f.addr = { u: a.u, ch: a.ch }; } }
+    for (const id of ids) { const f = fxById(id), p = f._patch; if (p && p.first >= 0) f.addr = addrOf(p, p.first); }
     c.chains = [ids];
     c.mode = 'manual';
     markPatch(); manualPin(c);
@@ -1347,13 +1356,6 @@ function setOwnCounts(c, own) {
   markPatch(); commit();
 }
 // How the outputs start, filled from where they are now so nothing moves until a value is changed
-function setUniPlace(c, v) {
-  const L = ctrlOuts(c);
-  if (v === 'start') c.outStarts = L.map(x => x.base);
-  if (v === 'each') c.outUnis = L.map(x => Array.from({ length: x.upo }, (_, k) => uniAt(x, k)));
-  if (v === 'order') delete c.uniPlace; else c.uniPlace = v;
-  markPatch(); commit();
-}
 function setPxPlace(c, v) {
   if (v === 'typed') c.outAt = ctrlOuts(c).map(x => ({ u: x.base, ch: x.start + 1 }));
   if (v === 'channel') delete c.pxPlace; else c.pxPlace = v;

@@ -21,7 +21,6 @@ function refreshCues() {
 }
 document.addEventListener('focusout', e => { if (cuesPending && e.target.closest && e.target.closest('.cuepanel')) setTimeout(() => { if (!cuesBusy()) refreshCues(); }); }, true);
 
-// How a cue's actions read: "Strips ▸ Blue ▲100%" each
 // A control's value as read: a number as typed, a colour as its hex, a switch On or Off, a list's label
 function valueText(inp, v) {
   if (!inp) return String(v);
@@ -32,6 +31,7 @@ function valueText(inp, v) {
   return fmtV(Math.round(v * 100) / 100);
 }
 const ctlName = (src, inp) => (srcById(src) || { name: '?' }).name + ' · ' + (inp ? inp.LABEL || inp.NAME : '?');
+// How a cue's actions read: "Strips ▸ Blue ▲100%" each
 function actionText(a) {
   if (a.kind === 'param') {
     const z = zoneById(a.zone), inp = cueInput(a.src, a.ctl);

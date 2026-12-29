@@ -28,10 +28,9 @@ const uniLabel = (u, c) => u + uniOff(c);
 // An address as shown: U 1 · ch 4, or on DDP the channel in the controller's run, ch 516
 const chLabel = (a, c, sep = ' · ') => (isDdp(c) ? 'ch ' + (a.u * 512 + a.ch) : `U ${uniLabel(a.u, c)}${sep}ch ${a.ch}`);
 // Where each output of a controller is: its first universe, how many universes it has, the channel it starts at (counted
-// from its first universe) and, in Pixels mode, how many pixels it takes; list: its universes when they were typed one
-// by one (then not one after another). The first output starts at the controller's start universe and start channel.
+// from its first universe) and, in Pixels mode, how many pixels it takes. The first output starts at the controller's start universe and start channel.
 // Universes mode: each output a number of universes (the same for all, or its own), after the one before, from its
-// first universe typed, or every universe typed. Pixels mode: each output the universes its pixels need, on from the
+// first universe typed. Pixels mode: each output the universes its pixels need, on from the
 // channel where the one before ends, on a new universe, or from a universe and channel typed. Manual: no outputs, one
 // run over every universe from 0, where each fixture has its own address.
 const MANUAL_UNIS = 32768;
@@ -66,29 +65,17 @@ function ctrlOuts(c) {
     }
     return out;
   }
-  const place = c.uniPlace || 'order';
   let base = c.startUniverse;
   for (let o = 0; o < c.outputs; o++) {
     const n = upoOf(c, o), start = o === 0 ? c.startCh - 1 : 0;
-    const list = place === 'each' && c.outUnis && c.outUnis[o] && c.outUnis[o].length ? c.outUnis[o] : null;
-    if (list) {
-      const L = { base: list[0], upo: list.length, start, end: list.length * 512, px: 0 };
-      // one after another from the first: as any other output; else the universes as typed
-      if (list.some((u, i) => u !== list[0] + i)) L.list = list;
-      out.push(L);
-      base = Math.max(...list) + 1;
-      continue;
-    }
     // its start typed on its line (uniAt), or from a file of before (outStarts); else right after the output before
     const at = c.uniAt && c.uniAt[o];
-    const b = at ? at.u : place === 'start' && c.outStarts && Number.isInteger(c.outStarts[o]) ? c.outStarts[o] : base;
+    const b = at ? at.u : c.uniPlace === 'start' && c.outStarts && Number.isInteger(c.outStarts[o]) ? c.outStarts[o] : base;
     out.push({ base: b, upo: n, start: at ? at.ch - 1 : start, end: n * 512, px: 0 });
     base = b + n;
   }
   return out;
 }
-// The universe of an output's k-th universe
-const uniAt = (L, k) => (L.list ? L.list[k] : L.base + k);
 // The multicast group of an sACN universe (as the bridge sends to it): 239.255, then the universe's two bytes
 const sacnGroup = u => `239.255.${u >> 8}.${u & 255}`;
 let patchVersion = 0;
@@ -116,11 +103,11 @@ function computePatch() {
       const L = layout[o], { base, upo, start, end, px } = L, manualMode = !!L.manual;
       const cap = upo * 512;
       const unis = manualMode ? [] : new Array(upo).fill(null);
-      const info = { base, upo, start, end, px, list: L.list, manual: manualMode, pixels: 0, overflow: 0, ch: 0, fixtures: 0 };
+      const info = { base, upo, start, end, px, manual: manualMode, pixels: 0, overflow: 0, ch: 0, fixtures: 0 };
       let lin = start, pxUsed = 0;
       const getUni = u => {
         if (unis[u]) return unis[u];
-        const num = uniAt(L, u);
+        const num = base + u;
         // a universe is Art-Net's or sACN's at an address; with sACN to multicast groups it is the same one for every
         // controller on sACN, and can be used once
         const key = (sacn ? 's|' : ddp ? 'd|' : 'a|') + (mcast ? '*' : c.ip.trim()) + '|' + num;
@@ -145,7 +132,7 @@ function computePatch() {
         // advanced patch: this fixture starts at a set universe and channel of its output; the ones after it follow on
         if (f.addr && manualMode) { lin = f.addr.u * 512 + f.addr.ch - 1; manual = true; }
         else if (f.addr) {
-          const u = L.list ? L.list.indexOf(f.addr.u) : f.addr.u - base;
+          const u = f.addr.u - base;
           if (u >= 0 && u < upo) { const at = u * 512 + f.addr.ch - 1; manual = true; overlap = at < lin; lin = at; }
           else outside = true;
         }
@@ -171,7 +158,7 @@ function computePatch() {
         // tunable white: 5 the warm channel, 6 the cold one
         for (const ch of f.order) oi.push(isTunable(f.order) ? (ch === 'W' ? 5 : 6) : ch === 'R' ? 0 : ch === 'G' ? 1 : ch === 'B' ? 2 : f.order.length === 1 ? 4 : 3);
         f._out = { unis, lin: L, oi };
-        f._patch = { ctrl: c, out: o, pos: info.fixtures, first, last, base, list: L.list, overflow: ovf, manual, overlap, outside };
+        f._patch = { ctrl: c, out: o, pos: info.fixtures, first, last, base, overflow: ovf, manual, overlap, outside };
         info.fixtures++; info.pixels += n - ovf; info.overflow += ovf;
       }
       info.ch = Math.min(lin, cap);
@@ -187,10 +174,8 @@ function computePatch() {
 // The patch is worked out again when something changed it, its channels as they are now (output.js), and the list and panels then
 // show the new addresses
 function ensurePatch() { if (patchDirty) { computePatch(); buildOutput(); onPatchChanged(); } }
-// A channel of an output as a universe and channel: base, or the output's (or patch's) layout with its typed list
-const addrOf = (base, lin) => (typeof base === 'object' && base
-  ? { u: base.list ? base.list[lin >> 9] : base.base + (lin >> 9), ch: (lin & 511) + 1 }
-  : { u: base + (lin >> 9), ch: (lin & 511) + 1 });
+// A channel of an output (its layout, or a fixture's patch) as a universe and channel
+const addrOf = (L, lin) => ({ u: L.base + (lin >> 9), ch: (lin & 511) + 1 });
 function addrText(p) {
   if (!p || p.first < 0) return '';
   const a = addrOf(p, p.first), b = addrOf(p, p.last);
@@ -247,22 +232,15 @@ function manualNextFree(c, f) {
   if (s && (s + w > 512 || (need <= 512 && s + need > 512))) at += 512 - s;
   return { u: Math.floor(at / 512), ch: at % 512 + 1 };
 }
-// channels an output would use with an extra fixture appended (for Patch to)
-// Whether fixtures (a chain, and one more) fit on a controller's output: in its universes, from its start channel,
-// and in Pixels mode within its pixels
-function fitsOn(c, o, chain, extra) {
+// Whether a chain of fixtures fits on a controller's output (for Patch to): in its universes, from its start channel, and in
+// Pixels mode within its pixels
+function fitsOn(c, o, chain) {
   if (c.mode === 'manual') return true;
   const L = ctrlOuts(c)[o];
   let lin = L.start, n = 0;
-  for (const f of [...chain.map(fxById).filter(Boolean), extra]) {
-    if (!f) continue;
-    const bpp = BPP(f);
-    n += f._n;
-    for (let i = 0; i < f._n; i++) { if (!c.split) { const w = lin % 512; if (w + bpp > 512) lin += 512 - w; } lin += bpp; }
-  }
+  for (const f of chain.map(fxById)) if (f && f._n) { n += f._n; lin = (lin >> 9) * 512 + pixelRun(lin & 511, f._n, BPP(f), c.split); }
   return lin <= L.upo * 512 && (!L.px || n <= L.px);
 }
 // An output's universes as shown: U 1, or U 1–4 (sACN's one higher); on DDP its channels, ch 1–900
 const uniRange = (c, L) => (L.manual ? 'its own addresses' : isDdp(c) ? `ch ${L.base * 512 + L.start + 1}–${L.base * 512 + Math.max(L.start + 1, L.end)}`
-  : L.list ? 'U ' + L.list.map(u => uniLabel(u, c)).join(', ')
   : L.upo > 1 ? `U ${uniLabel(L.base, c)}–${uniLabel(L.base + L.upo - 1, c)}` : `U ${uniLabel(L.base, c)}`);

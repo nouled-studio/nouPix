@@ -133,6 +133,9 @@ try:
     check("Save as asks again", ev("window._asked") == 2 and ev("window._written.length") == 3)
     ev("(() => { setAutosave(true); project.name = 'Autosaved'; commit(); })()"); settle(2.6)
     check("with autosave on, a change reaches the file by itself", ev("window._asked") == 2 and "Autosaved" in ev("window._written.at(-1)"), ev("window._written.length"))
+    last = ev("""async () => { project.name = 'Last word'; commit(); const h = projectFile, keep = JSON.parse(serialize()); loadProject(blankProject('Other')); setProjectFile(null); await new Promise(r => setTimeout(r, 2500));
+      const w = window._written.at(-1); loadProject(keep); setProjectFile(h); return w; }""")
+    check("…a change made just before another project is opened too, and the other one not into its file", "Last word" in last and "Other" not in last, last[:80])
     ev("(() => { setAutosave(false); const n = window._written.length; project.name = 'Not autosaved'; commit(); window._n = n; })()"); settle(2.6)
     check("and with it off, it doesn't", ev("window._written.length === window._n"))
     ev("(() => { window.showSaveFilePicker = window._picker; projectFile = null; })()")

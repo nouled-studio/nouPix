@@ -338,8 +338,8 @@ function ensureChains(c) {
 }
 // How a controller's outputs are laid out, beyond one count for all (absent: as before 1.7, nothing changes):
 // same false: each output its own count (upos: universes, pxOuts: pixels; kept past the outputs, for when they come back);
-// uniPlace (Universes): 'order' each after the one before, 'start' its first universe typed (outStarts), 'each' every
-// universe typed (outUnis); pxPlace (Pixels): 'channel' on from the channel the one before ends at, 'universe' on a
+// uniPlace (Universes): 'order' each after the one before, 'start' its first universe typed (outStarts, in files of 1.7.0;
+// since then on its line, uniAt: { u, ch }); pxPlace (Pixels): 'channel' on from the channel the one before ends at, 'universe' on a
 // new universe, 'typed' its start typed (outAt: { u, ch }); from1: the device shows universe 0 as 1 (only what is shown).
 const UNI_PLACES = ['order', 'start'], PX_PLACES = ['channel', 'universe', 'typed'];
 function fixOutputPlan(c) {
@@ -350,11 +350,7 @@ function fixOutputPlan(c) {
   if ('uniPlace' in c && !UNI_PLACES.includes(c.uniPlace)) delete c.uniPlace;
   if ('pxPlace' in c && !PX_PLACES.includes(c.pxPlace)) delete c.pxPlace;
   if ('outStarts' in c) { if (Array.isArray(c.outStarts)) c.outStarts = c.outStarts.slice(0, 128).map(v => int(v, 0, 32767, null)); else delete c.outStarts; }
-  if ('outUnis' in c) {
-    // a universe typed: kept as it is, or dropped when it isn't one
-    if (Array.isArray(c.outUnis)) c.outUnis = c.outUnis.slice(0, 128).map(l => (Array.isArray(l) ? l.map(Number).filter(v => Number.isInteger(v) && v >= 0 && v <= 32767).slice(0, 64) : []));
-    else delete c.outUnis;
-  }
+  delete c.outUnis;   // (every universe typed: 1.7.0's, no more)
   for (const k of ['uniAt', 'outAt']) if (k in c) {
     if (Array.isArray(c[k])) c[k] = c[k].slice(0, 128).map(a => (a && typeof a === 'object' && Number.isFinite(Number(a.u)) ? { u: int(a.u, 0, 32767, 0), ch: int(a.ch, 1, 512, 1) } : null));
     else delete c[k];
@@ -384,8 +380,8 @@ const clampGamma = v => clamp(numOr(v, 1), 1, 3);
 
 /* ---------- look-ups ---------- */
 const zoneById = id => project.zones.find(z => z.id === id);
-// The crossfader (project.xfade): while it is on, x sets the levels of two zones, A at 1 - x and B at x, and nothing
-// else does; phone: the Remote page shows it too. Its two zones, while it is on and both are there; null otherwise.
+// The crossfader (project.xfade): while it is on, x sets the levels of two zones, A at 1 - x and B at x, over
+// their own; phone: the Remote page shows it too. Its two zones, while it is on and both are there; null otherwise.
 function xfZones() {
   const X = project.xfade;
   if (!X || !X.on || X.a === X.b) return null;

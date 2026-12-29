@@ -148,6 +148,10 @@ try:
           const t0 = performance.now(), r = madRig({ surfaces: [s(60000, 60000), s(4, 3)] }); return [r.fixtures.length, r.notes[0], performance.now() - t0 < 2000]; }""")
         check("a .mad grid of more pixels than there can be: left out and said, the others in", r[0] == 1 and "left out" in r[1] and r[2], r)
 
+        r = ev("""() => { const p = blankProject('P'); p.zones[0].layers = [{ src: 'b-bars', params: { 'b-bars': '#zzz', 'b-plasma': [1], 'b-rain': { angle: 90 } } }]; loadProject(p); tick();
+          let b; try { b = fixtureBounds({ type: 'path', each: true, pts: Array.from({ length: 400000 }, (_, i) => i % 1000) }); } catch (e) { b = String(e); } return [Object.keys(project.zones[0].layers[0].params), b]; }""")
+        check("an effect's controls that are no controls: gone; a path of 200,000 points has its bounds", r == [["b-rain"], {"x0": 0, "y0": 1, "x1": 998, "y1": 999}], r)
+
         # ---------- SVG
         r = ev("""async () => { olm.loadProject(blankProject('S')); window.ran = 0; const svg = (vb, more = '') => new File([`<svg xmlns="http://www.w3.org/2000/svg" ${vb} onload="window.ran++"><script>window.ran++</script><line x1="10" y1="10" x2="900" y2="40"/><circle cx="300" cy="300" r="100" onclick="1"/>${more}</svg>`], 'a.svg', { type: 'image/svg+xml' });
           const out = []; for (const vb of ['viewBox="0 0 0 0"', 'viewBox="0 0 -5 1000"', 'viewBox="a b c d" width="-3"', 'width="1000" height="1000"']) { project.fixtures = []; await importSvg(svg(vb), { fixtures: true, guide: false, pitch: 10 }); tick(); out.push([project.fixtures.length, project.fixtures.every(f => [...f._pts].every(isFinite))]); }

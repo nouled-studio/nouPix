@@ -116,7 +116,7 @@ function madRig(top) {
     if (!q) { notes.push(`${s.name}: no position, left out.`); return; }
     const qv = new DataView(q.buffer, q.byteOffset, q.byteLength), c = [];
     for (let k = 0; k < Math.min(4, qv.getUint32(0)); k++) c.push([qv.getFloat64(4 + 16 * k), qv.getFloat64(12 + 16 * k)]);
-    if (c.length < 4) { notes.push(`${s.name}: its shape is not one nouPix reads, left out.`); return; }
+    if (c.length < 4 || !c.flat().every(isFinite)) { notes.push(`${s.name}: its shape is not one nouPix reads, left out.`); return; }
     // a point of the fixture's box (u along its first edge, v along its last), as MadMapper maps its box
     const at = (u, v) => [0, 1].map(d => c[0][d] + u * (c[1][d] - c[0][d]) + v * (c[3][d] - c[0][d]) + u * v * (c[2][d] - c[3][d] - c[1][d] + c[0][d]));
     const local = [];
@@ -156,6 +156,8 @@ function madRig(top) {
     if (r.remapped) d.remap.set(r.universe | 0, r.remappedUniverse | 0);
     devs.set(r.ip, d);
   }
+  const heard = [...devs.values()].flatMap(d => [...d.unis]);
+  if (new Set(heard).size < heard.length) notes.push('Some universes are listened to by more than one device: each fixture goes on the one that has all of its universes.');
   return { fixtures, devices: [...devs.values()], notes, unicast: !!(top.projectSettings && top.projectSettings.artNetOutputUnicast) };
 }
 
@@ -189,8 +191,7 @@ async function importMadDialog(file) {
 function importMad(rig, opt) {
   const all = rig.fixtures.flatMap(f => f.pts);
   const fy = opt.flip ? 1 : -1;   // MadMapper's y goes up, the stage's down
-  const xs = all.map(p => p[0]), ys = all.map(p => fy * p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const { lo: [x0, y0], hi: [x1, y1] } = boxOf3(all.map(p => [p[0], fy * p[1], 0]));
   const W = project.settings.compW, H = project.settings.compH;
   const k = Math.min(W * 0.9 / Math.max(1e-9, x1 - x0), H * 0.9 / Math.max(1e-9, y1 - y0));
   const T = p => [W / 2 + (p[0] - (x0 + x1) / 2) * k, H / 2 + (fy * p[1] - (y0 + y1) / 2) * k];
@@ -214,7 +215,7 @@ function importMad(rig, opt) {
   // the Patch tab on the controller that has the most of them
   if (ctrls.length) ui.selCtrl = ctrls.reduce((a, c) => (c.chains[0].length > a.chains[0].length ? c : a)).id;
   markGeom(); markPatch(); rebuildGeometry(); commit(); renderAll();
-  if (typeof fitView === 'function') fitView();
+  fitView();
   const adv = ctrls.some(c => c.from1);
   toast(`Imported ${made.length} fixtures from the .mad file` + (ctrls.length ? ` and ${ctrls.length} Manual controller${ctrls.length > 1 ? 's' : ''}` : '') + '.'
     + (adv ? ' Universes shown from 1 where the device counts them so (Output settings).' : '') + ' Beta: check them against the original.');
@@ -261,7 +262,7 @@ function madPatch(rig, made) {
     c.chains = [[]];
     if (d) {
       c.discovered = [...d.unis].sort((a, b) => a - b);
-      const mk = typeof makerOf === 'function' ? makerOf({ shortName: d.name, longName: d.longName }) : null;
+      const mk = makerOf({ shortName: d.name, longName: d.longName });
       if (mk) { c.maker = mk.id; if (mk.from1 && proto !== 'sacn') c.from1 = true; }
     }
     project.controllers.push(c); ctrls.set(key, c);
@@ -284,7 +285,5 @@ function madPatch(rig, made) {
     if (m.split) c.split = true;
   });
   for (const c of ctrls.values()) ensureChains(c);
-  const twice = rig.devices.length > 1 && [...new Set(rig.devices.flatMap(d => [...d.unis]))].some(u => rig.devices.filter(d => d.unis.has(u)).length > 1);
-  if (twice) rig.notes.push('Some universes are listened to by more than one device: each fixture went on the one that has all of its universes.');
   return [...ctrls.values()];
 }

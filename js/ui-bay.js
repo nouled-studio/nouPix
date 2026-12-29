@@ -262,7 +262,7 @@ function bayIn(D, t) {
   const mt = macroTargetOf(t);
   // another scope's macro (All zones', or another zone's): the wire ends at its tab, dashed
   if (mt && mt.zone !== macroScope()) { const tab = $(`.bay [data-mscope="${CSS.escape(mt.zone)}"]`, D); return tab ? { el: tab, folded: true } : null; }
-  const groups = mt && mt.i != null ? [mt.id] : /^(sc|nx|pl):/.test(t) ? ['z:' + t.split(':')[1]] : t.startsWith('p:') ? ['fx:' + t.slice(2, t.indexOf(':', 2))] : [];
+  const groups = mt && mt.i != null ? [mt.id] : /^(sc|nx|sv|pl|pn|pv):/.test(t) ? ['z:' + t.split(':')[1]] : t.startsWith('p:') ? ['fx:' + t.slice(2, t.indexOf(':', 2))] : [];
   for (const g of groups) { const head = $(`.bay [data-group="${CSS.escape(g)}"] .bdot.in`, D); if (head) return { el: head, folded: true }; }
   return null;
 }
@@ -350,7 +350,6 @@ function bayRemoveSel() {
   const [sid, name] = id.slice(2).split('|'), src = srcById(sid);
   if (src) setMacroLink(src, name, '');
 }
-// With each message: where each control is, each slider and button, and the wires (a hot one shows the control moving)
 // Where its macro takes an effect's control, 0 to 1 as its slider shows it, while that macro changes it (the slider
 // keeps the control's own value, which is what it sets): { x, mac }, or null
 function bayEffective(t) {
@@ -365,6 +364,7 @@ function bayEffective(t) {
   const lo = inp.MIN ?? 0, hi = inp.MAX ?? 1;
   return hi > lo ? { x: clamp((macroOver(mac, inp, v, M) - lo) / (hi - lo), 0, 1), mac } : null;
 }
+// With each message: where each control is, each slider and button, and the wires (a hot one shows the control moving)
 function bayUpdate(D) {
   if (bayDragging || bay.drag) return;
   for (const s of $$('.bay [data-sw]', D)) s.style.background = toHex(macroRgb(macroScopeSet(macroScope())[s.dataset.sw]));

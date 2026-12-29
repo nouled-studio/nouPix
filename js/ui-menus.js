@@ -359,14 +359,14 @@ function controllerMenu(e, c) {
 }
 function chipMenu(e, fid, c, o) {
   if (mappingLocked()) return;   // the operator's mapping is locked
-  const fx = fxById(fid), chain = c.chains[o], k = chain.indexOf(fid);
+  const fx = fxById(fid), chain = c.chains[o], k = chain.indexOf(fid), man = c.mode === 'manual';   // (manual: at its address, in no order)
   menu(at(e), [
-    { head: `${fx.name} · OUT ${o + 1} · #${k + 1} of ${chain.length}` },
+    { head: man ? `${fx.name} · ${outLabel(fx._patch)}` : `${fx.name} · OUT ${o + 1} · #${k + 1} of ${chain.length}` },
     ['Select it', () => { ui.sel = new Set([fid]); onSelection(); }],
-    ['Move earlier', () => moveOnOutput([fid], -1), { key: 'Alt ↑', disabled: k === 0 }],
-    ['Move later', () => moveOnOutput([fid], 1), { key: 'Alt ↓', disabled: k === chain.length - 1 }],
-    ['Move to the start of the output', () => moveToOutputEdge([fid], false), { disabled: k === 0 }],
-    ['Move to the end of the output', () => moveToOutputEdge([fid], true), { disabled: k === chain.length - 1 }],
+    !man && ['Move earlier', () => moveOnOutput([fid], -1), { key: 'Alt ↑', disabled: k === 0 }],
+    !man && ['Move later', () => moveOnOutput([fid], 1), { key: 'Alt ↓', disabled: k === chain.length - 1 }],
+    !man && ['Move to the start of the output', () => moveToOutputEdge([fid], false), { disabled: k === 0 }],
+    !man && ['Move to the end of the output', () => moveToOutputEdge([fid], true), { disabled: k === chain.length - 1 }],
     '-',
     ['Unpatch', () => { unassign(fid); markPatch(); commit(); renderRight(); }, { danger: true }],
   ]);

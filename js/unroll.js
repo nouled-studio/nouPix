@@ -27,7 +27,7 @@ function joinedRuns(list) {
       const A = E[e], B = E[g], d = v3.far(A.p, B.p);
       if (g === e || d >= d2 || 4 * d > Math.min(usual, A.long, B.long)) continue;
       const way = v3.sub(B.p, A.p), k = 0.7 * d;
-      if (d > touch ? dot3(way, A.out) < k || dot3(way, B.out) > -k : dot3(A.out, B.out) > 0.95) continue;
+      if (d > touch ? v3.dot(way, A.out) < k || v3.dot(way, B.out) > -k : v3.dot(A.out, B.out) > 0.95) continue;
       if (d < d1) { d2 = d1; d1 = d; best = g; } else d2 = d;
     }
     return d2 > 2 * d1 + usual / 100 && !(best >> 1 === e >> 1 && 20 * d1 > E[e].long) ? best : -1;
@@ -46,7 +46,7 @@ function joinedRuns(list) {
 // Dots make rings, arcs and rows too: those at one level (down: the way from one to the next), from the one furthest out, each
 // going on to the nearest one left
 function dotRuns(dots, down) {
-  const at = dots.map(f => ledAt(f, 0)), level = levelsOf(at.map(p => dot3(p, down)), sizeOf3(at) / 50), sets = [];
+  const at = dots.map(f => ledAt(f, 0)), level = levelsOf(at.map(p => v3.dot(p, down)), sizeOf3(at) / 50), sets = [];
   level.forEach((k, i) => (sets[k] || (sets[k] = [])).push(i));
   return sets.map(left => {
     const { lo, hi } = boxOf3(left.map(i => at[i])), order = [];
@@ -76,11 +76,11 @@ function levelsOf(v, tol) {
 // As for one who walks through them or, where they lie level, stands before them
 function ringWays(n) {
   const k = [2, 1, 0].reduce((a, q) => (Math.abs(n[q]) > Math.abs(n[a]) + 1e-6 ? q : a)), level = k === 1, s = (k ? -1 : 1) * (Math.sign(n[k]) || 1);
-  const down = v3.unit(n.map(v => v * s)), up = level ? [0, 0, 1] : [0, 1, 0], mid = v3.unit(v3.sub(up, down.map(v => v * dot3(up, down))));
+  const down = v3.unit(n.map(v => v * s)), up = level ? [0, 0, 1] : [0, 1, 0], mid = v3.unit(v3.sub(up, down.map(v => v * v3.dot(up, down))));
   return { down, mid, right: level ? v3.cross(mid, down) : v3.cross(down, mid) };
 }
 // Whether what goes along e goes forward there: from left to right; upright, from the top down; or else on through the rings
-const forward = (e, W) => [dot3(e, W.right), -dot3(e, W.mid), dot3(e, W.down)].reduce((a, v) => (Math.abs(v) > 1.001 * Math.abs(a) ? v : a)) >= 0;
+const forward = (e, W) => [v3.dot(e, W.right), -v3.dot(e, W.mid), v3.dot(e, W.down)].reduce((a, v) => (Math.abs(v) > 1.001 * Math.abs(a) ? v : a)) >= 0;
 // A run measured: its pixels in space, in order (q), how far along it each is (s), how long it is, closed up when it goes round (long), its
 // middle (c), from its first pixel to its last (chord), and the way through what it goes round, as long as that is large (n), when it
 // goes round something (bent)
@@ -104,7 +104,7 @@ function alongRun(r, G) {
   if (!(L > 0)) return S.fill(0.5);
   // what goes round, or nearly: every ring the same way. An arc or a strip: from left to right, from its one end to the other, or,
   // one of a hub's arms, outwards
-  const ahead = r.round || nearlyRound(r) ? dot3(r.n, v3.cross(W.mid, W.right)) >= 0 : r.hub ? r.out : forward(r.chord, W);
+  const ahead = r.round || nearlyRound(r) ? v3.dot(r.n, v3.cross(W.mid, W.right)) >= 0 : r.hub ? r.out : forward(r.chord, W);
   if (!r.round) return S.map(s => (ahead ? s / L : 1 - s / L));
   // a ring is cut open under its middle, at its lowest there (lying level, at its back)
   const on = (i, way) => (Q[3 * i] - c[0]) * way[0] + (Q[3 * i + 1] - c[1]) * way[1] + (Q[3 * i + 2] - c[2]) * way[2];
@@ -127,7 +127,7 @@ const nearlyRound = r => r.bent && v3.len(r.chord) < r.long / 4;
 function findHubs(runs) {
   const arms = runs.filter(r => !r.round && r.long > 0 && !nearlyRound(r)).map(r => { const l = v3.len(r.chord); return { r, l, d: v3.unit(r.chord), m: [0, 1, 2].map(q => r.q[q] + r.chord[q] / 2) }; }).filter(o => o.l > 0);
   if (arms.length < 3 || !crossing(arms)) return;
-  const goes = (o, c) => { const w = v3.sub(o.m, c), l = v3.len(w), k = dot3(o.d, w); return l >= 0.4 * o.l && Math.abs(k) >= 0.8 * l ? Math.sign(k) : 0; };   // (1 outwards, -1 inwards, 0 not one)
+  const goes = (o, c) => { const w = v3.sub(o.m, c), l = v3.len(w), k = v3.dot(o.d, w); return l >= 0.4 * o.l && Math.abs(k) >= 0.8 * l ? Math.sign(k) : 0; };   // (1 outwards, -1 inwards, 0 not one)
   // those that go from there or to it, without what is much further off: another wheel's
   const about = (list, c) => { const on = list.filter(o => goes(o, c)), far = on.map(o => v3.far(o.m, c)), near = 2.5 * (far.slice().sort((a, b) => a - b)[2] || 0); return on.filter((_, i) => far[i] <= near); };
   // each one's line beyond its two ends, up to four times as long as it is
@@ -163,11 +163,11 @@ function crossing(arms) {
 function turnsRound(arms, c, out) {
   const n = out.length, mean = [0, 1, 2].map(q => out.reduce((a, d) => a + d[q], 0) / n), flat = out.map(d => v3.sub(d, mean));
   let axis = [0, 0, 0];
-  for (let i = 0, by = Math.max(1, n >> 2); i < n; i++) { const w = v3.cross(flat[i], flat[(i + by) % n]), s = dot3(w, axis) < 0 ? -1 : 1; axis = axis.map((v, q) => v + s * w[q]); }
-  const W = ringWays(v3.len(axis) > 1e-6 ? axis : [0, 0, 1]), at = flat.map(d => Math.atan2(dot3(d, W.right), dot3(d, W.mid))), by = at.map((_, i) => i).sort((a, b) => at[a] - at[b]);
+  for (let i = 0, by = Math.max(1, n >> 2); i < n; i++) { const w = v3.cross(flat[i], flat[(i + by) % n]), s = v3.dot(w, axis) < 0 ? -1 : 1; axis = axis.map((v, q) => v + s * w[q]); }
+  const W = ringWays(v3.len(axis) > 1e-6 ? axis : [0, 0, 1]), at = flat.map(d => Math.atan2(v3.dot(d, W.right), v3.dot(d, W.mid))), by = at.map((_, i) => i).sort((a, b) => at[a] - at[b]);
   const gaps = by.map((i, k) => (k ? at[i] - at[by[k - 1]] : at[i] - at[by[n - 1]] + 2 * Math.PI)), usual = gaps.slice().sort((a, b) => a - b)[n >> 1], widest = gaps.indexOf(Math.max(...gaps));
   const from = gaps[widest] > 3 * usual && gaps[widest] > 0.7 ? at[by[widest]] - 1e-6 : -Math.min(0.1, usual / 4), long = Math.max(...arms.map(o => o.r.long)), hub = {};
-  arms.forEach((o, i) => { const t = at[i] - from; Object.assign(o.r, { hub, out: dot3(out[i], o.d) > 0, turn: t - 2 * Math.PI * Math.floor(t / (2 * Math.PI)), c, rank: long }); });
+  arms.forEach((o, i) => { const t = at[i] - from; Object.assign(o.r, { hub, out: v3.dot(out[i], o.d) > 0, turn: t - 2 * Math.PI * Math.floor(t / (2 * Math.PI)), c, rank: long }); });
 }
 
 /* ---------- all of them ---------- */
@@ -177,9 +177,9 @@ function unroll(list, put) {
   const runs = joinedRuns(list.filter(f => f._n > 1 && f.type !== 'matrix')).map(measureRun), dots = list.filter(f => f._n === 1);
   // the way through the rig: through its rings, the larger ones saying more; of dots only, the one they stand in the fewest levels along
   let way = [0, 0, 0];
-  for (const r of runs.filter(r => r.bent).sort((a, b) => v3.len(b.n) - v3.len(a.n))) { const s = dot3(r.n, way) < 0 ? -1 : 1; way = way.map((v, q) => v + s * r.n[q]); }
+  for (const r of runs.filter(r => r.bent).sort((a, b) => v3.len(b.n) - v3.len(a.n))) { const s = v3.dot(r.n, way) < 0 ? -1 : 1; way = way.map((v, q) => v + s * r.n[q]); }
   if (!v3.len(way)) {
-    const at = dots.map(f => ledAt(f, 0)), levels = w => levelsOf(at.map(p => dot3(p, w)), sizeOf3(at) / 50).reduce((a, k) => Math.max(a, k), 0);
+    const at = dots.map(f => ledAt(f, 0)), levels = w => levelsOf(at.map(p => v3.dot(p, w)), sizeOf3(at) / 50).reduce((a, k) => Math.max(a, k), 0);
     way = runs.length || dots.length < 3 ? [0, 0, 1] : [[0, 0, 1], [0, 1, 0], [1, 0, 0]].reduce((a, w) => (levels(w) < levels(a) ? w : a));
   }
   const G = ringWays(way);
@@ -188,8 +188,8 @@ function unroll(list, put) {
   for (const f of list) if (f._n > 1 && f.type === 'matrix') runs.push({ matrix: f, long: 0, c: placeOf3(f, f.cx, f.cy) });
   // one under the other: by how far through the rig they are; those as far, from left to right, then from the top down, then the longest
   // first; a hub's arms where the hub is, one after the other round it
-  const tol = sizeOf3(runs.map(r => r.c)) / 200, by = [G.down, G.right, G.mid.map(v => -v)].map(w => levelsOf(runs.map(r => dot3(r.c, w)), tol));
-  const order = runs.map((_, i) => i).sort((a, b) => by[0][a] - by[0][b] || by[1][a] - by[1][b] || by[2][a] - by[2][b] || dot3(v3.sub(runs[a].c, runs[b].c), G.down) || (runs[b].rank || runs[b].long) - (runs[a].rank || runs[a].long) || (runs[a].hub && runs[a].hub === runs[b].hub ? runs[a].turn - runs[b].turn : 0));
+  const tol = sizeOf3(runs.map(r => r.c)) / 200, by = [G.down, G.right, G.mid.map(v => -v)].map(w => levelsOf(runs.map(r => v3.dot(r.c, w)), tol));
+  const order = runs.map((_, i) => i).sort((a, b) => by[0][a] - by[0][b] || by[1][a] - by[1][b] || by[2][a] - by[2][b] || v3.dot(v3.sub(runs[a].c, runs[b].c), G.down) || (runs[b].rank || runs[b].long) - (runs[a].rank || runs[a].long) || (runs[a].hub && runs[a].hub === runs[b].hub ? runs[a].turn - runs[b].turn : 0));
   order.forEach((k, row) => {
     const r = runs[k], v = (row + 0.5) / runs.length;
     if (r.matrix) { matrixLine(r.matrix, G, (i, u, d) => put(r.matrix, i, u, v + 0.8 * d / runs.length, false, row)); return; }
@@ -201,7 +201,7 @@ function unroll(list, put) {
 // A matrix stays the picture it is, as wide as the lines and as high as one of them: fn(i, how far across, 0 to 1, how far down, -0.5 to 0.5)
 function matrixLine(f, G, fn) {
   const C = matrixCorners(f).map(p => placeOf3(f, ...p)), c = v3.to(C[0], C[2], 0.5), sides = [v3.sub(C[1], C[0]), v3.sub(C[3], C[0])];
-  if (Math.abs(dot3(sides[1], G.right)) > Math.abs(dot3(sides[0], G.right)) + 1e-6) sides.reverse();
-  const [x, y] = sides.map(e => { const l = dot3(e, e) || 1, s = forward(e, G) ? 1 : -1; return e.map(v => s * v / l); });
-  for (let i = 0; i < f._n; i++) { const p = v3.sub(ledAt(f, i), c); fn(i, clamp(dot3(p, x) + 0.5, 0, 1), clamp(dot3(p, y), -0.5, 0.5)); }
+  if (Math.abs(v3.dot(sides[1], G.right)) > Math.abs(v3.dot(sides[0], G.right)) + 1e-6) sides.reverse();
+  const [x, y] = sides.map(e => { const l = v3.dot(e, e) || 1, s = forward(e, G) ? 1 : -1; return e.map(v => s * v / l); });
+  for (let i = 0; i < f._n; i++) { const p = v3.sub(ledAt(f, i), c); fn(i, clamp(v3.dot(p, x) + 0.5, 0, 1), clamp(v3.dot(p, y), -0.5, 0.5)); }
 }

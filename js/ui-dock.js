@@ -153,7 +153,7 @@ function openPanelWindow(k) {
   const d = dressWindow(w, PANELS[k] + ' · nouPix', 'panelwin');
   d.body.append(h('div', { class: 'winbar' }), h('div', { class: 'dockbody', id: 'dockBody' }), h('div', { class: 'toasts', id: 'toasts' }));
   d.addEventListener('input', rangeInput, true);
-  if (k === 'timeline') for (const [on, fn] of [['keydown', tlDeleteKey], ['keydown', tlMarkerKey], ...TL_COPY_KEYS]) d.addEventListener(on, fn, true);
+  if (k === 'timeline') for (const [on, fn] of [['keydown', tlDeleteKey], ['keydown', tlMarkerKey], ['contextmenu', tlKeyMenu], ...TL_COPY_KEYS]) d.addEventListener(on, fn, true);
   d.addEventListener('focusout', () => setTimeout(() => { if (k === 'timeline' ? tlPending && !tlDrag : cuesPending) panelRefresh(k); }), true);
   windowKeys(w);
   w.addEventListener('keydown', e => {
@@ -205,7 +205,6 @@ const PLACE_ICONS = {
   right: placeIcon('<rect x="2" y="3" width="12" height="10"/><rect x="10" y="3.65" width="3.35" height="8.7" fill="currentColor" stroke="none" opacity=".55"/><path d="M10 3v10"/>'),
   window: placeIcon('<rect x="2" y="5" width="9" height="8"/><path d="M5 5V2.5h9V10h-3"/>'),
 };
-// (the cue lists and the timeline are betas, and say so)
 const PANELS = { scenes: 'Scenes', cues: 'Cue lists', timeline: 'Timeline' };
 const PANEL_DRAW = { scenes: b => renderScenes(b, 'side'), cues: b => renderCues(b), timeline: b => renderTimeline(b) };
 const placeOf = k => { const p = (ui.places || {})[k]; return p === 'left' || p === 'right' ? p : 'bottom'; };
@@ -375,7 +374,7 @@ function sceneMenu(anchor, z, sc) {
     sc.thumb && ['Remove snapshot', () => { delete sc.thumb; commit(); }],
     ['Rename, fade time, colour…', () => editScene(sc)],
     [(sc.onOpen ? '✓ ' : '') + 'Play when the project opens', () => setSceneOnOpen(z, sc, !sc.onOpen), { title: 'One scene per zone; a playlist set to play on open goes first' }],
-    ['Duplicate', () => { const c = Object.assign(JSON.parse(JSON.stringify(sc)), { id: uid(), name: nextCopyName(sc.name, new Set(z.scenes.map(x => x.name))) }); z.scenes.splice(z.scenes.indexOf(sc) + 1, 0, c); commit(); }],
+    ['Duplicate', () => { const c = Object.assign(JSON.parse(JSON.stringify(sc)), { id: uid(), name: nextCopyName(sc.name, new Set(z.scenes.map(x => x.name))) }); delete c.onOpen; z.scenes.splice(z.scenes.indexOf(sc) + 1, 0, c); commit(); }],
     '-',
     ['Delete', () => deleteScene(z, sc), { danger: true }],
   ]);
@@ -649,6 +648,7 @@ function tlMiniOn(tile, T) {
   const key = tlMiniKey(T), url = tlMinis.get(key);
   if (url) { tile.classList.add('shot'); tile.style.setProperty('--shot', `url("${url}")`); return; }
   if (url === null) return;   // nothing on it
+  if (tlMinis.size > 50) tlMinis.clear();   // (one for each change: the ones still shown are drawn again)
   tlMinis.set(key, undefined);
   tlMini(T).then(u => {
     tlMinis.set(key, u);
@@ -672,7 +672,7 @@ async function tlMini(T) {
         // the snapshot covering the clip's box, cut to its shape
         const k = Math.max(w / im.width, rh / im.height), sw = Math.min(im.width, w / k), sh = Math.min(im.height, rh / k);
         g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, x, y, w, rh);
-      } else { g.fillStyle = z.tag || getComputedStyle(document.documentElement).getPropertyValue('--fader').trim() || 'gray'; g.globalAlpha = 0.55; g.fillRect(x, y, w, rh); g.globalAlpha = 1; }
+      } else { g.fillStyle = z.tag || cssVar('--fader') || 'gray'; g.globalAlpha = 0.55; g.fillRect(x, y, w, rh); g.globalAlpha = 1; }
     }
   }
   return cv.toDataURL('image/png');
@@ -773,7 +773,7 @@ function ctrlSummary(c) {
   const outs = c._outs || [];
   // universes counted once each: in Pixels mode, two outputs can share the one where the first ends
   const span = new Set();
-  for (const o of outs.length ? outs : ctrlOuts(c)) if (o && !o.manual) for (let u = 0; u < o.upo; u++) span.add(uniAt(o, u));
+  for (const o of outs.length ? outs : ctrlOuts(c)) if (o && !o.manual) for (let u = 0; u < o.upo; u++) span.add(o.base + u);
   const used = universes.filter(U => U.ctrl === c).length;
   const px = outs.reduce((a, o) => a + (o ? o.pixels : 0), 0);
   const ovf = outs.reduce((a, o) => a + (o ? o.overflow : 0), 0);
@@ -855,7 +855,7 @@ function renderCtrlEditor(edit, c) {
   skip.addEventListener('change', () => { c.split = !skip.checked; markPatch(); commit(); });
   const SKIP_INFO = 'On: channels 511 and 512 stay empty, so no RGB pixel is split between two universes (the standard). Off: all 512 used, for devices set to continuous channels.';
   const ddp = isDdp(c), manual = c.mode === 'manual', px = c.mode === 'pixels', own = c.same === false;
-  const uniPlace = c.uniPlace || 'order', pxPlace = c.pxPlace || 'channel', off = uniOff(c);
+  const pxPlace = c.pxPlace || 'channel', off = uniOff(c);
   // 1. the device: on, name, address (what it reported to Discovery told on pointing at it), protocol, delete
   const rep = !ddp && c.discovered && c.discovered.length ? `Reported: U ${universeList(c.discovered.map(u => uniLabel(u, c)))}, the universes this device said it listens to when Discovery found it.` : '';
   const ipBox = h('span', { class: 'ipbox', 'data-tip': rep ? `Reported|U ${universeList(c.discovered.map(u => uniLabel(u, c)))}` : null }, small(ipIn, 116));
@@ -894,22 +894,19 @@ function renderCtrlEditor(edit, c) {
       own ? h('input', { class: 'sn', disabled: true, value: '', placeholder: '—', 'aria-label': 'Each output has its own count' })
         : px ? num(c, 'pxOut', { int: true, min: 1, max: 10000, aria: 'Pixels per output', onCommit: onStruct }) : num(c, 'upo', { int: true, min: 1, max: 64, aria: 'Universes per output', onCommit: onStruct }),
       h('span', null, px ? 'px' : 'universes'),
-      px ? selectEl(CH_PER_PX.map(n => [n, { 1: 'Mono', 2: 'Tunable white', 3: 'RGB', 4: 'RGBW', 6: 'RGB 16-bit', 8: 'RGBW 16-bit' }[n]]), c.chPx,
+      px ? selectEl(CH_PER_PX.map(n => [n, PX_TYPES[n]]), c.chPx,
         v => { c.chPx = +v; markPatch(); commit(); }, { aria: 'Pixel type' }) : null,
       h('label', { class: 'checkrow', for: 'ctrlSame', 'data-tip': own ? 'Same for all|Off: each output has its own count, on its line.' : 'Same for all|One count for every output.' }, sameAll, 'same for all')
     ));
     // 4. where the outputs start: how they follow each other, and the first one's address
-    const ordered = px ? pxPlace !== 'typed' : uniPlace === 'order';
+    const ordered = pxPlace !== 'typed';
     const U = { get v() { return c.startUniverse + off; }, set v(x) { c.startUniverse = x - off; } };
     const run = { get v() { return c.startCh; }, set v(x) { c.startCh = x; } };
     // Universes: each output's start is on its line; Pixels: how they follow each other, and where the first starts
-    if (px || ddp) edit.append(h('div', { class: 'ctrl-line sent' },
+    if (px) edit.append(h('div', { class: 'ctrl-line sent' },
       h('span', null, 'Next out:'),
-      ddp ? null : px
-        ? h('span', { 'data-tip': 'Next output starts|Right after the last, on a new universe, or typed per output.' },
-          seg([['channel', 'Next ch'], ['universe', 'Next uni'], ['typed', 'Manual']], pxPlace, v => setPxPlace(c, v)))
-        : h('span', { 'data-tip': 'Outputs start|In order: each output after the one before. Start typed: each output\'s first universe on its line.' },
-          seg([['order', 'In order'], ['start', 'Start typed']], uniPlace, v => setUniPlace(c, v))),
+      ddp ? null : h('span', { 'data-tip': 'Next output starts|Right after the last, on a new universe, or typed per output.' },
+        seg([['channel', 'Next ch'], ['universe', 'Next uni'], ['typed', 'Manual']], pxPlace, v => setPxPlace(c, v))),
       ordered ? h('span', null, 'from') : h('span', { class: 'note' }, 'each output\'s start on its line'),
       ordered && !ddp ? spinNum(U, 'v', { int: true, min: off, max: 32767 + off, prefix: 'U', aria: 'Start universe', onCommit: onStruct }) : null,
       ordered ? spinNum(run, 'v', { int: true, min: 1, max: 512, prefix: 'ch', aria: 'Start channel', onCommit: onStruct }) : null,
@@ -1278,21 +1275,13 @@ function patchHelp() {
     h('p', { class: 'note' }, 'Set the mode as the device\'s own setup page is. A device that numbers universes from 1: Output settings → Universe numbers.')],
   [['OK', null, 'main']], { cls: 'phelp' });
 }
-// On an output's line: its own count (Same for all off), its first universe, its universes, or its start (typed)
+// On an output's line: its own count (Same for all off), or its start
 function outControls(c, o, startOnly) {
   const off = uniOff(c), lab = t => h('span', { class: 'olab' }, t), wrap = (...k) => { const el = h('span', { class: 'octl' }, ...k); el.addEventListener('click', e => e.stopPropagation()); return el; };
   const redo = () => { markPatch(); commit(); };
   const kids = [];
   const L = ctrlOuts(c)[o];
-  if (c.mode === 'universes' && c.uniPlace === 'each') {
-    const box = { get v() { return L.list ? L.list.map(u => u + off).join(', ') : Array.from({ length: L.upo }, (_, k) => L.base + k + off).join(', '); }, set v(t) {
-      const l = String(t).split(/[\s,;]+/).filter(Boolean).map(Number).filter(n => Number.isInteger(n) && n >= off && n - off <= 32767).map(n => n - off).slice(0, 64);
-      c.outUnis = c.outUnis || []; c.outUnis[o] = l;
-    } };
-    const inp = textInput(box, 'v', { aria: `OUT ${o + 1} universes`, onCommit: redo });
-    inp.classList.add('ulist');
-    kids.push(lab('U'), inp);
-  } else if (c.same === false) {
+  if (c.same === false) {
     const px = c.mode === 'pixels', arr = px ? 'pxOuts' : 'upos';
     const cnt = { get v() { return px ? pxOutOf(c, o) : upoOf(c, o); }, set v(x) { c[arr] = c[arr] || []; while (c[arr].length <= o) c[arr].push(px ? c.pxOut : c.upo); c[arr][o] = x; } };
     kids.push(numInput(cnt, 'v', { int: true, min: 1, max: px ? 10000 : 64, aria: `OUT ${o + 1} ${px ? 'pixels' : 'universes'}`, onCommit: redo }), lab(px ? 'px' : 'U'));
@@ -1467,15 +1456,15 @@ function drawMonitor(now) {
   const U = universes.find(u => u.key === ui.monitorKey);
   const c = monCanvas.getContext('2d');
   const cw = 26, chh = 20;
-  const cs = getComputedStyle(document.documentElement);
-  c.fillStyle = cs.getPropertyValue('--bg0').trim(); c.fillRect(0, 0, monCanvas.width, monCanvas.height);
+  const unused = cssVar('--bg3');
+  c.fillStyle = cssVar('--bg0'); c.fillRect(0, 0, monCanvas.width, monCanvas.height);
   if (!U) return;
   const map = monitorMap(U);
   c.font = '9px ' + (FONT_MONO || 'monospace'); c.textAlign = 'center'; c.textBaseline = 'middle';
   const tint = { R: [255, 80, 90], G: [70, 224, 140], B: [80, 150, 255], W: [235, 235, 235] };
   for (let ch = 0; ch < 512; ch++) {
     const x = (ch % 32) * cw, y = Math.floor(ch / 32) * chh, v = U.data[ch], m = map[ch];
-    if (!m) { c.fillStyle = cs.getPropertyValue('--bg3').trim(); c.fillRect(x + 1, y + 1, cw - 2, chh - 2); continue; }
+    if (!m) { c.fillStyle = unused; c.fillRect(x + 1, y + 1, cw - 2, chh - 2); continue; }
     const t = tint[m.c] || tint.W, k = 0.12 + 0.88 * v / 255;
     c.fillStyle = `rgb(${t[0] * k | 0},${t[1] * k | 0},${t[2] * k | 0})`;
     c.fillRect(x + 1, y + 1, cw - 2, chh - 2);

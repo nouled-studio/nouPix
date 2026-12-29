@@ -1,8 +1,11 @@
-/* ---------- video from the network: NDI and OMT ---------- */
-// A browser can't receive NDI or OMT (Open Media Transport), so the bridge does (noupix.py, VideoIn) and sends each frame as a binary message:
+// nouPix · js/streams.js
+// Video from the network: NDI and OMT. A browser can't receive NDI or OMT (Open Media Transport), so the bridge does
+// (noupix.py, VideoIn) and sends each frame as a binary message:
 //   'VIN1' | key length (1 byte) | key | width, height (2 bytes each, big-endian) | RGBA pixels
-// A stream source ({ kind: 'stream', proto: 'ndi' or 'omt', stream: its name on the network, name: shown in the list, hq, fit }) shows its frames through a canvas in mediaEls,
-// as a video shows its element, so zones, layers, scenes and thumbnails take it like any other media.
+// A stream source ({ kind: 'stream', proto: 'ndi' or 'omt', stream: its name on the network, name: shown in the list,
+// hq, fit }) shows its frames through a canvas in mediaEls, as a video shows its element, so zones, layers, scenes and
+// thumbnails take it like any other media.
+
 const STREAM_PROTOS = { ndi: 'NDI', omt: 'OMT' };
 const streams = {
   found: [],          // [{ proto, name }]: what the bridge last saw on the network

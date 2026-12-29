@@ -283,16 +283,16 @@ async function tempoListen(on) {
   if (tempo.on || tempo.starting) return;
   tempo.starting = true; tempo.err = '';
   updateTempoUI();
+  let stream = null, ctx = null;
   try {
     const want = ui.tempoIn && ui.tempoIn !== 'default' ? { exact: ui.tempoIn } : undefined;
-    let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: want, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch (e) {
       if (!want || e.name !== 'OverconstrainedError') throw e;
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });   // that card is gone: the default one
     }
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    ctx = new AudioContext({ latencyHint: 'interactive' });
     const url = URL.createObjectURL(new Blob([ONSET_WORKLET], { type: 'text/javascript' }));
     await ctx.audioWorklet.addModule(url);
     URL.revokeObjectURL(url);
@@ -309,6 +309,7 @@ async function tempoListen(on) {
     ui.tempoOn = true; savePrefs();
     tempoDevices();
   } catch (e) {
+    Object.assign(tempo, { stream, ctx });   // (whatever had started, let go too)
     tempoStop();
     tempo.err = e.name === 'NotAllowedError' ? 'nouPix isn’t allowed to listen: allow the microphone for it.'
       : e.name === 'NotFoundError' ? 'No sound input found.' : 'Can’t listen: ' + (e.message || e.name);

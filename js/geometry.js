@@ -254,7 +254,8 @@ function fixtureBounds(f) {
   else if (f.type === 'circle') { xs = [f.cx - f.r, f.cx + f.r]; ys = [f.cy - ryOf(f), f.cy + ryOf(f)]; }
   else if (f.type === 'matrix') { const c = matrixCorners(f); xs = c.map(p => p[0]); ys = c.map(p => p[1]); }
   else { const P = pathPoly(f); xs = P.filter((_, i) => i % 2 === 0); ys = P.filter((_, i) => i % 2 === 1); }
-  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  const least = (a, b) => Math.min(a, b), most = (a, b) => Math.max(a, b);   // (one by one: a path from a file can have more points than a call takes)
+  return { x0: xs.reduce(least), y0: ys.reduce(least), x1: xs.reduce(most), y1: ys.reduce(most) };
 }
 function rebuildGeometry() {
   // each pixel is also placed in space (f._p3, space.js) when something uses it; it takes its colour where it is drawn

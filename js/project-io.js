@@ -297,7 +297,8 @@ function hydrate(p) {
     if (!known.has(L.src)) L.src = null;
     if (!BLENDS.some(b => b[0] === L.blend)) L.blend = 'alpha';
     L.opacity = clamp(numOr(L.opacity, 1), 0, 1);
-    if (!L.params || typeof L.params !== 'object') L.params = {};
+    if (!isObj(L.params)) L.params = {};
+    for (const [k, v] of Object.entries(L.params)) if (!isObj(v)) delete L.params[k];
     // the controls it keeps its own value for, instead of following a macro: lists of names, per effect
     if (isObj(L.own)) {
       for (const [k, v] of Object.entries(L.own)) { const names = Array.isArray(v) ? [...new Set(v.filter(n => typeof n === 'string' && n))] : []; if (names.length) L.own[k] = names; else delete L.own[k]; }
@@ -501,6 +502,7 @@ let softOn = false;
 function takeSoft() { if (softOn) { softOn = false; pushHistory(); saveSoon(); renderFxList(); } }
 const takeSoon = debounce(takeSoft, 350), commitSoft = () => { softOn = true; takeSoon(); };
 function loadProject(p, { resetView = true } = {}) {
+  if (project) { takeSoon.now(); saveSoon.now(); autosaveFile.now(); }   // the last changes to the one open go to its file first
   tlForget(); cuesForget(); goneZones.clear();   // (what played was the one open before)
   project = hydrate(p);
   ui.selRot = null;
@@ -546,11 +548,12 @@ const isPackage = name => /\.noupixpkg$/i.test(name || '');
 const projectText = () => JSON.stringify(JSON.parse(serialize(true)), null, 1);
 const fileName = () => ((project.name || 'noupix-project').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'noupix-project') + '.noupix';
 async function writeProjectFile(handle, ask) {
+  const text = projectText();   // (as it is now: another project may be open by the time the browser lets it write)
   if (handle.queryPermission && (await handle.queryPermission({ mode: 'readwrite' })) !== 'granted') {
     if (!ask || (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') return false;
   }
   const w = await handle.createWritable();
-  await w.write(projectText()); await w.close();
+  await w.write(text); await w.close();
   return true;
 }
 // The project's name is its file's: saved as name2.noupix, it is called name2 (and opened, it takes the file's name)

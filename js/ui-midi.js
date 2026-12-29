@@ -317,7 +317,6 @@ function midiPorts() {
     oscSection(), dmxInSection(),
     h('h3', { class: 'mmhead' }, 'Macros'), macrosPanel());
 }
-// What a mapping can drive, as a list: Master, Blackout, the crossfader, then each zone's level, scenes, next scene and playlists
 // What a mapping drives, as a list; pick: what choosing does (by default the mapping drives that instead)
 function midiTargetSelect(w, pick = to => midiSetMap(w.id, { to })) {
   const opt = (t, label) => h('option', { value: t, selected: w.to === t }, label);

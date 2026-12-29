@@ -179,19 +179,18 @@ async function importCsvDialog(file) {
   const pic = h('canvas', { class: 'm3pic', 'aria-label': 'The pixels' });
   const draw = () => drawCsvPic(pic, runs, opt.up, data.away);
   const kinds = [...new Set(R.filter(r => !r.order).map(r => r.per))].filter(p => p > 1).sort(), unis = new Set(at.map(r => `${r.ip}|${r.u}`)), noIp = at.some(r => !parseIP(r.ip));
-  const plural = (n, w) => `${fmtN(n)} ${w}${n === 1 ? '' : 's'}`;
   const ipIn = h('input', { type: 'text', placeholder: '192.168.1.50', id: 'csvIp', 'aria-label': 'Controller IP' });
   ipIn.addEventListener('input', () => { opt.ip = ipIn.value.trim(); });
   const several = R.filter(r => r.n > 1).length;
   openBox('Import pixels', [
-    h('p', null, `${file.name}${data.by ? `, from ${data.by}` : ''}: ${plural(px, 'pixel')} in ${plural(runs.length, 'fixture')}` + (at.length ? `, on ${plural(unis.size, 'universe')}.` : ', with no addresses: patch them after.')),
+    h('p', null, `${file.name}${data.by ? `, from ${data.by}` : ''}: ${howMany(px, 'pixel')} in ${howMany(runs.length, 'fixture')}` + (at.length ? `, on ${howMany(unis.size, 'universe')}.` : ', with no addresses: patch them after.')),
     pic,
     row('Up', seg([['down', '−Y'], ['y', 'Y'], ['z', 'Z']], opt.up, v => { opt.up = v; draw(); })),
     kinds.map(p => row(kinds.length > 1 ? `Color order, ${p} ch` : 'Color order', selectEl(ORDERS.filter(o => o.length === p).map(o => [o, orderLabel(o)]), csvOrder(p), v => { opt.orders[p] = v; }, { aria: `Color order of ${p} channels` }))),
     noIp ? row('Controller IP', ipIn) : null,
     data.notes.map(t => h('p', { class: 'note' }, t)),
-    several ? h('p', { class: 'note' }, `${plural(several, 'row')} hold several pixels: the file says only where their middle is, so check which way they lie.`) : null,
-    data.skipped ? h('p', { class: 'note' }, `${plural(data.skipped, 'row')} without a position left out.`) : null],
+    several ? h('p', { class: 'note' }, `${howMany(several, 'row')} hold several pixels: the file says only where their middle is, so check which way they lie.`) : null,
+    data.skipped ? h('p', { class: 'note' }, `${howMany(data.skipped, 'row')} without a position left out.`) : null],
   [['Cancel'], ['Import', () => importPixels(file.name, data, runs, split, opt), { main: true, id: 'csvOk' }]], { cls: 'm3imp', enter: true });
   draw();
 }
