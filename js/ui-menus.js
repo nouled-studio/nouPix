@@ -143,6 +143,7 @@ function fixtureMenu(e, f, pick) {
   const sel = selected(), one = sel.length === 1 ? sel[0] : null, ga = groupAction(sel);
   const allOn = sel.every(x => x.enabled), allLocked = sel.every(x => x.locked);
   const patched = sel.filter(x => x._patch), lines = sel.filter(x => x.type !== 'matrix' && x.type !== 'dot'), g = wholeGroup(sel);
+  const z = in3d() ? null : zoneOfAll(sel), moved = z && sel.some(x => handOf(z, x));
   menu(at(e), [
     { head: one ? one.name : g ? `${groupName(g)} · ${sel.length} fixtures` : `${sel.length} fixtures` },
     one && ['Rename…', () => focusName('fxName'), { key: 'double-click' }],
@@ -159,7 +160,8 @@ function fixtureMenu(e, f, pick) {
     lines.length && ['Reverse direction', () => { lines.forEach(x => { x.reverse = !x.reverse; }); markGeom(); commit(); renderRight(); }],
     [ui.outputMode !== 'content' ? 'Stop highlight' : 'Highlight', toggleIdentify, { key: 'I' }],
     '-',
-    // (the canvas's own: what lies over what, and zones)
+    // (the canvas's own: where a mapping lays them out, what lies over what, and zones)
+    moved && [`Back to where ${spaceMapOf(z.space.map).name} puts ${one ? 'it' : 'them'}`, () => resetHand(z, sel)],
     !in3d() && ['Bring to front', () => restackSel(true)],
     !in3d() && ['Send to back', () => restackSel(false)],
     !in3d() && !sel.some(placed) && [one ? 'New zone around it' : 'New zone around them', () => addZone(fixtureRect(sel, 6))],
@@ -249,7 +251,7 @@ function canvasMenu(e, x, y) {
   if (mappingLocked()) return;   // the operator's mapping is locked
   const W = project.settings.compW, H = project.settings.compH;
   const px = clamp(Math.round(snapV(x)), 0, W), py = clamp(Math.round(snapV(y)), 0, H);
-  const add = type => () => { const held = heldAt(px, py); if (held && !eyeOf(held)) placedAsk(held); else addAt(type, px, py); };
+  const add = type => () => addAt(type, px, py);
   const z = hitZone(x, y);
   menu(at(e), [
     ['Paste here', () => pasteFromClipboard([px, py]), { key: MOD + 'V' }],

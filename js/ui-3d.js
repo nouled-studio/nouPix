@@ -522,10 +522,10 @@ function endsOnScreen(which, on = null) {
   }
   return out.sort((a, b) => a.d - b.d);
 }
-// The same as the canvas shows them through an eye (eyeOn, ui-stage.js)
-function ends2(K, which) {
-  const near = eyeM(K).slice(6);
-  return endsOnScreen(f => which(f) && eyeOn(f) === K, p => [...seenAt(K, p), 1e7 - dot3(near, p)]);
+// The same as the canvas shows them through a zone's eye, those that show where they stand (not moved there by hand)
+function ends2(z) {
+  const K = eyeOf(z), near = eyeM(K).slice(6);
+  return endsOnScreen(f => inZone(f) === z && !handOf(z, f), p => [...seenAt(K, p), 1e7 - dot3(near, p)]);
 }
 // The closest of them (of several at one place, the nearest to the eye), no further than that
 const nearestEnd = (list, x, y, within = 10) => list.reduce((best, e) => { const d = Math.hypot(e.x - x, e.y - y); return d < within && (!best || d < best.d - 0.01) ? { e, d } : best; }, null);
@@ -914,9 +914,11 @@ function drawMapPreview() {
   // the zone's own picture, whatever lies over it on the canvas (read back without waiting for the GPU)
   if (mixer.ok && !mixer.lost() && z.layers.some(L => L.on && L.src) && mixer.thumb(z, pic)) { c.globalAlpha = 0.5; c.drawImage(pic, P.x, P.y, P.cw, P.ch); c.globalAlpha = 1; }
   const frame = new Path2D(); frame.rect(P.x + px / 2, P.y + px / 2, P.cw - px, P.ch - px); hair(frame, 0.45);
+  c.save(); c.beginPath(); c.rect(P.x - 1, P.y - 1, P.cw + 2, P.ch + 2); c.clip();   // (what the hand has put outside the picture has no light)
   hair(P.below, 0.3);
   c.strokeStyle = c.fillStyle = SC.canvasSel; c.lineWidth = P.thin; c.stroke(P.lines);
   for (let i = 0; i < P.dots.length; i += 3) { const q = P.dots[i + 2]; c.fillRect(P.dots[i] - q / 2, P.dots[i + 1] - q / 2, q, q); }
+  c.restore();
   c.fillStyle = SC.line2; c.fillRect(P.half, 0, px, hh);
   // the rig: its strips faint, then the light over them: each colour at its fullest, as see-through as it is dim, so a
   // light going down sinks into the faint strip (in its own dark colour it would be darker than a strip that is off, and
@@ -959,7 +961,7 @@ function mappingSection() {
   const pic1 = x => svgEl(`<svg viewBox="0 0 30 30" aria-hidden="true">${MAP_ICONS[x.id]}</svg>`);
   const list = selectEl(SPACE_MAPS.map(x => [x.id, x.name]), m.id, v => setSpace({ map: v }, z), { id: 'mapping', aria: 'Mapping onto the rig' });
   SPACE_MAPS.forEach((x, i) => list.options[i].prepend(pic1(x)));   // (seen where the browser draws lists in the app's look)
-  const pick = h('span', { class: 'mapsel', 'data-tip': `${m.name}|${m.about} Each scene keeps its own.` }, pic1(m), list);
+  const pick = h('span', { class: 'mapsel', 'data-tip': `${m.name}|${m.about} Each scene keeps its own.${mapped(z) ? ' In the 2D you can move, turn and resize where each fixture takes it.' : ''}` }, pic1(m), list);
   // this rig with it: the zone's picture, where each LED takes its colour, beside the rig lit by it (pic: the picture read
   // back, never shown itself)
   const pv = h('canvas', { 'aria-label': `${z.name}’s picture, where each LED takes its colour, and the rig lit by it` }), pic = h('canvas', { hidden: true, width: 1, height: 1 });
@@ -972,6 +974,10 @@ function mappingSection() {
     from.lastChild.dataset.tip = 'View|From where the 3D view looks now. Turning it afterwards changes nothing: press View again for a new one.';
     rows.push(row('From', from));
   }
+  // what was done to it by hand in the 2D, and the way back
+  const H = handsOf(z), n = H ? Object.keys(H).length : 0;
+  if (n) rows.push(tipRow(row('By hand', h('span', { class: 'readonly' }, `${n} fixture${n === 1 ? '' : 's'}`), h('button', { class: 'btn', type: 'button', id: 'mapReset', onclick: () => resetHand(z) }, 'Reset')),
+    `Moved, turned or resized in the 2D. Reset puts ${n === 1 ? 'it' : 'them'} back where ${m.name} does.`));
   const el = sec(null, h('h3', null, 'Mapping', h('span', { style: { color: z.tag || 'var(--text2)', letterSpacing: '.06em' } }, '· ' + z.name), h('span', { class: 'fill' }), pick), ...rows);
   if (mappingLocked()) lockPanel(el);
   return el;
@@ -1013,13 +1019,8 @@ const turn3By = { deg: 90 };   // how far X, Y and Z turn the selection, as last
 const short3 = v => [2, 1, 0].map(d => String(+v.toFixed(d))).find((s, d) => s.length <= 5 || d === 2);
 // How long a path is in space, through its points and, closed, back to its first
 const long3 = f => { const P = f.closed && !f.each ? f.p3.concat(f.p3.slice(0, 3)) : f.p3; let l = 0; for (let i = 3; i < P.length; i += 3) l += Math.hypot(P[i] - P[i - 3], P[i + 1] - P[i - 2], P[i + 2] - P[i - 1]); return l; };
-// A strip in space as the Inspector has it: its length, typed from its start, and its angle as the canvas shows it through its eye
-// (eyeOn), typed turning it round its start
-const strip3Of = f => ({
-  get length() { return r3(v3.far(end3(f, 'a3'), end3(f, 'b3'))); }, set length(v) { make3(f); setEnds(f, f.a3, onTheWay(f.a3, f.b3, v)); fitPitch(f); },
-  get angle() { const K = eyeOn(f), d = v3.sub(end3(f, 'b3'), end3(f, 'a3')); return K ? r3(wrap360(Math.atan2(dot3(K.b, d), dot3(K.a, d)) * 180 / Math.PI)) : 0; },
-  set angle(v) { const K = eyeOn(f); if (K) turnBy(f, snapshotGeom(f), K, ...seenAt(K, end3(f, 'a3')), v - this.angle); },
-});
+// How long a strip is in space, typed from its start
+const long3Of = f => ({ get length() { return r3(v3.far(end3(f, 'a3'), end3(f, 'b3'))); }, set length(v) { make3(f); setEnds(f, f.a3, onTheWay(f.a3, f.b3, v)); fitPitch(f); } });
 // Where the selection is in space, how big it is and which way it is turned: in the 3D view all there is to arrange (the
 // canvas's Arrange and Geometry are the 2D's, which shows nothing of this). One strip by its two ends and its length, a drawing by
 // its place and turn, anything else, several or a path, by the box around it
@@ -1030,7 +1031,7 @@ function space3Section(sel) {
   const three = (get, set) => ({ get x() { return get(0); }, set x(v) { set(0, v); }, get y() { return get(1); }, set y(v) { set(1, v); }, get z() { return get(2); }, set z(v) { set(2, v); } });
   if (one && one.type === 'line') {
     const at = k => three(q => r3(end3(one, k)[q]), (q, v) => { make3(one); one[k][q] = r3(v); fitPitch(one, k === 'a3' ? 'end' : 'start'); });
-    kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(strip3Of(one), 'length', { ...o, min: 0.1, aria: 'Length in space' })));
+    kids.push(xyz(at('a3'), 'Start'), xyz(at('b3'), 'End'), row('Length', numInput(long3Of(one), 'length', { ...o, min: 0.1, aria: 'Length in space' })));
   } else if (one && !one.p3) {
     // its position (x, y, z) or its rotation (rx, ry, rz) as X, Y, Z; lying flat it reads where it is drawn, unturned
     const T = keys => three(q => r3(one.t3 ? one.t3[keys[q]] : keys[q] === 'x' || keys[q] === 'y' ? toWorld(...center2(one))[q] : 0), (q, v) => { make3(one); one.t3[keys[q]] = r3(v); });

@@ -3,11 +3,13 @@
 // nudge, align, turn and resize fixtures; copy and paste; zones, layers and scenes; adding sources from files.
 
 /* ---------- adding fixtures ---------- */
-function addFixture(f, { select = true } = {}) {
+// (drawn: with a tool of the canvas, so it takes its colours where it is drawn, also where a mapping lays out the others)
+function addFixture(f, { drawn = false } = {}) {
   project.fixtures.push(f);
   markGeom();
-  if (select) ui.sel = new Set([f.id]);
+  ui.sel = new Set([f.id]);
   rebuildGeometry();
+  if (drawn) for (const z of project.zones) if (mapped(z) && z._lay.map.has(f)) setHand(z, f, { drawn: true });
   commit();
   renderRight();
 }
@@ -286,6 +288,7 @@ function deleteSel() {
   project.fixtures = project.fixtures.filter(f => !ids.has(f.id) || f.locked);
   normalizeGroups();   // a group with nothing left goes too
   for (const id of ids) if (!fxById(id)) unassign(id);
+  tidyHands();
   ui.sel.clear();
   markGeom(); markPatch(); computeBB();
   commit(); renderRight();
@@ -310,6 +313,7 @@ function duplicateSel() {
       moveFixture(g, JSON.parse(JSON.stringify(g)), off, off);
       const K = in3d() ? null : eyeOn(f);
       if (has3(g)) move3(g, K ? alongEye(K, off * K.s, off * K.s) : aside3(off, off));   // a copy placed in space moves as far there
+      copyHands(f.id, g.id);
       project.fixtures.push(g); out.push(g.id); pairs.push([f._patch, g]);
     }
   }
@@ -377,10 +381,11 @@ function setFixtureGroup(f, gid) {
 }
 function toggleIdentify() { toggleHighlight(); }
 function nudge(dx, dy) {
-  const sel = movable();
+  const sel = rotatable();
   if (!sel.length) return;
-  for (const f of sel) { const K = eyeOn(f), k = K ? K.s : 1; moveBy(f, snapshotGeom(f), K, dx * k, dy * k); }   // (through an eye, so much in space)
-  markGeom(); syncInspector(); commitSoft();
+  arrive2();
+  moveAll(asTheyAre(sel), dx, dy);
+  syncInspector(); commitSoft();
 }
 
 /* ---------- align, distribute, turn and resize ---------- */
@@ -390,19 +395,24 @@ function boxAround(bs) {
   return o;
 }
 const boxOf = list => boxAround(list.map(fixtureBounds));
-// What is arranged, each where the canvas shows it: single fixtures and whole groups (of one group, its fixtures). Where a mapping bends
-// the picture they can't be (movable: a window says so)
+// What is arranged, each where the canvas shows it: single fixtures and whole groups (of one group, its fixtures); strips that make one
+// line of Unroll, as one
 function arrangeUnits(sel = selected()) {
-  const lists = wholeGroup(sel) ? sel.map(f => [f]) : selUnits(sel).map(u => u.list);
-  return lists.map(list => ({ list, locked: list.some(f => f.locked), held: !list.every(byHand), b: boxAround(list.map(shownBox)) }));
+  const lists = [], all = new Set(sel), done = new Set();
+  for (const list of wholeGroup(sel) ? sel.map(f => [f]) : selUnits(sel).map(u => u.list)) {
+    const line = list.length === 1 ? lineOf(list[0]) : [];
+    if (line.length < 2 || !line.every(f => all.has(f))) lists.push(list);
+    else if (!done.has(line[0])) { done.add(line[0]); lists.push(line); }
+  }
+  return lists.map(list => ({ list, locked: list.some(f => f.locked), b: boxAround(list.map(shownBox)) }));
 }
-function freeUnits() { arrive2(); return movable().length ? arrangeUnits().filter(u => !u.locked && !u.held) : []; }
-const shiftUnit = (u, dx, dy) => { if (dx || dy) u.list.forEach(f => { const K = eyeOn(f); if (K) moveBy(f, keep3(f), K, dx, dy); else shiftFixture(f, dx, dy); }); };
+function freeUnits() { arrive2(); return arrangeUnits().filter(u => !u.locked); }
+const shiftUnit = (u, dx, dy) => { if (dx || dy) byHand(asTheyAre(u.list), [1, 0, 0, 1, dx, dy], f => shiftFixture(f, dx, dy)); };
 const arranged = () => { markGeom(); commit(); syncInspector(); };
-// What one alone is aligned with, and all are centred in: the canvas, or, where Flat shows them, all it shows there, which fills its zone
+// What one alone is aligned with, and all are centred in: the canvas, or, where a mapping shows them, their zone
 function roomOf(units) {
-  const K = eyeOn(units[0].list[0]);
-  return K ? boxAround(project.fixtures.filter(f => eyeOn(f) === K).map(shownBox)) : { x0: 0, y0: 0, x1: project.settings.compW, y1: project.settings.compH };
+  const z = zoneOfAll(units.flatMap(u => u.list)), s = project.settings;
+  return z ? { x0: z.x, y0: z.y, x1: z.x + z.w, y1: z.y + z.h } : { x0: 0, y0: 0, x1: s.compW, y1: s.compH };
 }
 function alignSel(edge) { // l, cx, r: left edges, centres, right edges; t, cy, b likewise vertically
   const free = freeUnits(), units = arrangeUnits();
@@ -426,7 +436,7 @@ function distributeSel(axis) {
   items.forEach((it, i) => { const d = first + i * step - it.c; shiftUnit(it.u, axis === 'x' ? d : 0, axis === 'y' ? d : 0); });
   arranged();
 }
-// Move the selection as a group, so that together they sit in the middle of the canvas
+// Move the selection as a group, so that together they sit in the middle of the canvas (or their zone: roomOf)
 function centreSel() {
   const free = freeUnits();
   if (!free.length) return;
@@ -436,37 +446,35 @@ function centreSel() {
 }
 // Several fixtures selected have a frame that turns with them: a whole group keeps its angle (in the project),
 // any other selection until the selection changes. Locked fixtures stay where they are.
-const rotatable = () => selected().filter(f => !f.locked && byHand(f));   // (nor where a mapping bends the picture)
-// The same for what moves and turns them at once: when a mapping holds all of them, a window says so
-const movable = () => { const list = rotatable(), held = !list.length && selected().find(f => !f.locked); if (held) placedAsk(placedBy(held)); return list; };
-const selKey = list => { const K = list.map(eyeOn).find(Boolean); return list.map(f => f.id).sort().join(',') + (K ? `|${K.a}|${K.b}` : ''); };
+const rotatable = () => selected().filter(f => !f.locked);
+const selKey = list => { const z = list.map(inZone).find(Boolean); return list.map(f => f.id).sort().join(',') + (z ? `|${z.id}|${handKey(z)}` : ''); };
 // One circle or oval: its frame follows the oval's own axes
 const framed = f => f.type === 'circle' || f.type === 'path';
 // Of what a mapping shows, whose own angles are its drawing's, none until it is turned there
 function selAngle(list) {
-  const drawn = !list.some(placed), g = drawn && wholeGroup(list);
+  const drawn = !list.some(inZone), g = drawn && wholeGroup(list);
   if (drawn && list.length === 1 && list[0].type === 'circle') return ovalRot(list[0]);
   if (g) return numOr(g.rot, 0);
   return ui.selRot && ui.selRot.key === selKey(list) ? ui.selRot.a : 0;
 }
 function setSelAngle(list, a) {
-  const drawn = !list.some(placed), g = drawn && wholeGroup(list);
+  const drawn = !list.some(inZone), g = drawn && wholeGroup(list);
   if (drawn && list.length === 1 && list[0].type === 'circle') return;
   a = r3(wrap180(a));
   if (g) { if (a) g.rot = a; else delete g.rot; }
   else ui.selRot = { key: selKey(list), a };
 }
-const selFrame = (list, angle = selAngle(list)) => frameOf(list, angle, f => (placed(f) ? shownPts(f, angle) : outlinePts(f)));
-// How large a unit of theirs shows on the canvas: larger or smaller where Flat fits them into their zone
-function unitOf(list) { const K = list.map(eyeOn); return K[0] && K.every(k => k === K[0]) ? K[0].s : 1; }
+const selFrame = (list, angle = selAngle(list)) => frameOf(list, angle, f => (inZone(f) ? shownPts(f, angle) : outlinePts(f)));
+// The one zone whose mapping shows them all, or null
+const zoneOfAll = list => { const z = list.length ? inZone(list[0]) : null; return z && list.every(f => inZone(f) === z) ? z : null; };
 function rotateSel(deg) {
   arrive2();
-  const list = movable();
+  const list = rotatable();
   if (!list.length || !deg) return;
   const F = selFrame(list), a = selAngle(list);
-  for (const f of list) turnBy(f, snapshotGeom(f), eyeOn(f), F.cx, F.cy, deg);
+  turnAll(asTheyAre(list), F.cx, F.cy, deg);
   setSelAngle(list, a + deg);
-  markGeom(); commit(); renderRight();
+  commit(); renderRight();
 }
 // Locks a strip's or circle's pitch at its spacing now (snapped to whole pixels), or unlocks it
 function setPitchLock(f, on) {
@@ -476,12 +484,27 @@ function setPitchLock(f, on) {
 // Resizes the selection to w × h along its frame, from its centre
 function resizeSel(w, h) {
   arrive2();
-  const list = movable();
+  const list = rotatable();
   if (!list.length) return;
-  const F = selFrame(list), k = unitOf(list), sx = F.w > 1e-6 && w > 0 ? w * k / F.w : 1, sy = F.h > 1e-6 && h > 0 ? h * k / F.h : 1;
+  const F = selFrame(list), sx = F.w > 1e-6 && w > 0 ? w / F.w : 1, sy = F.h > 1e-6 && h > 0 ? h / F.h : 1;
   if (sx === 1 && sy === 1) return;
-  for (const f of list) { const o = snapshotGeom(f), K = eyeOn(f); stretchBy(f, o, K, F, 0, 0, sx, sy); if (K) stayIn(f, o); }
-  markGeom(); commit(); renderRight();
+  stretchAll(asTheyAre(list), F, 0, 0, sx, sy);
+  commit(); renderRight();
+}
+// The selection as in a mirror, along its frame: across (what is at its left goes to its right) or up and down; where a mapping shows it
+function flipSel(across) {
+  arrive2();
+  const list = rotatable().filter(inZone);
+  if (!list.length) return;
+  stretchAll(asTheyAre(list), selFrame(list), 0, 0, across ? -1 : 1, across ? 1 : -1);
+  commit({ lists: false }); renderRight();
+}
+// Fixtures back where their mapping lays them out, as before the hand moved, turned or resized them there
+function resetHand(z, list = project.fixtures) {
+  if (!handsOf(z)) return;
+  for (const f of list) setHand(z, f, null);
+  freshLayout(); fly2(last2.at);   // (going there, so one sees which goes where)
+  commit({ lists: false }); renderRight();
 }
 
 /* ---------- timelines ---------- */
@@ -1229,7 +1252,7 @@ function pasteFixtures(d, point) {
   const gmap = new Map((Array.isArray(d.groups) ? d.groups : []).filter(g => isObj(g) && isId(g.id)).map(g => [String(g.id),
     { id: uid(), name: typeof g.name === 'string' && g.name ? (gnames.has(g.name) ? nextCopyName(g.name, gnames) : g.name) : nextGroupName(), tag: isTag(g.tag) ? g.tag : '', open: true,
       ...(Number.isFinite(g.rot) && g.rot ? { rot: wrap180(g.rot) } : {}) }]));
-  const list = d.fixtures.filter(f => isObj(f) && TYPE_LABEL[f.type]).map((f0, i) => {
+  const of = new Map(), list = d.fixtures.filter(f => isObj(f) && TYPE_LABEL[f.type]).map((f0, i) => {
     const f = JSON.parse(JSON.stringify(f0));
     delete f.id; delete f.addr; f.locked = false;
     if (typeof f.gamma !== 'number') f.gamma = project.settings.gamma;
@@ -1239,32 +1262,37 @@ function pasteFixtures(d, point) {
     let n = f.name;
     if (names.has(n)) n = nextCopyName(f.name, names);
     f.name = n; names.add(n);
+    of.set(f, f0.id);
     return f;
   });
   if (!list.length) return;
-  const b = boxOf(list);
+  const b = boxOf(list), off = Math.max(project.settings.grid, 10) * 2;
   let dx = 0, dy = 0;
   if (point) { dx = point[0] - (b.x0 + b.x1) / 2; dy = point[1] - (b.y0 + b.y1) / 2; }
   else {
     const near = (a, b) => typeof a === 'number' ? typeof b === 'number' && Math.abs(a - b) < 0.01 : Array.isArray(a) ? Array.isArray(b) && a.length === b.length && a.every((v, i) => near(v, b[i])) : a === b;
     const at = (f, ox, oy) => { const c = JSON.parse(JSON.stringify(f)); moveFixture(c, JSON.parse(JSON.stringify(f)), ox, oy); return c; };
     const taken = g => project.fixtures.some(f => f.type === g.type && Object.keys(FIXTURE_FIELDS[g.type]).every(k => near(f[k], g[k])));
-    const off = Math.max(project.settings.grid, 10) * 2;
     for (let k = 0; k < 50 && taken(at(list[0], dx, dy)); k++) { dx += off; dy += off; }
   }
   // those placed in space go as far there; where Flat shows a zone, along what one sees, and pasted at a point there all of them so
-  // that they show there
-  const K = in3d() ? null : eyeOf(heldAt(...(point || [(b.x0 + b.x1) / 2 + dx, (b.y0 + b.y1) / 2 + dy])));
-  let by = K ? alongEye(K, dx * K.s, dy * K.s) : aside3(dx, dy);
+  // that they show there; where another mapping does, beside what they are a copy of
+  const held = in3d() ? null : heldAt(...(point || [(b.x0 + b.x1) / 2 + dx, (b.y0 + b.y1) / 2 + dy])), K = eyeOf(held);
+  let by = K ? alongEye(K, dx * K.s, dy * K.s) : held && point ? aside3(off, off) : aside3(dx, dy);
   if (K && point) {
     const S = boxOf2(list.flatMap(f => { const P = fx3(f, computePoints(f)), out = []; for (let i = 0; i < P.length; i += 3) out.push(...seenAt(K, [P[i], P[i + 1], P[i + 2]])); return out; }));
     by = alongEye(K, point[0] - (S.x0 + S.x1) / 2, point[1] - (S.y0 + S.y1) / 2);
   }
-  for (const f of list) { if (has3(f) || (K && point)) move3(f, by); shiftFixture(f, dx, dy); }
+  for (const f of list) { if (has3(f) || (K && point)) move3(f, by); shiftFixture(f, dx, dy); if (isId(of.get(f))) copyHands(String(of.get(f)), f.id); }
   project.groups.push(...[...gmap.values()].filter(g => list.some(f => f.group === g.id)));
   project.fixtures.push(...list);
   ui.sel = new Set(list.map(f => f.id));
   normalizeGroups(); markGeom(); rebuildGeometry();
+  const there = held && point ? list.filter(f => inZone(f) === held) : [];
+  if (there.length) {   // (laid out with the others there, and from there to the point)
+    const s = boxAround(there.map(shownBox)), x = point[0] - (s.x0 + s.x1) / 2, y = point[1] - (s.y0 + s.y1) / 2;
+    if (Math.hypot(x, y) > 0.5) { moveAll(asTheyAre(there), x, y); freshLayout(); }
+  }
   commit(); onSelection();
   toast(`Pasted ${list.length === 1 ? list[0].name : list.length + ' fixtures'}. Patch ${list.length === 1 ? 'it' : 'them'} with right-click → Patch to.`);
 }

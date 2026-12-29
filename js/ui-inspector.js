@@ -56,38 +56,38 @@ function renderInspector(body) {
     project.groups.length ? row('Group', selectEl([['', 'None'], ...project.groups.map(g => [g.id, groupName(g)])], f.group ?? '', v => setFixtureGroup(f, v), { aria: 'Group' })) : null,
     h('div', { style: { display: 'flex', gap: '16px' } }, checkRow('Enabled', f, 'enabled', () => { commit(); }), checkRow('Locked', f, 'locked', () => { commit(); renderRight(); }))));
   if (ui.pickPx && ui.pickPx.fid === f.id && ui.pickPx.i < f._n) body.append(pixelSection(f, ui.pickPx.i));
-  // by the view one works in: in the 3D its place in space; in the 2D what the canvas has, Arrange and where it is drawn (Geometry; not
-  // where a mapping shows it elsewhere: there it has its size, and a strip its angle as it shows)
-  const flat = !in3d() && !placed(f), K = eyeOn(f);
+  // by the view one works in: in the 3D its place in space; in the 2D what the canvas has, Arrange and where and how large it is drawn
+  // (Geometry; where a mapping shows it, one arranges where in the picture it takes its colours: its own size is the rig's, so the 3D's)
+  const flat = !in3d() && !inZone(f), sized = flat || in3d();
   body.append(in3d() ? space3Section([f]) : arrangeSection([f]));
 
   const G = [], centre = () => { if (flat) G.push(row('Centre', numInput(f, 'cx', geo({ prefix: 'X' })), numInput(f, 'cy', geo({ prefix: 'Y' })))); };
-  if (f.type === 'line' && !in3d()) {
+  if (f.type === 'line' && flat) {
     // Start, length and angle, and end, kept in step. A strip with its pitch locked snaps to whole pixels: typing its
     // start keeps its end, anything else keeps its start.
     const live = keep => () => { fitPitch(f, keep); markGeom(); syncInspector(); };
-    const S = placed(f) ? strip3Of(f) : { get length() { return r3(fixtureLength(f)); }, set length(v) { setLineLength(f, v); },
+    const S = { get length() { return r3(fixtureLength(f)); }, set length(v) { setLineLength(f, v); },
       get angle() { return r3(lineAngle(f)); }, set angle(v) { setLineAngle(f, v); } };
-    if (flat) G.push(row('Start', numInput(f, 'x1', geo({ prefix: 'X', onInput: live('end') })), numInput(f, 'y1', geo({ prefix: 'Y', onInput: live('end') }))));
+    G.push(row('Start', numInput(f, 'x1', geo({ prefix: 'X', onInput: live('end') })), numInput(f, 'y1', geo({ prefix: 'Y', onInput: live('end') }))));
     G.push(numRow('Length', S, 'length', geo({ min: 0, step: 1, onInput: live('start') })));
     const ang = numRow('Angle °', S, 'angle', geo({ min: -360, max: 360, step: 1, onInput: live('start') }));
     ang.firstChild.dataset.tip = 'Angle|The strip\'s direction: 0° points right, and angles go clockwise. Typing one turns the strip around its start; Rotate turns it around its middle.';
-    if (flat || K) G.push(ang);
-    if (flat) G.push(row('End', numInput(f, 'x2', geo({ prefix: 'X', onInput: live('start') })), numInput(f, 'y2', geo({ prefix: 'Y', onInput: live('start') }))));
+    G.push(ang);
+    G.push(row('End', numInput(f, 'x2', geo({ prefix: 'X', onInput: live('start') })), numInput(f, 'y2', geo({ prefix: 'Y', onInput: live('start') }))));
   } else if (f.type === 'circle') {
     centre();
     const oval = isOval(f), R = { get ry() { return ryOf(f); }, set ry(v) { f.ry = v; } };
     const live = () => { fitPitch(f); markGeom(); syncInspector(); };   // a circle's Y follows its X; a locked one snaps
-    G.push(tipRow(row('Radius', numInput(f, 'r', geo({ prefix: 'X', min: 1, step: 0.5, aria: 'Horizontal radius', onInput: live })),
+    if (sized) G.push(tipRow(row('Radius', numInput(f, 'r', geo({ prefix: 'X', min: 1, step: 0.5, aria: 'Horizontal radius', onInput: live })),
       numInput(R, 'ry', geo({ prefix: 'Y', min: 1, step: 0.5, aria: 'Vertical radius', onInput: live, onCommit: () => { commit(); renderRight(); } }))), 'A different Y, or a side handle of its frame on the stage, stretches it into an oval.'));
     if (oval && flat) G.push(numRow('Rotation °', f, 'rot', geo({ min: -180, max: 180, step: 1 })));
-    if (oval) G.push(h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { f.start = numOr(f.start, 0) + numOr(f.rot, 0); delete f.rot; delete f.ry; fitPitch(f); markGeom(); commit(); renderRight(); } }, 'Make it round')));
-    G.push(numRow('Start °', f, 'start', geo({ min: -360, max: 360, step: 1 })));
-    G.push(numRow('Sweep °', f, 'sweep', geo({ min: 1, max: 360, step: 1, onInput: live })));
+    if (oval && sized) G.push(h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { f.start = numOr(f.start, 0) + numOr(f.rot, 0); delete f.rot; delete f.ry; fitPitch(f); markGeom(); commit(); renderRight(); } }, 'Make it round')));
+    if (sized) G.push(numRow('Start °', f, 'start', geo({ min: -360, max: 360, step: 1 })));
+    if (sized) G.push(numRow('Sweep °', f, 'sweep', geo({ min: 1, max: 360, step: 1, onInput: live })));
     G.push(row('Direction', seg([[false, 'Clockwise'], [true, 'Counter-CW']], f.ccw, v => { f.ccw = v === true || v === 'true'; markGeom(); commit(); })));
   } else if (f.type === 'matrix') {
     centre();
-    G.push(row('Size', numInput(f, 'w', geo({ prefix: 'W', min: 1 })), numInput(f, 'h', geo({ prefix: 'H', min: 1 }))));
+    if (sized) G.push(row('Size', numInput(f, 'w', geo({ prefix: 'W', min: 1 })), numInput(f, 'h', geo({ prefix: 'H', min: 1 }))));
     if (flat) G.push(numRow('Rotation °', f, 'rot', geo({ min: -180, max: 180, step: 1 })));
     G.push(row('Pixels', numInput(f, 'cols', geo({ prefix: 'C', int: true, min: 1, max: 1024, aria: 'Columns' })), numInput(f, 'rows', geo({ prefix: 'R', int: true, min: 1, max: 1024, aria: 'Rows' }))));
     const wiring = h('div', { class: 'wiring' }, ['TL', 'TR', 'BL', 'BR'].map(k => h('button', { type: 'button', class: f.start === k ? 'on' : '', title: 'First pixel ' + { TL: 'top-left', TR: 'top-right', BL: 'bottom-left', BR: 'bottom-right' }[k], onclick: () => { f.start = k; markGeom(); commit(); renderRight(); } }, k)));
@@ -103,7 +103,7 @@ function renderInspector(body) {
   }
   // strips and round circles have the pitch as a field of its own (under Pixels), and a strip its length
   const pitched = f.type === 'line' || (f.type === 'circle' && !isOval(f));
-  if (f.type !== 'line' && f.type !== 'dot') {
+  if (f.type !== 'line' && f.type !== 'dot' && sized) {
     const lenTxt = h('span', { class: 'readonly' });
     const upd = () => { const l = !flat && f.p3 ? long3(f) : 0; lenTxt.textContent = l ? fmtV(r3(l)) + (f.each ? '' : ` · pitch ${fmtV(r3(l / Math.max(1, closed3(f) ? f._n : f._n - 1)))}`) : f.type === 'matrix' ? `${f.cols} × ${f.rows} · pitch ${fmtV(fixturePitch(f))}` : fmtV(fixtureLength(f)) + (pitched ? '' : ` · pitch ${fmtV(fixturePitch(f))}`); };
     upd(); binders.push(upd);
@@ -879,14 +879,15 @@ function rotateRow(sel) {
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') rotateSel(numOr(tmp.deg, 0)); });
   return [
     row('Rotate', h('div', { class: 'rotbtns' }, b(['rotL', '90°'], -90, 'Turn 90° counter-clockwise (Shift R)'), b(['rotL', '15°'], -15, 'Turn 15° counter-clockwise'), b(['rotR', '15°'], 15, 'Turn 15° clockwise'), b(['rotR', '90°'], 90, 'Turn 90° clockwise (R)'))),
-    row('By °', h('div', { class: 'rotbtns' }, inp, h('button', { class: 'btn', type: 'button', disabled: off, onclick: () => rotateSel(numOr(tmp.deg, 0)) }, 'Rotate'))),
+    row('By °', h('div', { class: 'rotbtns' }, inp, h('button', { class: 'btn', type: 'button', disabled: off, onclick: () => rotateSel(numOr(tmp.deg, 0)) }, 'Rotate'),
+      ...(sel.every(inZone) ? [['flipH', 'Flip left to right: a line of Unroll the other way round', true], ['flipV', 'Flip top to bottom', false]].map(([k, title, across]) => h('button', { class: 'btn icon', type: 'button', title, 'aria-label': title.split(':')[0], disabled: off, onclick: () => flipSel(across), html: lineIcon(k) })) : []))),
     ...sizeRows(sel)];
 }
 // Several fixtures: their size together, along their frame. With Keep proportions, one value sets both.
 function sizeRows(sel) {
-  const list = sel.filter(f => !f.locked);
-  if (!list.length || !list.every(byHand) || (list.length === 1 && list[0].type !== 'path')) return [];   // a circle has its radii, a line and a matrix their own sizes
-  const F = selFrame(list), u = unitOf(list), was = { w: F.w / u, h: F.h / u }, tmp = { w: r3(was.w), h: r3(was.h) };
+  const list = sel.filter(f => !f.locked), there = list.length > 0 && list.every(inZone);
+  if (!list.length || (list.length === 1 && list[0].type !== 'path' && !there)) return [];   // a circle has its radii, a line and a matrix their own sizes
+  const F = selFrame(list), was = { w: F.w, h: F.h }, tmp = { w: r3(was.w), h: r3(was.h) };
   const apply = which => {
     let { w, h: hh } = tmp;
     if (ui.keepRatio !== false) { const k = was[which] > 1e-6 ? tmp[which] / was[which] : 1; w = was.w * k; hh = was.h * k; }
@@ -895,6 +896,7 @@ function sizeRows(sel) {
   const sw = numInput(tmp, 'w', { prefix: 'W', min: 0.1, step: 1, aria: 'Width of the selection', onCommit: () => apply('w') });
   const sh = numInput(tmp, 'h', { prefix: 'H', min: 0.1, step: 1, aria: 'Height of the selection', onCommit: () => apply('h') });
   if (ui.keepRatio == null) ui.keepRatio = true;
+  if (there) [sw, sh].forEach((el, k) => { if ((k ? F.h : F.w) < 1e-3) el.querySelector('input').disabled = true; });   // (a line of Unroll: nothing to stretch that way)
   return [row('Size', sw, sh), checkRow('Keep proportions', ui, 'keepRatio')];
 }
 function arrangeSection(sel) {
@@ -903,7 +905,7 @@ function arrangeSection(sel) {
   const align = [
     h('div', { class: 'grp' }, b('alignL', 'Align left', () => alignSel('l')), b('alignCX', 'Align centres horizontally', () => alignSel('cx')), b('alignR', 'Align right', () => alignSel('r'))),
     h('div', { class: 'grp' }, b('alignT', 'Align top', () => alignSel('t')), b('alignCY', 'Align centres vertically', () => alignSel('cy')), b('alignB', 'Align bottom', () => alignSel('b')))];
-  const centre = h('div', { class: 'grp' }, b('centre', many ? 'Centre them together on the canvas' : 'Centre on the canvas', centreSel));
+  const where = zoneOfAll(sel) ? 'in the zone' : 'on the canvas', centre = h('div', { class: 'grp' }, b('centre', many ? `Centre them together ${where}` : `Centre ${where}`, centreSel));
   const note = !free ? (many ? 'All locked.' : 'Locked.') : '';   // only what stops the buttons; they say what they do on pointing
   return sec('Arrange',
     ...(sel.length === 1 && sel[0].type === 'dot' ? [] : rotateRow(sel)),   // one dot has nothing to turn

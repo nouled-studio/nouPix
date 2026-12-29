@@ -5,9 +5,9 @@
 // space of its own (f.p3: x, y, z, x, y, z…), its pixels spaced evenly along it. A fixture without them lies flat, as drawn, so a
 // project from before is a flat rig. A zone lights the pixels drawn in it, always; its mapping (z.space) says where in its
 // picture each takes its colour: No mapping (the default) where it is drawn, the others where a projector of that kind
-// would put the picture on those pixels in space (mapZones, placesIn). The drawing never moves. With Flat, which shows the
-// rig as seen from a side, what one does by hand on the canvas is done in space (eyeOf, put2). Space is in canvas units,
-// X to the right, Y up, Z towards the front, the origin at the canvas's middle. Uses util, model and geometry.
+// would put the picture on those pixels in space (mapZones, placesIn). The drawing never moves, nor does the rig: by hand on the
+// canvas one changes where in the picture a fixture takes its colours (z.hand, doByHand), and each mapping keeps that. Space is
+// in canvas units, X to the right, Y up, Z towards the front, the origin at the canvas's middle. Uses util, model and geometry.
 
 const SPACE_MAPS = [
   { id: 'layout', name: 'No mapping',
@@ -19,7 +19,7 @@ const SPACE_MAPS = [
   { id: 'sphere', name: 'Sphere',
     about: 'The picture wrapped around a ball, as a map on a globe: it pinches at the poles. Good for domes and balls.' },
   { id: 'unroll', name: 'Unroll',
-    about: 'Every ring, arc or strip pulled straight into a line of the picture, one under the other: across goes round each of them, down goes through them. Good for tunnels and rings.' },
+    about: 'Every ring, arc or strip pulled straight into a line of the picture, one under the other: across goes round each ring, or out along each arm of a star; down goes from one to the next. Good for tunnels, rings and stars.' },
 ];
 const spaceMapOf = id => SPACE_MAPS.find(m => m.id === id) || SPACE_MAPS[0];
 // A zone's mapping (z.space: { map }, for Flat also axis, where from: 'z' the front, 'x' the side, 'y' the top, 'view' the zone's
@@ -211,12 +211,14 @@ function bounds3(list) {
   return { lo, hi, c: lo.map((v, q) => (v + hi[q]) / 2), size: hi.map((v, q) => v - lo[q]) };
 }
 
-// Places in space kept by where they are: add(p, i), and at(p), the i of those in the cell of p, size to a side, and in the ones round it
+// Places in space kept by where they are: add(p, i) (once for each cell an i goes through), and at(p), the i of those in the cell of p,
+// size to a side, and in the ones round it; most(n): the cells with n of them at least, the fullest first, each with a place in it (p)
 function grid3(size) {
   const cells = new Map(), key = (x, y, z) => ((x & 131071) * 131072 + (y & 131071)) * 131072 + (z & 131071), cell = p => p.map(v => Math.floor(v / size));
   return {
-    add(p, i) { const k = key(...cell(p)), l = cells.get(k); if (l) l.push(i); else cells.set(k, [i]); },
+    add(p, i) { const k = key(...cell(p)), l = cells.get(k); if (!l) cells.set(k, Object.assign([i], { p })); else if (l[l.length - 1] !== i) l.push(i); },
     at(p) { const [a, b, c] = cell(p), out = []; for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) for (const i of cells.get(key(a + x, b + y, c + z)) || []) out.push(i); return out; },
+    most: n => [...cells.values()].filter(l => l.length >= n).sort((a, b) => b.length - a.length),
   };
 }
 
@@ -224,6 +226,14 @@ function grid3(size) {
 const groundOf = low => Math.min(low, project.fixtures.some(f => !has3(f)) ? -project.settings.compH / 2 : Infinity);
 
 /* ---------- a zone's mapping: from space to its picture ---------- */
+// What is worked out from places on the canvas (x, y, x, y…), kept with them; the box around them (NaN: not one of them)
+const kept2 = new WeakMap();
+function keep2(P) { let k = kept2.get(P); if (!k) kept2.set(P, k = {}); return k; }
+function boxOf2(P) {
+  const k = keep2(P);
+  if (!k.box) { const b = k.box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; for (let i = 0; i < P.length; i += 2) { const x = P[i], y = P[i + 1]; if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y; } }
+  return k.box;
+}
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // Where the pixels drawn in a zone take their colours in it, for the zones mapped from space (and those with points of their
 // own, below): by zone, x and y on the canvas for each of a fixture's pixels, NaN for one that isn't the zone's (zoneMaps).
@@ -232,11 +242,11 @@ const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 let zoneMaps = new Map(), mapsKey = '', mapVersion = 0;
 const NO_PLACES = new Float32Array(0);
 const spaceKey = z => (z.space ? JSON.stringify([z.space, z.space.axis === 'view' && viewOf(z)]) : '');
-const keyOfMaps = () => (project.zones.some(z => mapped(z) || z._go || byFixture(z)) ? project.zones.map(z => [z.id, z.x, z.y, z.w, z.h, spaceKey(z), z._go ? clockT : '', byFixture(z)].join()).join('|') : '');
+const keyOfMaps = () => (project.zones.some(z => mapped(z) || z._go || byFixture(z)) ? project.zones.map(z => [z.id, z.x, z.y, z.w, z.h, spaceKey(z), z._go ? clockT : '', byFixture(z)].join()).join('|') + handVersion : '');
 function mapZones() {
   mapsKey = keyOfMaps(); mapVersion++;
   zoneMaps = new Map(); zoneRoom = new Map();
-  for (const f of project.fixtures) f._at = f._pts;
+  for (const f of project.fixtures) { f._at = f._pts; f._in = null; }
   for (const z of project.zones) {
     const own = byFixture(z), on = mapped(z), way = wayOf(z), map = way && !own ? way : on ? spaceMap(z) : own ? drawnMap(z) : null;
     showAt(z, way || (on ? map : null));
@@ -247,7 +257,7 @@ function mapZones() {
 }
 // A scene keeps its zone's mapping (sc.space; null: none), never where the fixtures are
 const sameSpace = (a, b) => JSON.stringify(fixSpace(a)) === JSON.stringify(fixSpace(b));
-function setSpaceOf(z, space) { space = fixSpace(space); z._held = null; if (space) z.space = space; else delete z.space; }
+function setSpaceOf(z, space) { space = fixSpace(space); if (space) z.space = space; else delete z.space; }
 // Recalled over a fade (takeSpace), each LED's place in the zone's picture travels from where it was to where that mapping puts it,
 // starting and ending gently: the light glides over the picture, and the fixtures over the 2D. Meanwhile z._go says from where (by
 // fixture), since when on the output's clock and for how long. Cut in, they are there at once, in the 2D too (z._cut, follow2)
@@ -263,7 +273,7 @@ function takeSpace(z, space, dur) {
 function wayOf(z) {
   const G = z._go, t = G ? Math.max(0, (clockT - G.start) / G.dur) : 1;
   if (!(t < 1)) { z._go = null; return null; }
-  const key = [geomVersion, z.x, z.y, z.w, z.h, spaceKey(z)].join('|');
+  const key = [geomVersion, z.x, z.y, z.w, z.h, spaceKey(z), handVersion].join('|');
   if (G.key !== key) { G.key = key; G.to = mapped(z) ? spaceMap(z) : drawnMap(z); }   // (where to: again only when the rig changes)
   const e = t * t * (3 - 2 * t), now = new Map();
   for (const [f, B] of G.to) { const A = G.from.get(f.id); now.set(f, A && A.length === B.length ? partWay(A, B, e) : B); }
@@ -276,18 +286,20 @@ function partWay(A, B, e) {
   return at;
 }
 // Where the 2D shows each of a fixture's pixels (f._at): where it is drawn (f._pts itself), or, one of a zone mapped from
-// space, where in that zone's picture it takes its colour. In several zones, the one on top (they are given from the bottom up)
+// space, where in that zone's picture it takes its colour. In several zones, the one on top (they are given from the bottom up);
+// the one that shows most of them is where the hand works on it (f._in; null: on its drawing)
 function showAt(z, map) {
   for (const f of project.fixtures) {
     const D = f._pts, P = map && map.get(f);
-    let A = f._at;
+    let A = f._at, k = 0;
     if (!D || (map ? !P : A === D)) continue;
     for (let i = 0; i < D.length; i += 2) {
       if (P ? !(P[i] > -Infinity) : !(D[i] >= z.x && D[i + 1] >= z.y && D[i] < z.x + z.w && D[i + 1] < z.y + z.h)) continue;
       if (A === D) A = f._at = D.slice();
       const from = P || D;
-      A[i] = from[i]; A[i + 1] = from[i + 1];
+      A[i] = from[i]; A[i + 1] = from[i + 1]; k++;
     }
+    if (4 * k >= D.length) f._in = P && mapped(z) ? z : null;
   }
 }
 // The Fixture Chase and Fixture Colors give each fixture a colour of its own, drawn in the zone's picture where its pixels take
@@ -374,56 +386,66 @@ function eachIn(z, f, fn) {
   const P = placesIn(z, f), own = zoneMaps.has(z.id);
   for (let i = 0; i < P.length; i += 2) if (own ? P[i] > -Infinity : P[i] >= z.x && P[i] <= z.x + z.w && P[i + 1] >= z.y && P[i + 1] <= z.y + z.h) fn(P[i], P[i + 1], i >> 1);
 }
-// A zone's map: its picture put onto the pixels drawn in it (one drawn off the canvas counts as at its edge: what 3D adds or
+// A zone's map: where its mapping lays the pixels drawn in it (layOut), each fixture as the hand left it there (handAt)
+function spaceMap(z) {
+  const H = handsOf(z), drawn = H ? Object.keys(H).filter(id => H[id].drawn) : [], key = [geomVersion, z.x, z.y, z.w, z.h, spaceKey(z), ...drawn].join('|');
+  if (!z._lay || z._lay.key !== key) z._lay = Object.assign(layOut(z, new Set(drawn)), { key });   // (again only when the rig, the zone or its mapping changes)
+  return new Map([...z._lay.map.keys()].map(f => [f, handAt(z, f)]));
+}
+// The picture a zone's mapping fills: one canvas pixel in from the zone's edges, so no pixel lands outside it
+const pictureOf = z => ({ x: z.x + Math.min(1, z.w / 2), y: z.y + Math.min(1, z.h / 2), w: Math.max(0.01, z.w - 2), h: Math.max(0.01, z.h - 2) });
+// The zone's picture put onto the pixels drawn in it (one drawn off the canvas counts as at its edge: what 3D adds or
 // copies may be sketched there), from where they are in space (f._p3), the picture as large as fits around them. A few of a
 // fixture drawn mostly elsewhere, the end of a strip over the zone's edge, don't count for that (strays): they take their
-// colour at the picture's edge
-function spaceMap(z) {
-  const S = spaceOf(z), W = project.settings.compW, H = project.settings.compH, map = new Map(), strays = new Set();
+// colour at the picture's edge. Those drawn there by hand (drawn: ids) aren't laid out: they are where they are drawn.
+// Back come the places (map), the fixtures whose picture goes round, its left edge on from its right one (round), and with Unroll
+// the ones that make each line (lines: by fixture, those of its line)
+function layOut(z, drawn) {
+  const S = spaceOf(z), W = project.settings.compW, H = project.settings.compH, map = new Map(), laid = new Map(), strays = new Set(), round = new Set(), lines = new Map();
   if (S.map === 'flat') z._eye = { ...waysOf(z), s: 1, x: W / 2, y: H / 2 };   // (with nothing in it: as it is drawn)
   let total = 0, few = 0;
   for (const f of project.fixtures) {
     if (!f._pts) continue;
-    const D = f._pts;
+    const D = f._pts, by = drawn.has(f.id);
     let at = null, k = 0;
     for (let i = 0; i < f._n; i++) {
       const x = clamp(D[2 * i], 0, W - 1), y = clamp(D[2 * i + 1], 0, H - 1);
       if (!(x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.h)) continue;
       if (!at) map.set(f, at = new Float32Array(2 * f._n).fill(NaN));
-      at[2 * i] = 0; k++;
+      if (by) { at[2 * i] = D[2 * i]; at[2 * i + 1] = D[2 * i + 1]; } else at[2 * i] = 0;
+      k++;
     }
-    if (at && !f._p3) f._p3 = fx3(f, D);
+    if (!at || by) continue;
+    laid.set(f, at);
+    if (!f._p3) f._p3 = fx3(f, D);
     total += k;
-    if (k && 2 * k < f._n) { strays.add(f); few += k; }
+    if (2 * k < f._n) { strays.add(f); few += k; }
   }
-  if (!map.size) return map;
+  const out = { map, round, lines };
+  if (!laid.size) return out;
   if (4 * few > total) strays.clear();   // they are what the zone has: they count
   // each of the zone's pixels (all: the strays too): where it is in space, P[j], and its place in the map, at[i]
-  const each = (all, fn) => { for (const [f, at] of map) { const P = f._p3, s = strays.has(f); if (all || !s) for (let i = 0, j = 0; i < at.length; i += 2, j += 3) if (at[i] > -Infinity) fn(P, j, at, i, s); } };
-  // one canvas pixel of margin, so no pixel lands outside the zone
-  const IW = Math.max(0.01, z.w - 2), IH = Math.max(0.01, z.h - 2), X = z.x + Math.min(1, z.w / 2), Y = z.y + Math.min(1, z.h / 2);
+  const each = (all, fn) => { for (const [f, at] of laid) { const P = f._p3, s = strays.has(f); if (all || !s) for (let i = 0, j = 0; i < at.length; i += 2, j += 3) if (at[i] > -Infinity) fn(P, j, at, i, s); } };
+  const { x: X, y: Y, w: IW, h: IH } = pictureOf(z);
   if (S.map === 'flat') {
     // seen straight from a side, as large as fits, in the middle, keeping its proportions
-    if (z._held) z._eye = z._held;
-    else {
-      const { a, b } = z._eye;
-      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-      each(false, (P, j) => { const u = a[0] * P[j] + a[1] * P[j + 1] + a[2] * P[j + 2], v = b[0] * P[j] + b[1] * P[j + 1] + b[2] * P[j + 2]; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; });
-      const s = Math.max(u1 - u0, v1 - v0) < 0.5 ? 1 : Math.min(IW / (u1 - u0), IH / (v1 - v0));   // (a point: as large as it is)
-      z._eye = { a, b, s, x: X + IW / 2 - s * (u0 + u1) / 2, y: Y + IH / 2 - s * (v0 + v1) / 2 };
-    }
-    const { a, b, s, x, y } = z._eye;
+    const { a, b } = z._eye;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    each(false, (P, j) => { const u = a[0] * P[j] + a[1] * P[j + 1] + a[2] * P[j + 2], v = b[0] * P[j] + b[1] * P[j + 1] + b[2] * P[j + 2]; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; });
+    const s = Math.max(u1 - u0, v1 - v0) < 0.5 ? 1 : Math.min(IW / (u1 - u0), IH / (v1 - v0)), x = X + IW / 2 - s * (u0 + u1) / 2, y = Y + IH / 2 - s * (v0 + v1) / 2;   // (a point: as large as it is)
+    z._eye = { a, b, s, x, y };
     each(true, (P, j, at, i, stray) => {
       const u = x + s * (a[0] * P[j] + a[1] * P[j + 1] + a[2] * P[j + 2]), v = y + s * (b[0] * P[j] + b[1] * P[j + 1] + b[2] * P[j + 2]);
       at[i] = stray ? clamp(u, X, X + IW) : u; at[i + 1] = stray ? clamp(v, Y, Y + IH) : v;
     });
-    return map;
+    return out;
   }
   if (S.map === 'unroll') {   // (unroll.js; the strays have no line of their own: they are at the picture's foot)
-    const put = low => (f, i, u, v) => { const at = map.get(f); if (at[2 * i] > -Infinity) { at[2 * i] = X + u * IW; at[2 * i + 1] = Y + (low ? 1 : v) * IH; } };
-    unroll([...map.keys()].filter(f => !strays.has(f)), put(false));
+    const rows = [], put = low => (f, i, u, v, on, row) => { const at = laid.get(f); if (at[2 * i] > -Infinity) { at[2 * i] = X + u * IW; at[2 * i + 1] = Y + (low ? 1 : v) * IH; } if (!i) { if (on) round.add(f); if (!low) (rows[row] || (rows[row] = [])).push(f); } };
+    unroll([...laid.keys()].filter(f => !strays.has(f)), put(false));
     if (strays.size) unroll([...strays], put(true));
-    return map;
+    for (const row of rows) for (const f of row) lines.set(f, row);
+    return out;
   }
   // round an upright axis: the picture's middle at the front, its two edges meeting at the back, the right way up from outside
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -436,13 +458,106 @@ function spaceMap(z) {
     if (stray) { U = clamp(U, 0, 1); V = clamp(V, 0, 1); }
     at[i] = X + U * IW; at[i + 1] = Y + V * IH;
   });
-  return map;
+  for (const f of laid.keys()) round.add(f);
+  return out;
 }
 
-/* ---------- by hand on the canvas, where Flat shows a zone's fixtures ---------- */
-// How it sees them (z._eye, worked out with the zone's map): which ways in space are across and down the canvas (a, b), how large a
-// unit is there (s) and where space's middle falls (x, y). While something is dragged there it stays as it was (z._held), so what is
-// dragged stays under the pointer; the picture is fitted around them again once it is let go
+/* ---------- a zone's mapping, by hand on the canvas ---------- */
+// Where the 2D shows a zone's fixtures as its mapping lays them out, one moves, turns and resizes there where in the picture they take
+// their colours: never the rig, which stands where the 3D has it. Each mapping keeps what was done to it, Flat for each of its sides,
+// so it is as one left it whenever it is back: z.hand[handKey][a fixture's id] = { drawn, turn, own, as, by }, only what there is of
+// it, done in this order:
+//   drawn: true, it isn't laid out but where it is drawn (one drawn there)
+//   turn: moved across where the picture goes round (a column, a ball, a ring of Unroll): out at one edge, in at the other
+//   own: turned or resized about its own middle, or that of its line (Unroll): [a, b, c, d], x to a·x + b·y and y to c·x + d·y
+//   as: the same about the picture's middle, for several together: what one has put side by side stays so when the rig changes
+//   by: how far moved, across and down
+// all in widths and heights of the picture, so it goes with the zone when that gets another size (with Flat, whose fixtures keep
+// their proportions, what is turned stays as it is)
+let handVersion = 0;   // (goes up with each change: the maps are made again)
+const ONE2 = [1, 0, 0, 1], HAND = [['own', ONE2], ['as', ONE2], ['by', [0, 0]]];
+const HAND_KEYS = ['flat-z', 'flat-x', 'flat-y', 'flat-view', 'cylinder', 'sphere', 'unroll'];
+const handKey = z => (z.space ? z.space.map + (z.space.axis ? '-' + z.space.axis : '') : '');
+const handsOf = z => (z.hand && z.hand[handKey(z)]) || null;   // (of the mapping it has now)
+const handOf = (z, f) => { const H = handsOf(z); return (H && H[f.id]) || null; };
+// One of them as it is kept: numbers rounded, nothing that changes nothing; null when nothing is left
+function fixHand(e) {
+  const out = {};
+  if (!isObj(e)) return null;
+  if (e.drawn === true) out.drawn = true;
+  if (Math.abs(e.turn) < 1e4) { const t = Math.round((e.turn - Math.round(e.turn)) * 1e6) / 1e6; if (Math.abs(t) > 3e-6) out.turn = t; }
+  for (const [k, none] of HAND) {
+    const v = e[k];
+    if (!Array.isArray(v) || v.length !== none.length || !v.every(u => Math.abs(u) < 1e4)) continue;
+    const r = v.map(u => (Math.abs(u - Math.round(u)) < 3e-6 ? Math.round(u) : Math.round(u * 1e6) / 1e6));
+    if (r.some((u, i) => u !== none[i])) out[k] = r;
+  }
+  return Object.keys(out).length ? out : null;
+}
+// All of a zone's, for the fixtures there are
+function fixHands(z, fixtures) {
+  const out = {}, ids = new Set(fixtures.map(f => String(f.id)));
+  for (const k of isObj(z.hand) ? Object.keys(z.hand) : []) {
+    const H = HAND_KEYS.includes(k) && isObj(z.hand[k]) ? Object.entries(z.hand[k]).map(([id, e]) => [id, ids.has(id) && fixHand(e)]).filter(o => o[1]) : [];
+    if (H.length) out[k] = Object.fromEntries(H);
+  }
+  if (Object.keys(out).length) z.hand = out; else delete z.hand;
+}
+const tidyHands = () => { for (const z of project.zones) if (z.hand) fixHands(z, project.fixtures); };   // (some of them deleted)
+// What a fixture has in the mapping its zone has now (none: laid out as the others are)
+function setHand(z, f, e) {
+  const k = handKey(z);
+  e = fixHand(e);
+  handVersion++;
+  if (e) { z.hand = z.hand || {}; (z.hand[k] = z.hand[k] || {})[f.id] = e; return; }
+  if (!z.hand || !z.hand[k]) return;
+  delete z.hand[k][f.id];
+  if (!Object.keys(z.hand[k]).length) delete z.hand[k];
+  if (!Object.keys(z.hand).length) delete z.hand;
+}
+// A copy of a fixture is laid out as that one is, in every mapping
+function copyHands(id, to) { for (const z of project.zones) for (const H of Object.values(z.hand || {})) if (H[id]) H[to] = JSON.parse(JSON.stringify(H[id])); handVersion++; }
+// Two of those one after the other (B, then A), and where one takes x, y
+const mul2 = (A, B) => [A[0] * B[0] + A[1] * B[2], A[0] * B[1] + A[1] * B[3], A[2] * B[0] + A[3] * B[2], A[2] * B[1] + A[3] * B[3]];
+const by2 = (A, x, y) => [A[0] * x + A[1] * y, A[2] * x + A[3] * y];
+// What was done to a fixture (e), in canvas pixels: its places as laid out, turned (P), its picture's middle (c), as, own, both one after
+// the other (T), by, the middle own turns it about (q), and where that is then (Q)
+function handIn(z, f, e) {
+  const B = pictureOf(z), c = [B.x + B.w / 2, B.y + B.h / 2], r = z.space.map === 'flat' ? 1 : B.w / B.h, px = v => (v ? [v[0], v[1] * r, v[2] / r, v[3]] : ONE2);
+  let P = z._lay.map.get(f);
+  if (e && e.turn && z._lay.round.has(f)) { P = P.slice(); for (let i = 0; i < P.length; i += 2) { const u = (P[i] - B.x + 1e-3) / B.w + e.turn; P[i] = B.x + (u - Math.floor(u)) * B.w - 1e-3; } }
+  const as = px(e && e.as), own = px(e && e.own), by = e && e.by ? [e.by[0] * B.w, e.by[1] * B.h] : [0, 0], b = boxOf2(P), q = [z.space.map === 'unroll' ? c[0] : (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+  return { B, c, r, P, as, own, T: mul2(as, own), by, q, Q: by2(as, q[0] - c[0], q[1] - c[1]).map((v, k) => v + c[k] + by[k]) };
+}
+// Where a fixture's pixels are then
+function handAt(z, f) {
+  const e = handOf(z, f);
+  if (!e) return z._lay.map.get(f).slice();
+  const { P, T, q, Q } = handIn(z, f, e), at = new Float32Array(P.length);
+  for (let i = 0; i < at.length; i += 2) { const x = P[i] - q[0], y = P[i + 1] - q[1]; at[i] = Q[0] + T[0] * x + T[1] * y; at[i + 1] = Q[1] + T[2] * x + T[3] * y; }
+  return at;
+}
+// A fixture moved, turned or resized there from how it was (e) as M does it on the canvas: [a, b, c, d, x, y], x to a·x + b·y + x and y to
+// c·x + d·y + y. alone: by itself, so about its own middle, wherever that comes to be; else as one of several, together
+function doByHand(z, f, e, M, alone) {
+  if (!z._lay || !z._lay.map.has(f)) return;
+  const { B, c, r, as, own, T, by, Q } = handIn(z, f, e), det = as[0] * as[3] - as[1] * as[2], near = (v, u) => Math.abs(v - u) < 1e-6, moved = ONE2.every((v, k) => M[k] === v);
+  if (moved && z._lay.round.has(f) && near(Math.abs(T[0]), 1) && near(T[1], 0) && near(T[2], 0)) {   // (as wide as the picture: turned, the way it shows)
+    const [x, y] = (e && e.by) || [0, 0], way = z.space.map === 'unroll' ? T : as;
+    setHand(z, f, { ...e, turn: ((e && e.turn) || 0) + M[4] * Math.sign(way[0]) / B.w, by: [x, y + M[5] / B.h] });
+    return;
+  }
+  const self = moved || (alone && Math.abs(det) > 1e-9), from = self ? Q : [c[0] + by[0], c[1] + by[1]], to = by2(M, ...from).map((v, k) => v + M[4 + k]);
+  const share = v => [v[0], v[1] / r, v[2] * r, v[3]], back = () => [as[3] / det, -as[1] / det, -as[2] / det, as[0] / det];
+  setHand(z, f, { ...e, own: share(moved || !self ? own : mul2(mul2(back(), mul2(M, as)), own)), as: share(self ? as : mul2(M, as)),
+    by: [(to[0] - from[0] + by[0]) / B.w, (to[1] - from[1] + by[1]) / B.h] });
+}
+// The middle a fixture turns about by itself, as laid out: several with the same one, a line of Unroll, turn as one
+const middleIn = (z, f) => (z._lay && z._lay.map.has(f) ? handIn(z, f, null).q : null);
+
+/* ---------- how Flat sees a zone's fixtures ---------- */
+// Its eye (z._eye, worked out with the zone's map): which ways in space are across and down the canvas (a, b), how large a unit is
+// there (s) and where space's middle falls (x, y). What one draws there with a tool is put in space through it (ui-draw3.js)
 const eyeOf = z => (z && z.space && z.space.map === 'flat' && z._eye) || null;
 function waysOf(z) {
   const V = viewOf(z), M = z.space.axis === 'view' ? mulM(axisM('x', V.pitch), axisM('y', -V.yaw)) : null;
@@ -452,28 +567,6 @@ function waysOf(z) {
 const seenAt = (K, p) => [K.x + K.s * dot3(K.a, p), K.y + K.s * dot3(K.b, p)];
 const alongEye = (K, dx, dy) => K.a.map((v, q) => (v * dx + K.b[q] * dy) / K.s);
 function eyeM(K) { const up = K.b.map(v => -v); return [...K.a, ...up, ...v3.cross(K.a, up)]; }
-// A fixture (o: as it was) with each of its points where to says on the canvas, as far from the eye as it was: a strip's ends, a
-// path's points, or the middle of a drawing placed there, which is also turned by deg, clockwise as one sees it
-function put2(f, o, K, to, deg = 0) {
-  back3(f, o); make3(f);
-  const go = p => { const [x, y] = seenAt(K, p), [u, v] = to(x, y), d = alongEye(K, u - x, v - y); return p.map((w, q) => r3(w + d[q])); };
-  if (put3(f, go)) return;
-  const T = f.t3, c = [T.x, T.y, T.z], M = eyeM(K);
-  if (deg) turnAs3(f, mulM(flipM(M), mulM(axisM('z', -deg), M)), c);
-  [T.x, T.y, T.z] = go(c);
-}
-// The same stretched by sx, sy along a frame there, as scaleFixture does to what is drawn: a drawing placed there gets as much
-// longer along its own two ways as those look
-function stretch2(f, o, K, F, ax, ay, sx, sy) {
-  const { P, V } = stretching(F, ax, ay, sx, sy);
-  if (o.type !== 'line' && !o.p3) {
-    const T = o.t3 || { rx: 0, ry: 0, rz: 0 }, R = rotM(T.rx, T.ry, T.rz), angle = o.type === 'matrix' ? numOr(o.rot, 0) : ovalRot(o), [cx, cy] = center2(o);
-    const k = deg => { const way = mulV(R, [Math.cos(rad(deg)), -Math.sin(rad(deg)), 0]), u = dot3(K.a, way), v = dot3(K.b, way), l = Math.hypot(u, v); return l > 0.05 ? Math.hypot(...V(u, v)) / l : 1; };
-    scaleFixture(f, o, { cx, cy, angle }, 0, 0, k(angle), k(angle + 90));
-  }
-  put2(f, o, K, P);
-  fitPitch(f, 'mid');
-}
 
 /* ---------- runs: fixtures end to end on a controller's outputs ---------- */
 // Fixtures joined end to end in space (strips of a cube, a truss) split into runs, one per output, each continuous

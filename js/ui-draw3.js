@@ -158,10 +158,11 @@ function drawRest3() { plane3 = spot3 = draft3 = null; }   // (no tool in hand, 
 
 /* ---------- on the canvas, where Flat shows a zone ---------- */
 // The canvas's tools draw there through the eye that sees it (K: eyeOf, space.js), on the plane that faces it: through the middle of
-// what is selected there, or of the zone's rig, or an end one begins on. What they draw is placed in space just where it shows
+// what is selected there, or of the zone's rig, or an end one begins on. What they draw is placed in space just where it shows. (With
+// the other mappings, which bend the picture round the rig or pull it straight, it is drawn on the canvas, and stays there: addFixture)
 function planeSeen(zone) {
-  const K = eyeOf(zone), n = eyeM(K).slice(6), there = project.fixtures.filter(f => eyeOn(f) === K), sel = there.filter(f => ui.sel.has(f.id)), B = bounds3(sel.length ? sel : there);
-  return { K, zone, n, u: K.a, v: K.b.map(v => -v), o: n.map(v => (B ? v * dot3(n, B.c) : 0)), ends: ends2(K, () => true) };
+  const K = eyeOf(zone), n = eyeM(K).slice(6), there = project.fixtures.filter(f => inZone(f) === zone), sel = there.filter(f => ui.sel.has(f.id)), B = bounds3(sel.length ? sel : there);
+  return { K, zone, n, u: K.a, v: K.b.map(v => -v), o: n.map(v => (B ? v * dot3(n, B.c) : 0)), ends: ends2(zone) };
 }
 const beginOn = (pl, s) => { if (s.end) pl.o = pl.n.map(v => v * dot3(pl.n, s.p)); };
 // A place on the canvas as that plane counts them, and as the tools have it: there (at), and through an eye in space (p)
@@ -181,7 +182,7 @@ function addAt(type, x, y) {
   if (eyeOf(z)) { const pl = planeSeen(z); add3(...usual3(type, pl, spot2(pl, x, y).p), pl); return; }
   const f = defaultFixtureAt(type, x, y);
   f.name = nextName(type);
-  addFixture(f);
+  addFixture(f, { drawn: true });
 }
 
 /* ---------- how it shows ---------- */

@@ -27,11 +27,13 @@ DO = r"""seed => {
   const OPS = {
     // fixtures, on the canvas and in space
     shape: () => few(120) && addShape(of(SHAPES3).id, {}),
-    draw: () => { if (!few(150)) return; const t = of(['line', 'circle', 'matrix', 'dot']), f = draftFrom(t, int(-40, W()), int(-40, H()), int(0, W()), int(0, H())); f.name = nextName(t); addFixture(f); },
-    path: () => { if (!few(150)) return; const pts = Array.from({ length: 2 * int(2, 7) }, (_, i) => int(0, i % 2 ? H() : W())), f = newFixture('path', { pts, closed: R() < 0.3 }); if (R() < 0.5) f.ctl = pts.flatMap(() => [int(-40, 40), int(-40, 40)]); f.pixels = int(1, 60); addFixture(f); },
+    draw: () => { if (!few(150)) return; const t = of(['line', 'circle', 'matrix', 'dot']), f = draftFrom(t, int(-40, W()), int(-40, H()), int(0, W()), int(0, H())); f.name = nextName(t); addFixture(f, { drawn: R() < 0.5 }); },
+    path: () => { if (!few(150)) return; const pts = Array.from({ length: 2 * int(2, 7) }, (_, i) => int(0, i % 2 ? H() : W())), f = newFixture('path', { pts, closed: R() < 0.3 }); if (R() < 0.5) f.ctl = pts.flatMap(() => [int(-40, 40), int(-40, 40)]); f.pixels = int(1, 60); addFixture(f, { drawn: R() < 0.5 }); },
     path3: () => { if (!few(150)) return; const n = int(2, 9), each = R() < 0.4, f = newFixture('path', { pts: Array.from({ length: 2 * n }, (_, i) => int(0, i % 2 ? H() : W())), p3: Array.from({ length: 3 * n }, () => int(-300, 300)), closed: !each && R() < 0.3, pixels: each ? n : int(1, 80) }); if (each) f.each = true; addFixture(f); },
     move: () => { pick(); nudge(int(-60, 60), int(-60, 60)); }, move3: () => { pick(); move3Sel([int(-80, 80), int(-80, 80), int(-80, 80)]); commit(); }, turn3: () => { pick(); turn3Sel(of(['x', 'y', 'z']), int(-180, 180)); }, flat: () => { pick(); layFlatSel(); },
     rotate: () => { pick(); rotateSel(int(-170, 170)); }, resize: () => { pick(); resizeSel(R() < 0.7 ? int(5, 400) : null, R() < 0.7 ? int(5, 400) : null); }, align: () => { pick(); alignSel(of(['l', 'cx', 'r', 't', 'cy', 'b'])); }, spread: () => { pick(); distributeSel(of(['x', 'y'])); },
+    // (with a mapping, these and the arrow keys change where in its picture they take their light)
+    flip: () => { pick(); flipSel(R() < 0.5); }, reset: () => { const z = zone(); if (R() < 0.4) resetHand(z, R() < 0.5 ? undefined : some(project.fixtures, 0.4)); }, over: () => { pick(); arrive2(); const was = asTheyAre(rotatable()); moveAll(was, int(-500, 500), int(-400, 400)); leftZone(was); commit(); },
     group: () => { pick(); groupSel(); }, ungroup: () => { pick(); ungroupSel(); }, level: () => { const g = of(project.groups); if (g) { setGroupLevel(g, R()); commit(); } },
     copy: () => { if (few(100)) { pick(); duplicateSel(); } }, paste: () => { if (few(100)) { pick(); const c = clipOfSel(); if (c) pasteFixtures(JSON.parse(JSON.stringify(c)), R() < 0.5 ? [int(0, W()), int(0, H())] : null); } },
     gone: () => { if (!few(7)) { ui.sel = new Set(some(project.fixtures.filter(f => !f.locked), 0.15).map(f => f.id)); if (ui.sel.size) deleteSel(); } },

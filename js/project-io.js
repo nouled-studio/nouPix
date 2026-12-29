@@ -345,6 +345,7 @@ function hydrate(p) {
     if (view) z.view = fixView(view.cam); else delete z.view;
     delete z.spaces;
     setSpaceOf(z, was);
+    if ('hand' in z) fixHands(z, out.fixtures);
     for (const sc of z.scenes) if (own ? 'space' in sc : mapped(z)) sc.space = fixSpace(own ? sc.space : z.space);
     clampZone(z, out.settings);
     return z;
