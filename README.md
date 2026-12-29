@@ -2,7 +2,7 @@
 
 <img src="icons/noupix-256.png" alt="" width="96" align="right">
 
-Free, open-source LED pixel mapping software for LED installations, by nouled.studio. Website and downloads: [noupix.nouled.com](https://noupix.nouled.com). Draw or import your LED fixtures, play effects, shaders, images, video or live streams on them, store looks as scenes and playlists, and send it all out over Art-Net, sACN or DDP.
+Free, open-source LED pixel mapping software for LED installations, by nouled.studio. Website and downloads: [noupix.app](https://noupix.app). Draw or import your LED fixtures, play effects, shaders, images, video or live streams on them, store looks as scenes and playlists, and send it all out over Art-Net, sACN or DDP.
 
 ![nouPix with its stage in 2D and 3D side by side: a pyramid of LED strips with an upside-down red pyramid inside it, drawn on the canvas and lit in space; the fixture list, the Pyramid zone's scenes and its Flat mapping in the Content panel](docs/images/app-hero.webp)
 
