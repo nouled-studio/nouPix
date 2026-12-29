@@ -5,7 +5,7 @@
   "description": "nouPix desktop app: the interface in its own window, with the Art-Net bridge inside",
   "license": "AGPL-3.0-only",
   "author": "nouled studio",
-  "repository": "github:nouled-studio/openLEDmapper",
+  "repository": "github:nouled-studio/nouPix",
   "private": true,
   "main": "main.js",
   "scripts": {

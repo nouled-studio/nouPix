@@ -2,15 +2,16 @@
 
 Play a project from a MIDI controller, an OSC app or a lighting desk, all in one window, **Control**: faders on zone
 levels and macros, pads, buttons, addresses and desk channels on scenes, cue lists and more. MIDI, OSC and DMX in are
-learnt, mapped and saved the same way. This page covers nouPix 1.7.0; it is also a [PDF](nouPix-control.pdf).
+learnt, mapped and saved the same way. This page covers nouPix 1.8.0; it is also a [PDF](nouPix-control.pdf).
 
 ![The Control window with MIDI, OSC and DMX in on: the controllers, OSC's port and DMX in's universe on the left, the mappings in their colours in the middle, the monitor on the right](images/control-list.webp)
 
 ## 1. Turn it on
 
 1. Click the faders button in the top bar: the **Control** window opens. Choose **Turn MIDI on**, **Turn OSC on** or
-   **Turn DMX in on** (any or all of them; **Turn off**, top right, stops all three). For MIDI the browser may ask whether nouPix can use your MIDI devices: allow
-   it. MIDI works in the nouPix app, Chrome and Edge.
+   **Turn DMX in on**. After that each has its own **On** / **Off** switch, in its section on the left: one that is off
+   keeps its mappings, faded. For MIDI the browser may ask whether nouPix can use your MIDI devices: allow it. MIDI
+   works in the nouPix app, Chrome and Edge.
 2. Your MIDI controllers show under **MIDI**. Untick one to ignore it. They can be plugged in or out at any time.
 3. No controller at hand? Open the **Virtual controller** at the foot of the window (see 9).
 
@@ -31,6 +32,8 @@ this computer (QLC+ sending to 127.0.0.1) works too.
 3. Click what it should move: a slider, a scene, a button, in the Control window or in the main window. Or choose it from
    the control's list, **Choose what it moves…**
 4. Press **Esc** or **Stop learning** when you are done.
+
+Moving a control of an input you have used before but is off now asks whether to turn it on, then goes on learning it.
 
 It works the other way round too: click the target first, then move the control.
 
