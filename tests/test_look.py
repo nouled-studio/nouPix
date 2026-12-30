@@ -136,6 +136,11 @@ try:
     last = ev("""async () => { project.name = 'Last word'; commit(); const h = projectFile, keep = JSON.parse(serialize()); loadProject(blankProject('Other')); setProjectFile(null); await new Promise(r => setTimeout(r, 2500));
       const w = window._written.at(-1); loadProject(keep); setProjectFile(h); return w; }""")
     check("…a change made just before another project is opened too, and the other one not into its file", "Last word" in last and "Other" not in last, last[:80])
+    said = ev("""async () => { const was = projectFile, out = [], say = () => [...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ').includes('Autosave can') || [...document.querySelectorAll('.toast')].some(t => t.textContent.includes("couldn't write"));
+      const go = async () => { document.querySelectorAll('.toast').forEach(t => t.remove()); project.name += '.'; commit(); await new Promise(r => setTimeout(r, 2300)); out.push(say()); };
+      let may = 'prompt', full = false; projectFile = { name: 'opened.noupix', queryPermission: async () => may, createWritable: async () => { if (full) throw new Error('disk full'); return { write: async () => {}, close: async () => {} }; } };
+      await go(); await go(); may = 'granted'; await go(); full = true; await go(); projectFile = was; return out; }""")
+    check("…a file it may not write yet, or can't, is said: once, until it can again", said == [True, False, False, True], said)
     ev("(() => { setAutosave(false); const n = window._written.length; project.name = 'Not autosaved'; commit(); window._n = n; })()"); settle(2.6)
     check("and with it off, it doesn't", ev("window._written.length === window._n"))
     ev("(() => { window.showSaveFilePicker = window._picker; projectFile = null; })()")

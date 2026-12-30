@@ -396,11 +396,27 @@ function zoneLevel(z) {
   return i < 0 ? own : own * xfLevels(project.xfade.x, project.xfade.mode)[i];
 }
 // What a zone's level is multiplied by while it runs: the master of the Scenes panel's Cue lists or Timelines row
-// while one of those plays it (z._by: 'cues', 'tl'; never saved), and a stop fading it out (z._stopping, cues.js)
-function zoneRun(z) {
-  let k = z._by && project.masters ? clamp(numOr(project.masters[z._by], 1), 0, 1) : 1;
-  if (z._stopping) k *= clamp(1 - (clockT - z._stopping.start) / z._stopping.dur, 0, 1);
-  return k;
+// while one of those plays it (z._by: 'cues', 'tl'; never saved), a stop fading it out (z._stopping, cues.js), and
+// what is left of either when another takes the zone (z._turn)
+const rowUsed = (p, k) => (k === 'cues' ? p.cueLists : p.timelines).some(o => o.tile) || p.midi.maps.some(w => w.to === 'vm:' + k);   // (its slider, or a control)
+const rowMaster = by => (by && project.masters ? clamp(numOr(project.masters[by], 1), 0, 1) : 1);
+const stopLeft = z => (z._stopping ? clamp(1 - (clockT - z._stopping.start) / z._stopping.dur, 0, 1) : 1);
+function turnNow(z) {
+  const t = z._turn;
+  if (!t || clockT > t.start + t.dur) return 1;
+  return t.hold ? t.r : t.r + (1 - t.r) * (t.dur > 0 ? (clockT - t.start) / t.dur : 0);
+}
+const turnLeft = z => turnNow(z) * (z._fade && z._fade.r !== 1 ? 1 - (1 - z._fade.r) * goingLeft(z._fade.from) : 1);   // (in a fade: less only in what goes out)
+// How far a fade, or a look going out in one (startFade, render.js), has got; and how much of the look, or of all of them, still shows
+const fadeAt = f => clamp((clockT - f.start) / f.dur, 0, 1), stillOut = o => o.share * (1 - fadeAt(o)), goingLeft = from => from.reduce((a, o) => a + stillOut(o), 0);
+const zoneRun = z => rowMaster(z._by) * turnLeft(z) * stopLeft(z);
+// Another plays the zone from now on (by: 'cues', 'tl', or null: by hand, a playlist). Its light doesn't jump from one's
+// master to the other's: it goes there over that time, or over the fade that comes next (startFade)
+function playedBy(z, by, dur = 0) {
+  if ((z._by || null) === by) return;
+  const k = rowMaster(z._by) * turnNow(z), m = rowMaster(by);
+  z._by = by;
+  z._turn = m > 0 && Math.abs(k / m - 1) > 1e-3 ? { r: k / m, start: clockT, dur } : null;
 }
 // Its modes: how A's and B's levels go as it moves; each with a small graph of them, A's level and B's,
 // from the fader's left to its right

@@ -182,14 +182,14 @@ try:
     check("undo brings it back", pg.locator("#dockBody [data-vrow=cues]").count() == 1)
     E("setRowMaster('tl', 0.4); commit()")
     re = E(f"""(() => {{ const p = JSON.parse(serialize());
-      p.masters = {{ cues: 7, tl: 0.4 }};
+      p.masters = {{ cues: 0.4, tl: 7 }};
       p.cueLists[0].tile = {{ stop: true, keep: ['{Z[2]}', 'gone', '{Z[2]}'] }};
       p.cueLists[0].cues[0].actions = [{{ zone: '{Z[0]}', kind: 'stop', fade: 1, level: 7 }}, {{ zone: '{Z[0]}', kind: 'scene', scene: '{sc(0, 0)}', fade: 0 }}, {{ zone: '{Z[1]}', kind: 'scene', scene: '{sc(1, 0)}', fade: 0 }}];
       p.timelines[0].tile = 'yes';
       const o = hydrate(p);
       return [o.masters, o.cueLists[0].tile, o.cueLists[0].cues[0].actions.map(a => a.kind), o.timelines[0].tile || null, o.cueLists[0].cues[0].actions[0].level]; }})()""")
     check("files: masters in range, a tile's kept zones that exist once, one scene or stop per zone (the first), a broken tile dropped",
-          re == [{"cues": 1, "tl": 0.4}, {"stop": True, "keep": [Z[2]]}, ["stop", "scene"], None, 1], re)
+          re == [{"cues": 0.4, "tl": 1}, {"stop": True, "keep": [Z[2]]}, ["stop", "scene"], None, 1], re)
     old = E("(() => { const p = JSON.parse(serialize()); delete p.masters; for (const L of p.cueLists) delete L.tile; return hydrate(p).masters; })()")
     check("a file from before: both masters full", old == {"cues": 1, "tl": 1}, old)
     check("nothing of who plays a zone or its stop is saved", "_by" not in E("serialize()") and "_stopping" not in E("serialize()"))

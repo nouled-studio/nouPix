@@ -334,25 +334,30 @@ void main() {
 // they were, with clocks of their own, following the macros or not, each from as much as it showed (share) down to nothing on its own
 // time (start, dur); what comes in takes the light they leave. So one picked while the fade before is still on its way stops nothing:
 // what was going goes on going, and what was coming goes out from where it had got to
+// How much more or less of the picture what goes out is, when it had another light than what comes in (z._fade.r)
+const outShare = z => (z._fade.r === 1 ? 1 : z._fade.r / Math.max(1e-9, 1 - (1 - z._fade.r) * goingLeft(z._fade.from)));
 const LOOKS_OUT = 3;   // how many are drawn going out at once; of more, the one that shows the least goes sooner
-const fadeAt = f => clamp((clockT - f.start) / f.dur, 0, 1), stillOut = o => o.share * (1 - fadeAt(o));
 function startFade(z, dur, scene = null) {
+  // what a stop on its way, or another's master, had taken of its light (r, of what goes out: turnLeft) isn't back at once
+  const left = turnLeft(z) * stopLeft(z);
+  if (z._fade) { const k = outShare(z); for (const o of z._fade.from) o.share *= k; }
+  z._stopping = z._turn = null;
   if (!(dur > 0.01) || !mixer.ok) { z._fade = null; return; }
-  const from = (z._fade ? z._fade.from : []).filter(o => stillOut(o) > 0), now = 1 - from.reduce((a, o) => a + stillOut(o), 0);
+  const from = (z._fade ? z._fade.from : []).filter(o => stillOut(o) > 0), now = 1 - goingLeft(from);
   const within = (o, s) => { if (o.start + o.dur > clockT + s) Object.assign(o, { share: stillOut(o), start: clockT, dur: s }); };
   for (const o of from) within(o, dur);
   if (now > 0.004) from.push({ layers: cloneLayers(z.layers), clocks: clocksNow(z), follows: zoneFollows(z), share: now, start: clockT, dur });
   const SOON = 0.3, least = from.filter(o => o.start + o.dur > clockT + SOON).sort((a, b) => stillOut(a) - stillOut(b));
   for (const o of least.slice(0, Math.max(0, least.length - LOOKS_OUT))) within(o, SOON);
   while (from.length > 2 * LOOKS_OUT) from.splice(from.indexOf(from.reduce((a, o) => (stillOut(o) < stillOut(a) ? o : a))), 1);
-  z._fade = { from, start: clockT, dur, scene, own: byFixture(z) };   // (own: what it fades from has points of its own)
+  z._fade = { from, start: clockT, dur, scene, r: Math.abs(left - 1) > 1e-3 ? left : 1, own: byFixture(z) };   // (own: what it fades from has points of its own)
 }
 // Change a zone to one of its scenes, crossfading over fade seconds (0 cuts)
 function recallScene(z, sc, fade) {
   startFade(z, fade, sc.id);
   takeSpace(z, sc.space, z._fade ? fade : 0);   // its mapping, the LEDs travelling there meanwhile
   z.layers = cloneLayers(sc.layers).map(L => Object.assign(L, { src: srcById(L.src) ? L.src : null }));
-  z.scene = sc.id; z._stopping = null;
+  z.scene = sc.id;
 }
 // The same by itself, not by hand: a playlist's, a cue's or the timeline's (autoOf)
 function autoScene(z, sc, fade) { recallScene(z, sc, fade); Object.assign(autoOf(z), { scene: sc.id, sceneAt: ++moment, by: z._by, moved: null, look: sc }); }
@@ -362,7 +367,7 @@ function loadSource(id, L = selLayer()) {
   if (!z) return;
   if (!L) { L = newLayer(); z.layers.push(L); }
   ui.layer = L.id;
-  if (L.src !== id) { startFade(z, project.settings.transition); L.src = id; }
+  if (L.src !== id || z._stopping) { startFade(z, project.settings.transition); L.src = id; }
   syncMedia();
   refreshScenes();
 }
@@ -395,10 +400,11 @@ function renderLook(layers, slot, z) {
 }
 // What a zone fades out (startFade), into slot 1, each as much as it still shows. Gives how much what comes in shows
 function renderOut(from, z) {
+  const more = outShare(z);
   let sum = 0;
   try {
     for (const o of from) {
-      const k = stillOut(o);
+      const k = stillOut(o) * more;
       if (!(k > 0)) continue;
       goingOut = o; renderLook(o.layers, sum ? 2 : 1, z);
       if (sum) mixer.fold(k / (sum + k));

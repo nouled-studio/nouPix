@@ -47,7 +47,7 @@ function playCue(c) {
     if (!z) continue;
     if (a.kind === 'param') { cueParam(z, a); continue; }
     // the zone is the cue lists' now (their row's master), and no longer the timeline's
-    tlRelease(z); z._by = 'cues';
+    tlRelease(z); playedBy(z, 'cues', a.fade);
     if (a.kind === 'stop') { zoneFadeStop(z, a.fade, a.level); continue; }
     const sc = a.scene && z.scenes.find(s => s.id === a.scene);
     if (sc) { playlistManual(z, sc.id); autoScene(z, sc, a.fade); came.push(z); }
@@ -126,11 +126,12 @@ function zoneFadeStop(z, dur, level = null) {
   z._lvl = null;
   if (!z.layers.length && !z.scene) { z._stopping = null; if (level != null) autoLevel(z, level); return; }
   if (!(dur > 0.01)) { zoneStopNow(z, level); return; }
+  if (z._turn) z._turn.hold = true;   // (it goes down from where it was)
   if (!z._stopping) z._stopping = { start: clockT, dur, level };
   else if (level != null) z._stopping.level = level;
 }
 function zoneStopNow(z, level = z._stopping ? z._stopping.level : null) {
-  z._stopping = null; z._fade = null; z._by = null;
+  z._stopping = z._turn = null; z._fade = null; z._by = null;
   z.layers = []; z.scene = null; Object.assign(autoOf(z), { scene: null, sceneAt: ++moment, by: null, moved: null, look: null });
   syncMedia(); refreshScenes(); renderSrcList(); refreshContent(z);
   if (level != null) autoLevel(z, level);

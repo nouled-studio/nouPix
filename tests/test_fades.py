@@ -86,6 +86,49 @@ try:
     r = ev(f"""() => {{ F.rig([{RAIN}], {MAC % (RAIN, BARS)}); const z = zoneById('z'); commit(); goScene(z, z.scenes[1]); F.run(600); goScene(z, z.scenes[0]); F.run(300); commit(); const f = project.fixtures[0]; f.name = 'Other'; commit(); const a = F.light(), n = zoneById('z')._fade.from.length; undo(); tick(); tick(); const b = F.light(); return [F.far(a, b), n, (zoneById('z')._fade || {{ from: [] }}).from.length, project.fixtures[0].name]; }}""")
     check("an undo of something else on the way: the fade goes on", r[0] <= 1 and r[1] == r[2] == 2 and r[3] != 'Other', r)
     check("nothing of it is saved", ev(f"() => {{ F.rig([{RAIN}]); F.put([{BARS}]); F.run(300); return !/clocks|share|goingOut/.test(serialize()); }}"))
+    # ---- another plays the zone: from a row's master, or from a stop on its way, its light never jumps
+    ev("""() => { const one = (id, c) => ({ id, name: id, fade: 2, layers: [F.lay('b-solid', { color: c }, { id: 'l-' + id })] });
+      F.rig([], p => { const z = p.zones[0]; z.scenes = [one('red', [1, 0, 0, 1]), one('blue', [0, 0, 1, 1])]; p.masters = { cues: 1, tl: 0.3 };
+        const T = newTimeline({ id: 'T', name: 'T', tile: { stop: false, keep: [] } }); T.tracks.z = [newClip('red', 0, 50, { fadeIn: 0, fadeOut: 0 })]; p.timelines.push(T);
+        const L = newCueList({ id: 'L', name: 'L', tile: { stop: false, keep: [] } }); L.cues = [newCue({ num: '1', actions: [newCueAction('z', { scene: 'blue', fade: 2 })] }), newCue({ num: '2', actions: [newCueAction('z', { kind: 'stop', fade: 2 })] })]; p.cueLists.push(L); });
+      // the red and the blue light: before, right after, and every 0.2 s for 2.4 s
+      F.taken = (go, first = () => {}) => { const z = zoneById('z'); stopZone(z); F.run(2500); z.opacity = 1; project.masters.tl = 0.3; tlTilePlay(project.timelines[0]); F.run(300); first(); const rb = () => { const A = F.light(); return [A[30], A[32]].map(Math.round); }, out = [rb()]; go(zoneById('z')); F.go(0); out.push(rb()); for (let i = 0; i < 12; i++) { F.run(200); out.push(rb()); } return out; }; }""")
+    near = lambda a, b, d=2: all(abs(x - y) <= d for x, y in zip(a, b))
+    falls = lambda S: all(S[i + 1][0] <= S[i][0] + 1 for i in range(len(S) - 1))
+    for name, go in [("■ on the Timelines row", "() => stopRow('tl')"), ("the zone stopped", "z => stopZone(z)"), ("a cue's Stop scene", "() => cueGo(project.cueLists[0], project.cueLists[0].cues[1])")]:
+        S = ev(f"() => F.taken({go})"); check(f"{name}, its row's master at 30%: down from there to black, never up", near(S[0], [77, 0]) and near(S[0], S[1]) and falls(S) and S[-1] == [0, 0], S)
+    for name, go in [("a scene picked by hand", "z => goScene(z, z.scenes[1])"), ("a cue", "() => cueGo(project.cueLists[0], project.cueLists[0].cues[0])"), ("a scene picked with a stop on its way", "z => goScene(z, z.scenes[1])"), ("a cue with a stop on its way", "() => cueGo(project.cueLists[0], project.cueLists[0].cues[0])")]:
+        S = ev(f"() => F.taken({go}, {'() => { zoneFadeStop(zoneById(`z`), 2); F.run(1500); }' if 'stop on' in name else 'undefined'})")
+        check(f"{name}: on from 30% (or what the stop left), the new one up to full, no jump", near(S[0], S[1]) and 10 < S[0][0] < 80 and falls(S) and all(abs(S[i + 1][1] - S[i][1]) < 30 for i in range(1, len(S) - 1)) and S[-1] == [0, 255], S)
+    S = ev("() => F.taken(z => goScene(z, z.scenes[1], true))"); check("a cut: there at once, at full", S[1:] == [[0, 255]] * 13, S)
+    S = ev("() => F.taken(() => tlStop(project.timelines[0]))"); check("the timeline stopped: the zone left as it is lit, said by its own level", all(near(x, [77, 0]) for x in S) and abs(ev("zoneById('z').opacity") - 0.3) < 1e-6, S)
+    S = ev("() => F.taken(z => { loadSource('b-solid'); z.layers[0].params['b-solid'] = { color: [0, 1, 0, 1] }; }, () => { zoneFadeStop(zoneById('z'), 2); F.run(1000); })")
+    check("a content picked with a stop on its way: it stays", ev("zoneById('z').layers.length") == 1 and near(S[0], S[1]), S)
+    S = ev("() => F.taken(() => setTile(project.timelines[0], false))"); check("the Timelines row gone, and its master with it: full again, over the fade", near(S[0], S[1]) and S[-1] == [255, 0] and ev("project.masters.tl") == 1, S)
+    r = ev("""() => { F.taken(z => { z.playlists = [newPlaylist({ id: 'p', name: 'P', steps: [newStep('blue')] })]; playPlaylist(z, 'p'); }); const z = zoneById('z'); return [tl.playing, z.scene, z._by, z.opacity]; }""")
+    check("a playlist started by hand while the timeline plays: the zone is the playlist's, not taken back", r == [True, "blue", None, 1], r)
+    S = ev("() => F.taken(z => { z.playlists = [newPlaylist({ id: 'p', name: 'P', steps: [newStep('blue')] })]; playPlaylist(z, 'p'); })"); check("…on from 30% up to full, no jump", near(S[0], S[1]) and falls(S) and S[-1] == [0, 255], S)
+    r = ev("""() => { const p = JSON.parse(serialize()); p.masters = { cues: 0.2, tl: 0.2 }; const h = hydrate(JSON.parse(JSON.stringify(p))).masters; p.midi.maps = [newMidiMap('midi:a:1:cc:1', 'vm:tl')]; return [h, hydrate(p).masters]; }""")
+    check("files: a row's master with no row and nothing driving it is full", r == [{"cues": 0.2, "tl": 1}, {"cues": 0.2, "tl": 0.2}], r)
+
+    # ---- a night at random, the same one every time (test_fades.py <port> [seed…]): scenes, stops, cues, playlists, the timeline, contents,
+    # rows, one on top of the other. None of them makes the light jump (what is meant to cut, the timeline played and the masters, aside)
+    for seed in [int(a) for a in sys.argv[2:]] or [1]:
+        out = ev("""([seed, n]) => { let q = seed; const rnd = () => (q = (q * 1664525 + 1013904223) >>> 0) / 4294967296, any = a => a[Math.floor(rnd() * a.length)];
+      const one = (id, c) => ({ id, name: id, fade: 1 + (id.length % 3), layers: [F.lay('b-solid', { color: c }, { id: 'l-' + id })] });
+      F.rig([], p => { const a = p.zones[0]; a.w = 330; const b = newZone('Zone 2', { x: 100, y: 0, w: 230, h: 200 }); b.id = 'y'; p.zones.push(b); a.through = b.through = true;
+        for (const z of p.zones) { const s = z.id; z.scenes = [one(s + 'r', [1, 0, 0, 1]), one(s + 'gg', [0, 1, 0, 1]), one(s + 'bbb', [0, 0, 1, 1]), one(s + 'w', [1, 1, 1, 1])]; z.playlists = [newPlaylist({ id: s + 'p', name: 'P', steps: z.scenes.map(c => newStep(c.id)) })]; }
+        p.masters = { cues: 0.5, tl: 0.3 }; const T = newTimeline({ id: 'T', name: 'T', tile: { stop: false, keep: [] } }); T.tracks.z = [newClip('zr', 0, 50, { fadeIn: 0, fadeOut: 0 })]; T.tracks.y = [newClip('yw', 0, 50, { fadeIn: 0, fadeOut: 0 })]; p.timelines.push(T);
+        const L = newCueList({ id: 'L', name: 'L', tile: { stop: false, keep: [] } }); L.cues = [['z', { scene: 'zbbb', fade: 2 }], ['z', { kind: 'stop', fade: 2 }], ['y', { scene: 'yr', fade: 1, level: 0.6 }], ['y', { kind: 'stop', fade: 1.5, level: 0.8 }], ['z', { level: 0.4, fade: 1 }], ['y', { level: 1, fade: 1 }]].map(([z, a], i) => newCue({ num: String(i + 1), actions: [newCueAction(z, a)] })); p.cueLists.push(L); });
+      const Z = () => any(project.zones), C = () => project.cueLists[0], ops = {
+        scene: () => { const z = Z(); goScene(z, any(z.scenes)); }, stop: () => stopZone(Z()), cue: () => cueGo(C(), any(C().cues)), rowstop: () => stopRow(any(['tl', 'cues'])), playlist: () => { const z = Z(); playPlaylist(z, z.playlists[0].id, Math.floor(rnd() * 4)); }, next: () => stepPlaylist(Z(), 1), pause: () => pausePlaylist(Z()),
+        tlstop: () => tlStop(project.timelines[0]), tlpause: () => tlPause(), source: () => { ui.zone = Z().id; const z = selZone(); ui.layer = z.layers[0] && z.layers[0].id; loadSource(any(['b-plasma', 'b-solid', 'b-bars'])); }, tile: () => { const T = project.timelines[0]; setTile(T, !T.tile); }, commit: () => commit(), cuestop: () => cueStop(C()) };
+      const cuts = { play: () => tlTilePlay(project.timelines[0]), masters: () => { project.masters = { cues: 0.2 + rnd() * 0.8, tl: 0.2 + rnd() * 0.8 }; } };   // (these may)
+      const bad = {}, trail = []; let ops_ = 0;
+      for (let i = 0; i < n; i++) { if (rnd() < 0.12) { const k = any(Object.keys(cuts)); cuts[k](); trail.push(k); F.go(0); F.run(any([50, 300, 2000])); continue; }
+        F.go(0); const a = F.light(), k = any(Object.keys(ops)), who = project.zones.map(z => [z._by || '-', z._stopping ? 'stopping' : '', z._fade ? 'fading' : '', z.scene]).join(); ops[k](); F.go(0); const d = F.far(a, F.light()); ops_++; trail.push(k); if (d > 6) (bad[k] = bad[k] || []).push([Math.round(d), who, trail.slice(-4).join('>')]); const t = any([50, 200, 500, 900, 2500]); trail.push(t); F.run(t); }
+      return [ops_, Object.fromEntries(Object.entries(bad).map(([k, v]) => [k, [v.length, v[0], v[1]]]))]; }""", [seed, 160])
+        check(f"at random (seed {seed}): {out[0]} things done live, no jump in the light", out[0] > 100 and not out[1], out[1])
     check("no errors on the page", not errs, errs[:4]); br.close()
 finally:
     bridge.terminate()

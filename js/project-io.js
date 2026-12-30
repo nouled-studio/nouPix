@@ -356,6 +356,7 @@ function hydrate(p) {
   const M = isObj(p.masters) ? p.masters : {};
   out.masters = { cues: clamp(numOr(M.cues, 1), 0, 1), tl: clamp(numOr(M.tl, 1), 0, 1) };
   out.midi = fixMidi(p.midi);
+  for (const k of ['cues', 'tl']) if (!rowUsed(out, k)) out.masters[k] = 1;   // (nothing dimmed by a slider that isn't there)
   out.macros = fixMacros(p.macros);
   // each zone's own macros; a file from before them: every zone as All zones' are
   for (const z of out.zones) z.macros = fixMacros(isObj(z.macros) ? z.macros : out.macros);
@@ -455,7 +456,7 @@ function restore(s, at = null) {
 // in the scene playing
 function showGoesOn(z, o, at) {
   const A = o._auto;
-  Object.assign(z, { _auto: A, _by: o._by, _stopping: o._stopping });
+  Object.assign(z, { _auto: A, _by: o._by, _stopping: o._stopping, _turn: o._turn });
   if (!A) return;
   if (at != null ? A.levelAt > at : A.level === o.opacity) Object.assign(z, { opacity: A.level, _lvl: o._lvl });
   if (A.sceneAt && (at != null ? A.sceneAt > at : A.scene === o.scene && (A.scene ? z.scene !== o.scene && (!z.scene || o.scenes.some(s => s.id === z.scene)) : !o.layers.length))) {
@@ -575,11 +576,17 @@ async function saveProjectFile(as = false) {
     if (await writeProjectFile(projectFile, true)) toast('Saved ' + projectFile.name);
   } catch (e) { if (e.name !== 'AbortError') toast('Could not save: ' + e.message, 'err'); }
 }
-// With autosave on, a change reaches the file a moment after the last one; quietly, and only once it may be written
+// With autosave on, a change reaches the file a moment after the last one, quietly. One it can't write (the browser lets it once
+// the user has saved there; a disk full or gone) is said, once until it can again
+let autosaveStuck = null;
 const autosaveFile = debounce(() => {
   if (!ui.autosave || REMOTE_CLIENT) return;
-  if (projectFile) writeProjectFile(projectFile, false).catch(() => {});
-  else if (projectPath && bridge.connected) writeProjectPath(true).catch(() => {});
+  const file = projectFile || (bridge.connected && projectPath);
+  if (!file) return;
+  const stuck = why => { if (autosaveStuck !== file) toast(why, 'warn', 10000); autosaveStuck = file; }, name = projectFile ? file.name : fileOfPath(file);
+  (projectFile ? writeProjectFile(file, false) : writeProjectPath(true))
+    .then(ok => { if (ok === false) stuck(`Autosave can't write ${name} yet: press ${MOD}S once to allow it.`); else if (autosaveStuck === file) autosaveStuck = null; })
+    .catch(e => stuck(`Autosave couldn't write ${name}: ${e.message}. Save as… chooses another place.`));
 }, 1500);
 function setAutosave(on) {
   ui.autosave = on; savePrefs();

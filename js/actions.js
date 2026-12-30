@@ -531,6 +531,7 @@ function deleteTimeline(T) {
   if (tl.id === T.id) { tlHalt(); tl.id = null; }
   project.timelines = project.timelines.filter(o => o !== T);
   if (ui.tlId === T.id) ui.tlId = null;
+  rowGone('tl');
   commit({ lists: false }); refreshTimeline();
   toast(`${T.name} deleted. ${MOD}Z brings it back.`);
 }
@@ -750,6 +751,7 @@ function deleteCueList(L) {
   project.cueLists = project.cueLists.filter(o => o !== L);
   cueRun.delete(L.id);
   if (ui.cueList === L.id) ui.cueList = null;
+  rowGone('cues');
   commit({ lists: false }); refreshCues();
   toast(`${L.name} deleted. ${MOD}Z brings it back.`);
 }
@@ -810,7 +812,7 @@ const snapshotLayers = z => cloneLayers(z.layers).map(L => {
 function goScene(z, sc, cut = false) {
   if (REMOTE_CLIENT) remoteOp({ op: 'scene', zone: z.id, scene: sc.id, cut });   // the main computer fades its output too
   else playlistManual(z, sc.id);
-  tlRelease(z); z._by = null;   // (by hand: no cue list's or timeline's any more)
+  tlRelease(z); playedBy(z, null);   // (by hand: no cue list's or timeline's any more)
   recallScene(z, sc, cut ? 0 : sc.fade);
   if (ui.zone !== z.id || !z.layers.some(L => L.id === ui.layer)) ui.layer = null;
   ui.zone = z.id;
@@ -821,8 +823,8 @@ function goScene(z, sc, cut = false) {
 // A zone's content stopped: it fades to black over the fade for new scenes (Settings), its playlist stops; a step of undo
 function stopZone(z) {
   if (REMOTE_CLIENT) remoteOp({ op: 'stop', zone: z.id }); else stopPlaylist(z);
-  tlRelease(z); z._by = null; z._stopping = null;
-  if (!z.layers.length && !z.scene) return;
+  tlRelease(z); playedBy(z, null);
+  if (!z.layers.length && !z.scene) { z._stopping = null; return; }
   startFade(z, project.settings.fade, null);
   z.layers = []; z.scene = null;
   if (ui.zone === z.id) ui.layer = null;
@@ -1436,8 +1438,16 @@ function movePalette(P, by) {
 // other zones when it starts, and the zones that keep playing then); removed, it goes
 function setTile(o, on) {
   if (on && !o.tile) o.tile = { stop: false, keep: [] };
-  else if (!on) delete o.tile;
+  else if (!on) { delete o.tile; rowGone(project.cueLists.includes(o) ? 'cues' : 'tl'); }
   commit();
+}
+// The last tile of a row gone, and its master with it: full again, unless a control still drives it, so nothing is dimmed by a
+// slider that isn't there. The zones it held come up over the fade for new scenes
+function rowGone(k) {
+  const m = rowMaster(k);
+  if (m > 0.999 || rowUsed(project, k)) return;
+  setRowMaster(k, 1);
+  for (const z of project.zones) if (z._by === k) z._turn = { r: m * turnNow(z), start: clockT, dur: project.settings.fade };
 }
 function setTileOptions(o, stop, keep) {
   if (!o.tile) return;

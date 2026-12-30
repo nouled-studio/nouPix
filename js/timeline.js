@@ -85,14 +85,13 @@ const tlZones = T => new Set(Object.entries(T.tracks).filter(([, c]) => c.length
 // A zone picked by hand (a scene, a stop, a cue): the timeline playing leaves it alone until it is played again
 function tlRelease(z) {
   const T = tl.id && tlOf(tl.id);
-  if (z._by === 'tl') z._by = null;
   if (T && (T.tracks[z.id] || []).length) tl.free.add(z.id);
 }
-// Stop: back to the start (or the loop's), the zones left as they are
+// Stop: back to the start (or the loop's), the zones left as they are: as lit as their row's master had them, in their own level
 function tlStop(T) {
   tlPause();
   if (T) { tl.id = T.id; tl.pos = tlStart(T); tl.clips = {}; tl.free = new Set(); }
-  for (const z of project.zones) if (z._by === 'tl') z._by = null;
+  for (const z of project.zones) if (z._by === 'tl' && !z._stopping) { if (rowMaster('tl') < 1) autoLevel(z, z.opacity * rowMaster('tl')); z._by = null; }
   refreshTimeline(); refreshScenes();
 }
 // A track's element let go, its file with it (an undo makes it again)
@@ -311,7 +310,7 @@ function tlApply(T, p, jump, only = null) {
   for (const [zid, clips] of Object.entries(T.tracks)) {
     const z = zoneById(zid);
     if (!z || !clips.length || tl.free.has(zid) || (only && zid !== only)) continue;
-    z._by = 'tl';
+    playedBy(z, 'tl');
     const c = tlWinner(clips, p), prevId = tl.clips[zid] ?? undefined;
     if ((c ? c.id : null) !== prevId) {
       const sc = c && z.scenes.find(s => s.id === c.scene), old = prevId ? clips.find(x => x.id === prevId) : null;

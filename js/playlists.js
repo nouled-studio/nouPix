@@ -50,7 +50,7 @@ function playPlaylist(z, id, i = 0) {
   const pl = playlistOf(z, id);
   if (!pl || !pl.steps.length) return false;
   z._play = { list: id, on: true, i: 0, start: clockT, done: 0, manual: null, ended: false };
-  z._by = null;
+  tlRelease(z); playedBy(z, null);   // (the timeline playing leaves the zone alone, as after a scene picked by hand)
   playStep(z, i);
   return true;
 }
@@ -65,6 +65,7 @@ function resumePlaylist(z) {
   const p = z._play, pl = playingList(z);
   if (!p || p.on || !pl || !pl.steps.length) return;
   if (p.ended || p.i < 0 || p.i >= pl.steps.length) { playPlaylist(z, pl.id); return; }
+  tlRelease(z); playedBy(z, null, project.settings.fade);
   p.on = true; p.start = clockT - p.done;
   if (p.manual) {
     p.manual = null;
